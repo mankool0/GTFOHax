@@ -1,8 +1,10 @@
 #include "aimbot.h"
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include "enemy.h"
+#include "player.h"
 #include "utils/math.h"
 
 namespace Aimbot
@@ -12,6 +14,156 @@ namespace Aimbot
     bool isSilentAiming = false;
     app::EnemyAgent* targetEnemy = nullptr;
     app::Dam_EnemyDamageLimb* targetLimb = nullptr;
+    static app::Collider* targetCollider = nullptr;
+    static int32_t targetColliderId = 0;
+    static app::Vector3 targetBodyCenter = { 0.0f, 0.0f, 0.0f };
+    static float targetBoundsRadius = 0.25f;
+    static bool targetUseOutwardOffset = false;
+
+    static inline bool IsArmorAllowed()
+    {
+        return settings.aimAtArmor || Player::forceWeakspotToggleKey.isToggled();
+    }
+
+    static inline int GetLimbTier(app::eLimbDamageType__Enum type)
+    {
+        switch (type)
+        {
+            case app::eLimbDamageType__Enum::Weakspot: return 3;
+            case app::eLimbDamageType__Enum::Normal:   return 2;
+            case app::eLimbDamageType__Enum::Armor:    return 1;
+            default:                                   return 0;
+        }
+    }
+
+    static inline bool IsLimbDamageableCandidate(const Enemy::Bone& bone, bool allowArmor)
+    {
+        if (!bone.active || bone.destroyed || !bone.limbPtr)
+            return false;
+        if (!allowArmor && bone.limbType == app::eLimbDamageType__Enum::Armor)
+            return false;
+        return true;
+    }
+
+    static inline bool IsEnemySkipped(const Enemy::EnemyInfo* enemyInfo)
+    {
+        if (!enemyInfo || !enemyInfo->enemyAgent)
+            return true;
+        if (enemyInfo->enemyDataID == Enemy::ENEMY_ID_TANK_BOSS)
+            return true; // Always skip The Immortal (Tank_Boss, ID=47)
+        if (enemyInfo->isImmortal)
+            return true; // Screaming Scout (Dam_EnemyDamageBase.IsImortal == true)
+        if (settings.maxDistance < enemyInfo->distance)
+            return true;
+
+        auto agent = enemyInfo->enemyAgent;
+        if (!app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(agent), NULL) || !agent->fields.m_alive)
+            return true;
+
+        auto dmgBase = agent->fields.Damage;
+        if (!dmgBase || dmgBase->fields.IsImortal)
+            return true;
+
+        auto syncedDmg = reinterpret_cast<app::Dam_SyncedDamageBase*>(dmgBase);
+        if (syncedDmg->fields._Health_k__BackingField <= 0.0f)
+            return true;
+
+        if (enemyInfo->damageableBoneCount <= 0)
+            return true;
+
+        return false;
+    }
+
+    static inline int32_t GetBulletRayMask(bool checkWalls)
+    {
+        auto staticFields = (*app::LayerManager__TypeInfo)->static_fields;
+        return checkWalls ? staticFields->MASK_BULLETWEAPON_RAY : staticFields->MASK_ENEMY_DAMAGABLE;
+    }
+
+    static bool CheckBulletCanHitLimb(const app::Vector3& eyePos,
+                                      const Enemy::EnemyInfo* enemyInfo,
+                                      const Enemy::Bone& bone,
+                                      bool allowArmor,
+                                      int32_t rayMask,
+                                      app::Vector3& outAimPos,
+                                      bool& outUsedOutwardOffset)
+    {
+        auto tryPoint = [&](const app::Vector3& pt) -> bool {
+            app::Vector3 delta = Math::Vector3Sub(pt, eyePos);
+            float distSq = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+            if (distSq <= 1e-6f)
+                return true;
+            float dist = sqrtf(distSq);
+            if (dist <= bone.boundsRadius + 0.08f)
+                return true; // Point-blank inside/touching target collider
+
+            app::Vector3 dir = { delta.x / dist, delta.y / dist, delta.z / dist };
+            app::RaycastHit hit{};
+            if (!app::Physics_Raycast_5(eyePos, dir, &hit, dist + bone.boundsRadius + 0.5f, rayMask, NULL))
+                return false;
+
+            if (bone.colliderInstanceId != 0 && hit.m_Collider == bone.colliderInstanceId)
+                return true;
+
+            // Accept if first-hit is another active, equally-good or better allowed limb on the
+            // same enemy (e.g. an overlapping tumor right in front); reject walls and Armor blockers.
+            if (hit.m_Collider != 0)
+            {
+                int targetTier = GetLimbTier(bone.limbType);
+                for (int i = 0; i < enemyInfo->damageableBoneCount; i++)
+                {
+                    const Enemy::Bone& other = enemyInfo->damageableBones[i];
+                    if (other.active && other.colliderInstanceId == hit.m_Collider)
+                    {
+                        if (!allowArmor && other.limbType == app::eLimbDamageType__Enum::Armor)
+                            return false;
+                        return GetLimbTier(other.limbType) >= targetTier;
+                    }
+                }
+            }
+            return false;
+        };
+
+        if (tryPoint(bone.position))
+        {
+            outAimPos = bone.position;
+            outUsedOutwardOffset = false;
+            return true;
+        }
+
+        // For partially embedded tumors viewed obliquely (Tank/Mother/Kraken/FlyerBig),
+        // test a point shifted 45% toward the outer surface of the collider.
+        app::Vector3 outward = Math::Vector3Sub(bone.position, enemyInfo->bodyCenter);
+        float outLenSq = outward.x * outward.x + outward.y * outward.y + outward.z * outward.z;
+        if (outLenSq > 1e-4f && bone.boundsRadius > 0.02f)
+        {
+            float invLen = 1.0f / sqrtf(outLenSq);
+            float shift = bone.boundsRadius * 0.45f;
+            app::Vector3 surfacePt = {
+                bone.position.x + outward.x * invLen * shift,
+                bone.position.y + outward.y * invLen * shift,
+                bone.position.z + outward.z * invLen * shift
+            };
+            if (tryPoint(surfacePt))
+            {
+                outAimPos = surfacePt;
+                outUsedOutwardOffset = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void ClearLockedTarget()
+    {
+        std::lock_guard<std::mutex> lock(G::enemyAimMtx);
+        isSilentAiming = false;
+        targetEnemy = nullptr;
+        targetLimb = nullptr;
+        targetCollider = nullptr;
+        targetColliderId = 0;
+        targetUseOutwardOffset = false;
+    }
     
     // Hit ghost storage
     std::vector<HitGhost> hitGhosts;
@@ -158,71 +310,186 @@ namespace Aimbot
         }
     }
 
-    // Get the real-time position of the target bone for magic bullet
-    // This is called at the moment of firing to get the current position
-    // Thread-safe: all pointer access happens while holding the lock
-    app::Vector3 GetCurrentTargetPosition()
+    ActiveTargetSnapshot GetCurrentTargetSnapshot()
     {
-        // Take a snapshot of the target pointers under lock protection
-        app::EnemyAgent* localTargetEnemy = nullptr;
-        app::Dam_EnemyDamageLimb* localTargetLimb = nullptr;
-        app::Vector3 cachedPos = silentAimBone;
-        
+        ActiveTargetSnapshot snap;
+        std::lock_guard<std::mutex> lock(G::enemyAimMtx);
+
+        if (targetEnemy == nullptr)
+            return snap;
+
+        const Enemy::EnemyInfo* matchedInfo = nullptr;
+        auto aimSnap = Enemy::enemiesReady.load();
+        if (aimSnap)
         {
-            std::lock_guard<std::mutex> lock(G::enemyAimMtx);
-            
-            if (targetEnemy == nullptr)
-                return silentAimBone;
-            
-            // Validate that targetEnemy still exists in the enemy list
-            bool enemyStillValid = false;
-            auto aimSnap = Enemy::enemiesReady.load();
-            if (aimSnap)
+            for (const auto& enemyInfo : *aimSnap)
             {
-                for (const auto& enemyInfo : *aimSnap)
+                if (enemyInfo && enemyInfo->enemyAgent == targetEnemy)
                 {
-                    if (enemyInfo->enemyAgent == targetEnemy)
-                    {
-                        enemyStillValid = true;
-                        break;
-                    }
+                    matchedInfo = enemyInfo.get();
+                    break;
                 }
             }
-            
-            if (!enemyStillValid)
+        }
+
+        if (!matchedInfo)
+        {
+            targetEnemy = nullptr;
+            targetLimb = nullptr;
+            targetCollider = nullptr;
+            targetColliderId = 0;
+            targetUseOutwardOffset = false;
+            return snap;
+        }
+
+        if (matchedInfo->enemyDataID == Enemy::ENEMY_ID_TANK_BOSS)
+            return snap;
+
+        if (!app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(targetEnemy), NULL) || !targetEnemy->fields.m_alive)
+            return snap;
+
+        auto dmgBase = targetEnemy->fields.Damage;
+        if (!dmgBase || dmgBase->fields.IsImortal)
+            return snap;
+
+        auto syncedDmg = reinterpret_cast<app::Dam_SyncedDamageBase*>(dmgBase);
+        if (syncedDmg->fields._Health_k__BackingField <= 0.0f)
+            return snap;
+
+        bool allowArmor = IsArmorAllowed();
+
+        auto fillFromLimb = [&](app::Dam_EnemyDamageLimb* limb, app::Collider* cachedCol, bool useOutward) -> bool {
+            if (!limb || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(limb), NULL))
+                return false;
+            if (!allowArmor && limb->fields.m_type == app::eLimbDamageType__Enum::Armor)
+                return false;
+
+            app::Vector3 center{};
+            float radius = 0.25f;
+            app::Collider* liveCol = nullptr;
+            int32_t colId = 0;
+            if (!Enemy::GetLiveLimbColliderInfo(limb, cachedCol, center, radius, liveCol, colId))
+                return false;
+
+            app::Vector3 aimPt = center;
+            if (useOutward && !settings.magicBullet)
             {
-                // Enemy no longer exists, clear the pointer and use cached position
-                targetEnemy = nullptr;
-                targetLimb = nullptr;
-                return silentAimBone;
+                app::Vector3 outward = Math::Vector3Sub(center, matchedInfo->bodyCenter);
+                float outLenSq = outward.x * outward.x + outward.y * outward.y + outward.z * outward.z;
+                if (outLenSq > 1e-4f && radius > 0.02f)
+                {
+                    float invLen = 1.0f / sqrtf(outLenSq);
+                    float shift = radius * 0.45f;
+                    aimPt = {
+                        center.x + outward.x * invLen * shift,
+                        center.y + outward.y * invLen * shift,
+                        center.z + outward.z * invLen * shift
+                    };
+                }
             }
-            
-            // Copy pointers while still holding lock - the enemy list guarantees
-            // these pointers are valid as long as we hold the lock
-            localTargetEnemy = targetEnemy;
-            localTargetLimb = targetLimb;
-            cachedPos = silentAimBone;
-            
-            // Perform all game API calls while holding the lock to prevent
-            // the enemy from being removed mid-access
-            auto enemyDamage = reinterpret_cast<app::Dam_SyncedDamageBase*>(localTargetEnemy->fields.Damage);
-            if (enemyDamage == nullptr || enemyDamage->fields._Health_k__BackingField <= 0.0f)
+
+            snap.valid = true;
+            snap.enemy = targetEnemy;
+            snap.limb = limb;
+            snap.collider = liveCol;
+            snap.colliderInstanceId = colId;
+            snap.colliderCenter = center;
+            snap.aimPos = aimPt;
+            snap.bodyCenter = matchedInfo->bodyCenter;
+            snap.boundsRadius = radius;
+            return true;
+        };
+
+        if (targetLimb != nullptr && fillFromLimb(targetLimb, targetCollider, targetUseOutwardOffset))
+            return snap;
+
+        // If the locked limb just popped/disabled mid-frame (e.g. multi-pellet shotgun burst),
+        // try switching immediately to another live valid limb on the same enemy.
+        app::Vector3 eyePos = G::localPlayer ? G::localPlayer->fields.m_eyePosition : app::Vector3(0.0f, 0.0f, 0.0f);
+        int32_t rayMask = GetBulletRayMask(settings.visibleOnly);
+        int bestIdx = -1;
+        int bestTier = -1;
+        float bestHealth = -1.0f;
+        app::Vector3 bestAimPos{};
+        bool bestUsedOutward = false;
+
+        for (int bi = 0; bi < matchedInfo->damageableBoneCount; bi++)
+        {
+            const Enemy::Bone& b = matchedInfo->damageableBones[bi];
+            if (!b.limbPtr || b.limbPtr == targetLimb)
+                continue;
+            if (!app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(b.limbPtr), NULL))
+                continue;
+            auto liveType = b.limbPtr->fields.m_type;
+            if (!allowArmor && liveType == app::eLimbDamageType__Enum::Armor)
+                continue;
+
+            app::Vector3 center{};
+            float radius = 0.25f;
+            app::Collider* liveCol = nullptr;
+            int32_t colId = 0;
+            if (!Enemy::GetLiveLimbColliderInfo(b.limbPtr, b.colliderPtr, center, radius, liveCol, colId))
+                continue;
+
+            Enemy::Bone liveBone = b;
+            liveBone.active = true;
+            liveBone.destroyed = false;
+            liveBone.limbType = liveType;
+            liveBone.health = b.limbPtr->fields.m_health;
+            liveBone.position = center;
+            liveBone.boundsRadius = radius;
+            liveBone.colliderPtr = liveCol;
+            liveBone.colliderInstanceId = colId;
+
+            app::Vector3 candAim = center;
+            bool candOutward = false;
+            if (!settings.magicBullet && G::localPlayer != nullptr)
             {
-                // Enemy is dead or invalid, use cached position
-                return cachedPos;
+                if (!CheckBulletCanHitLimb(eyePos, matchedInfo, liveBone, allowArmor, rayMask, candAim, candOutward))
+                    continue;
             }
-            
-            if (localTargetLimb != nullptr)
+            else if (settings.visibleOnly && !b.visible)
             {
-                // Get the current position of the damage limb
-                return app::Dam_EnemyDamageLimb_get_DamageTargetPos(localTargetLimb, NULL);
+                continue;
             }
-            else
+
+            int tier = GetLimbTier(liveType);
+            if (bestIdx == -1 || tier > bestTier || (tier == bestTier && liveBone.health > bestHealth))
             {
-                // Fallback to enemy position if no specific limb
-                return app::EnemyAgent_get_Position(localTargetEnemy, NULL);
+                bestIdx = bi;
+                bestTier = tier;
+                bestHealth = liveBone.health;
+                bestAimPos = candAim;
+                bestUsedOutward = candOutward;
             }
         }
+
+        if (bestIdx != -1)
+        {
+            const Enemy::Bone& chosen = matchedInfo->damageableBones[bestIdx];
+            if (fillFromLimb(chosen.limbPtr, chosen.colliderPtr, bestUsedOutward))
+            {
+                snap.aimPos = bestAimPos;
+                targetLimb = snap.limb;
+                targetCollider = snap.collider;
+                targetColliderId = snap.colliderInstanceId;
+                targetBoundsRadius = snap.boundsRadius;
+                targetUseOutwardOffset = bestUsedOutward;
+                silentAimBone = snap.aimPos;
+                return snap;
+            }
+        }
+
+        return snap;
+    }
+
+    // Get the real-time position of the target bone
+    app::Vector3 GetCurrentTargetPosition()
+    {
+        ActiveTargetSnapshot snap = GetCurrentTargetSnapshot();
+        if (snap.valid)
+            return snap.aimPos;
+        return silentAimBone;
     }
 
     void UpdateInput()
@@ -234,17 +501,19 @@ namespace Aimbot
     {
         if (!settings.toggleKey.isToggled())
         {
-            isSilentAiming = false;
-            targetEnemy = nullptr;
-            targetLimb = nullptr;
+            ClearLockedTarget();
             return;
         }
 
         if (settings.holdOnly && !settings.holdKey.isDown())
         {
-            isSilentAiming = false;
-            targetEnemy = nullptr;
-            targetLimb = nullptr;
+            ClearLockedTarget();
+            return;
+        }
+
+        if (G::localPlayer == nullptr)
+        {
+            ClearLockedTarget();
             return;
         }
 
@@ -255,142 +524,203 @@ namespace Aimbot
         auto aimSnap = Enemy::enemiesReady.load();
         if (!aimSnap || aimSnap->empty())
         {
-            isSilentAiming = false;
-            targetEnemy = nullptr;
-            targetLimb = nullptr;
+            ClearLockedTarget();
             return;
         }
 
-        // Use a temporary vector of pointers for sorting
-        static std::vector<Enemy::EnemyInfo*> enemies;
-        enemies.clear();
-        enemies.reserve(aimSnap->size());
-        for (auto& enemy : *aimSnap)
-            enemies.push_back(enemy.get());
-        
+        const bool allowArmor = IsArmorAllowed();
+        const float halfFov = settings.aimFov * 0.5f;
+        const int32_t bulletRayMask = GetBulletRayMask(settings.visibleOnly);
+
+        struct EnemyCandidate
+        {
+            Enemy::EnemyInfo* info;
+            float health;
+            float distance;
+            float minAngle;
+        };
+
+        static std::vector<EnemyCandidate> candidates;
+        candidates.clear();
+        candidates.reserve(aimSnap->size());
+
+        for (auto& enemyPtr : *aimSnap)
+        {
+            Enemy::EnemyInfo* enemyInfo = enemyPtr.get();
+            if (IsEnemySkipped(enemyInfo))
+                continue;
+
+            // Quick pre-filter: must have at least one active, allowed limb inside FOV
+            float minAngle = 999.0f;
+            bool hasAnyCandidateLimb = false;
+            for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
+            {
+                const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
+                if (!IsLimbDamageableCandidate(bone, allowArmor))
+                    continue;
+                if (settings.visibleOnly && !bone.visible)
+                    continue;
+
+                app::Vector3 delta = Math::Vector3Sub(bone.position, localEyePos);
+                float angle = app::Vector3_Angle(playerForwardVec, delta, NULL);
+                if (angle <= halfFov)
+                {
+                    hasAnyCandidateLimb = true;
+                    if (angle < minAngle)
+                        minAngle = angle;
+                }
+            }
+
+            if (!hasAnyCandidateLimb)
+                continue;
+
+            auto syncedDmg = reinterpret_cast<app::Dam_SyncedDamageBase*>(enemyInfo->enemyAgent->fields.Damage);
+            candidates.push_back({
+                enemyInfo,
+                syncedDmg->fields._Health_k__BackingField,
+                enemyInfo->distance,
+                minAngle
+            });
+        }
+
+        if (candidates.empty())
+        {
+            ClearLockedTarget();
+            return;
+        }
+
         switch (settings.priority)
         {
             case Health:
-            {
-                std::sort(enemies.begin(), enemies.end(), [](Enemy::EnemyInfo* lhs, Enemy::EnemyInfo* rhs) {
-                    auto enemyDamageLhs = reinterpret_cast<app::Dam_SyncedDamageBase*>(lhs->enemyAgent->fields.Damage);
-                    auto enemyDamageRhs = reinterpret_cast<app::Dam_SyncedDamageBase*>(rhs->enemyAgent->fields.Damage);
-                    return enemyDamageLhs->fields._Health_k__BackingField < enemyDamageRhs->fields._Health_k__BackingField;
-                    });
+                std::sort(candidates.begin(), candidates.end(), [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
+                    return lhs.health < rhs.health;
+                });
                 break;
-            }
             case Distance:
-            {
-                std::sort(enemies.begin(), enemies.end(), [](Enemy::EnemyInfo* lhs, Enemy::EnemyInfo* rhs) {
-                    return lhs->distance < rhs->distance;
-                    });
+                std::sort(candidates.begin(), candidates.end(), [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
+                    return lhs.distance < rhs.distance;
+                });
                 break;
-            }
             case FOV:
-            {
-                std::sort(enemies.begin(), enemies.end(), [localEyePos, playerForwardVec](Enemy::EnemyInfo* lhs, Enemy::EnemyInfo* rhs) {
-                    const Enemy::Bone* lhsHead = lhs->useFallback ? &lhs->fallbackBone : lhs->getBone(app::HumanBodyBones__Enum::Head);
-                    const Enemy::Bone* rhsHead = rhs->useFallback ? &rhs->fallbackBone : rhs->getBone(app::HumanBodyBones__Enum::Head);
-                    
-                    if (!lhsHead || !rhsHead) return false;
-
-                    app::Vector3 lhsVec = Math::Vector3Sub(lhsHead->position, localEyePos);
-                    app::Vector3 rhsVec = Math::Vector3Sub(rhsHead->position, localEyePos);
-
-                    return app::Vector3_Angle(playerForwardVec, lhsVec, NULL) < app::Vector3_Angle(playerForwardVec, rhsVec, NULL);
-                    });
+                std::sort(candidates.begin(), candidates.end(), [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
+                    return lhs.minAngle < rhs.minAngle;
+                });
                 break;
-            }
         }
 
-        bool foundEnemy = false;
-        for (auto enemyInfo : enemies)
+        struct LimbCandidate
         {
-            if ((settings.visibleOnly && !enemyInfo->visible)
-                || (settings.maxDistance < enemyInfo->distance))
-                continue;
-            
-            auto enemyDamage = reinterpret_cast<app::Dam_SyncedDamageBase*>(enemyInfo->enemyAgent->fields.Damage);
-            if (enemyDamage->fields._Health_k__BackingField <= 0.0f)
-                continue;
+            int index;
+            int tier;
+            float health;
+            float angle;
+        };
+        LimbCandidate limbCands[Enemy::MAX_DAMAGEABLE_BONES];
 
-            Enemy::Bone bestBone;
-            bool foundBone = false;
-            if (enemyInfo->damageableBoneCount > 0)
+        bool foundEnemy = false;
+        for (const auto& cand : candidates)
+        {
+            Enemy::EnemyInfo* enemyInfo = cand.info;
+            int limbCandCount = 0;
+
+            for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
             {
-                for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
+                const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
+                if (!IsLimbDamageableCandidate(bone, allowArmor))
+                    continue;
+                if (settings.visibleOnly && !bone.visible)
+                    continue;
+
+                app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
+                float angle = app::Vector3_Angle(playerForwardVec, boneDelta, NULL);
+                if (angle > halfFov)
+                    continue;
+
+                limbCands[limbCandCount++] = {
+                    bi,
+                    GetLimbTier(bone.limbType),
+                    bone.health,
+                    angle
+                };
+            }
+
+            if (limbCandCount == 0)
+                continue;
+
+            // Sort limbs best-first: Weakspot > Normal > Armor, then higher limb HP (avoids overkill
+            // waste on partially damaged clamped tumors), then closest angle to crosshair.
+            std::sort(limbCands, limbCands + limbCandCount, [](const LimbCandidate& a, const LimbCandidate& b) {
+                if (a.tier != b.tier)
+                    return a.tier > b.tier;
+                if (fabsf(a.health - b.health) > 0.01f)
+                    return a.health > b.health;
+                return a.angle < b.angle;
+            });
+
+            int chosenIdx = -1;
+            app::Vector3 chosenAimPos{};
+            bool chosenUsedOutward = false;
+
+            for (int ci = 0; ci < limbCandCount; ci++)
+            {
+                const Enemy::Bone& bone = enemyInfo->damageableBones[limbCands[ci].index];
+
+                if (settings.magicBullet)
                 {
-                    Enemy::Bone& bone = enemyInfo->damageableBones[bi];
-                    if (settings.visibleOnly && !bone.visible)
-                        continue;
-                    if (!settings.aimAtArmor && bone.limbType == app::eLimbDamageType__Enum::Armor)
-                        continue;
-
-                    app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
-                    float angle = app::Vector3_Angle(playerForwardVec, boneDelta, NULL);
-                    if (angle > (settings.aimFov / 2))
-                        continue;
-
-                    const Enemy::Bone* headBone = enemyInfo->getBone(app::HumanBodyBones__Enum::Head);
-                    if (headBone && headBone->destroyed && Math::Vector3Eq(headBone->position, bone.position))
-                        continue;
-
-                    if (!foundBone)
+                    // Magic bullet teleports the shot origin near the target collider, so it does
+                    // not need unobstructed LOS past the enemy's own front armor.
+                    chosenIdx = limbCands[ci].index;
+                    chosenAimPos = bone.position;
+                    chosenUsedOutward = false;
+                    break;
+                }
+                else
+                {
+                    // Normal aimbot & non-magic silent aim: verify a bullet fired from eyePos
+                    // actually hits this limb first instead of bouncing off Armor or a wall.
+                    app::Vector3 aimPt{};
+                    bool usedOutward = false;
+                    if (CheckBulletCanHitLimb(localEyePos, enemyInfo, bone, allowArmor, bulletRayMask, aimPt, usedOutward))
                     {
-                        bestBone = bone;
-                        foundBone = true;
-                        continue;
-                    }
-
-                    if ((bestBone.limbType == app::eLimbDamageType__Enum::Armor && (bone.limbType == app::eLimbDamageType__Enum::Normal || bone.limbType == app::eLimbDamageType__Enum::Weakspot))
-                        || (bestBone.limbType == app::eLimbDamageType__Enum::Normal && bone.limbType == app::eLimbDamageType__Enum::Weakspot))
-                    {
-                        bestBone = bone;
-                        continue;
-                    }
-
-                    if (bestBone.limbType == bone.limbType && bone.health > bestBone.health)
-                    {
-                        bestBone = bone;
-                        continue;
+                        chosenIdx = limbCands[ci].index;
+                        chosenAimPos = aimPt;
+                        chosenUsedOutward = usedOutward;
+                        break;
                     }
                 }
             }
-            else if (enemyInfo->useFallback && !(settings.visibleOnly && !enemyInfo->fallbackBone.visible))
-            {
-                bestBone = enemyInfo->fallbackBone;
-                foundBone = true;
-            }
 
-            if (!foundBone)
+            if (chosenIdx == -1)
                 continue;
+
+            const Enemy::Bone& bestBone = enemyInfo->damageableBones[chosenIdx];
 
             if (settings.silentAim)
             {
-                silentAimBone = bestBone.position;
-                // Store target info for real-time position update (magic bullet fix)
+                std::lock_guard<std::mutex> lock(G::enemyAimMtx);
+                silentAimBone = chosenAimPos;
                 targetEnemy = enemyInfo->enemyAgent;
-                targetLimb = bestBone.limbPtr;  // Will be nullptr if not a damage limb
+                targetLimb = bestBone.limbPtr;
+                targetCollider = bestBone.colliderPtr;
+                targetColliderId = bestBone.colliderInstanceId;
+                targetBodyCenter = enemyInfo->bodyCenter;
+                targetBoundsRadius = bestBone.boundsRadius;
+                targetUseOutwardOffset = chosenUsedOutward;
+                isSilentAiming = true;
             }
             else
             {
-                app::Vector3 boneVec = Math::Vector3Sub(bestBone.position, localEyePos);
+                app::Vector3 boneVec = Math::Vector3Sub(chosenAimPos, localEyePos);
                 app::Vector3 aimVec = app::Vector3_Lerp(boneVec, playerForwardVec, settings.smoothing, NULL);
                 app::FPSCamera_SetLookDirection(localPlayerAgent->fields.m_FPSCamera, aimVec, NULL);
             }
             foundEnemy = true;
-            break; // Found what to aim at, stop looping through enemies
+            break;
         }
 
-        if (foundEnemy && settings.silentAim)
+        if (!foundEnemy || !settings.silentAim)
         {
-            isSilentAiming = true;
-        }
-        else
-        {
-            isSilentAiming = false;
-            targetEnemy = nullptr;
-            targetLimb = nullptr;
+            ClearLockedTarget();
         }
     }
     

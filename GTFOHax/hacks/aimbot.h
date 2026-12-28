@@ -156,10 +156,27 @@ namespace Aimbot
     extern bool isSilentAiming;
     extern Settings settings;
     
-    // Store the target enemy info for real-time position update during magic bullet
+    // Store the target enemy info for real-time position update during silent aim / magic bullet
     extern app::EnemyAgent* targetEnemy;
     extern app::Dam_EnemyDamageLimb* targetLimb;  // The specific damage limb being aimed at
-    
+
+    struct ActiveTargetSnapshot
+    {
+        bool valid = false;
+        app::EnemyAgent* enemy = nullptr;
+        app::Dam_EnemyDamageLimb* limb = nullptr;
+        app::Collider* collider = nullptr;
+        int32_t colliderInstanceId = 0;
+        app::Vector3 aimPos = { 0.0f, 0.0f, 0.0f };
+        app::Vector3 colliderCenter = { 0.0f, 0.0f, 0.0f };
+        app::Vector3 bodyCenter = { 0.0f, 0.0f, 0.0f };
+        float boundsRadius = 0.25f;
+    };
+
+    // Validate the currently locked target in real time on the main thread and return
+    // live collider geometry for Silent Aim / Magic Bullet firing.
+    ActiveTargetSnapshot GetCurrentTargetSnapshot();
+
     // Get the current position of the target bone in real-time
     app::Vector3 GetCurrentTargetPosition();
 
