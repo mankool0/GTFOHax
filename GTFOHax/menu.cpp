@@ -1180,12 +1180,12 @@ void RenderEnemyESP()
 
 void RenderAimbotESP()
 {
-    if (Aimbot::settings.renderFOV)
+    if (Aimbot::settings.renderFOV && G::cameraFov > 1.0f && G::cameraAspect > 0.1f)
     {
-        float vertFOV = app::Camera_get_fieldOfView(G::mainCamera, NULL);
+        float vertFOV = G::cameraFov;
         float vFOVRad = (float)ANG_RAD(vertFOV);
         float camHeight = tanf(vFOVRad * 0.5f);
-        float camAspect = app::Camera_get_aspect(G::mainCamera, NULL);
+        float camAspect = G::cameraAspect;
         float hFOVRad = atanf(camHeight * camAspect) * 2.0f;
 
         float radAimbotFOV = (float)ANG_RAD(Aimbot::settings.aimFov);
@@ -1196,28 +1196,18 @@ void RenderAimbotESP()
 
 void RenderESP()
 {
-    if (app::GameStateManager_get_CurrentStateName(NULL) != app::eGameStateName__Enum::InLevel)
+    // All Unity main-thread-only queries (GameState, Camera, Screen, FOV) are cached in
+    // hkLocalPlayerAgent_Update so RenderESP stays crash-safe on D3D12 / FrameGen pacing threads.
+    if (!G::inLevel || !G::localPlayer || !G::mainCamera)
         return;
 
-    G::localPlayer = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
-    if (!G::localPlayer)
+    if (G::screenWidth <= 0 || G::screenHeight <= 0)
         return;
-
-    // Re-acquire if null or destroyed - the camera is rebuilt on a checkpoint reload, and a
-    // stale non-null pointer would crash the render path.
-    if (G::mainCamera == NULL || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(G::mainCamera), NULL))
-    {
-        G::mainCamera = app::Camera_get_main(NULL);
-        return;
-    }
 
     {
         std::lock_guard<std::mutex> lock(G::matrixMtx);
         G::renderViewMatrix = G::viewMatrix;
     }
-
-    G::screenHeight = app::Screen_get_height(NULL);
-    G::screenWidth = app::Screen_get_width(NULL);
 
     if (ESP::enemyESP.toggleKey.isToggled())
         RenderEnemyESP();

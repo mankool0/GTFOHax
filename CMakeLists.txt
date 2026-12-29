@@ -28,6 +28,7 @@ set(IMGUI_SOURCES
 )
 set(IMGUI_BACKEND_SOURCES
     ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_dx12.cpp
     ${IMGUI_DIR}/backends/imgui_impl_win32.cpp
 )
 

@@ -11,11 +11,17 @@ namespace Enemy
     {
         app::Vector3 position = app::Vector3(0.0f, 0.0f, 0.0f);
         bool visible = false;
+        bool active = false;      // Main-thread verified: not destroyed, GO active, Collider enabled, non-empty bounds
         bool damageable = false;
         bool destroyed = false;
-        app::eLimbDamageType__Enum limbType;
-        float health;
+        app::eLimbDamageType__Enum limbType = app::eLimbDamageType__Enum::Normal;
+        float health = 0.0f;
+        float weakspotMulti = 1.0f;
+        float armorMulti = 1.0f;
+        float boundsRadius = 0.25f;
         app::Dam_EnemyDamageLimb* limbPtr = nullptr;  // Pointer to the original damage limb for real-time position
+        app::Collider* colliderPtr = nullptr;         // Cached Collider on the limb (resolved on main thread)
+        int32_t colliderInstanceId = 0;               // Unity InstanceID of colliderPtr (matches RaycastHit.m_Collider)
     };
 
     static const std::vector<app::HumanBodyBones__Enum> WantedBones =
@@ -86,9 +92,15 @@ namespace Enemy
         skeletonHead, skeletonRightArm, skeletonLeftArm, skeletonSpine, skeletonRightLeg, skeletonLeftLeg
     };
 
+    static constexpr int MAX_DAMAGEABLE_BONES = 64;
+    static constexpr uint32_t ENEMY_ID_TANK_BOSS = 47; // The Immortal (unkillable Tank_Boss in R7E1/R8A2)
+
     struct EnemyInfo
     {
         bool visible;
+        bool isImmortal;
+        bool aimbotLimbsValid;
+        uint32_t enemyDataID;
         app::EnemyAgent* enemyAgent;
         
         Bone bones[64];
@@ -97,15 +109,17 @@ namespace Enemy
         ImVec2 screenPositions[64];
         bool screenPositionsValid[64];
 
-        Bone damageableBones[32];
+        Bone damageableBones[MAX_DAMAGEABLE_BONES];
         int  damageableBoneCount;
         Bone fallbackBone;
+        app::Vector3 bodyCenter;
         std::string enemyObjectName;
         float distance;
         bool useFallback;
 
         // Efficient constructor
-        EnemyInfo() : visible(false), enemyAgent(nullptr), distance(0), useFallback(false), damageableBoneCount(0)
+        EnemyInfo() : visible(false), isImmortal(false), aimbotLimbsValid(false), enemyDataID(0), enemyAgent(nullptr),
+                      bodyCenter(0.0f, 0.0f, 0.0f), distance(0), useFallback(false), damageableBoneCount(0)
         {
             memset(hasBone, 0, sizeof(hasBone));
             memset(screenPositionsValid, 0, sizeof(screenPositionsValid));
@@ -114,7 +128,11 @@ namespace Enemy
         void reset()
         {
             visible = false;
+            isImmortal = false;
+            aimbotLimbsValid = false;
+            enemyDataID = 0;
             enemyAgent = nullptr;
+            bodyCenter = app::Vector3(0.0f, 0.0f, 0.0f);
             distance = 0;
             useFallback = false;
             damageableBoneCount = 0;
@@ -158,6 +176,17 @@ namespace Enemy
     void _RefreshEnemyAgents();
     void RefreshEnemyAgents();
     void UpdateEnemyVisibility();
+    void ClearMainThreadCaches();
     void StopRefreshThread();
     void SpawnEnemy(int id, app::AgentMode__Enum agentMode);
+
+    // Main-thread helper: returns the Unity System.Type for UnityEngine.Collider.
+    app::Type* GetColliderType();
+    // Main-thread helper: validates a damage limb is alive, active in hierarchy, has an enabled
+    // collider with non-empty bounds, and outputs its world-space collider center, radius, collider & ID.
+    bool GetLiveLimbColliderInfo(app::Dam_EnemyDamageLimb* limb, app::Collider* cachedCollider,
+                                 app::Vector3& outCenter, float& outRadius,
+                                 app::Collider*& outCollider, int32_t& outInstanceId,
+                                 app::GameObject** ioCachedGameObject = nullptr,
+                                 int32_t cachedInstanceId = 0);
 }

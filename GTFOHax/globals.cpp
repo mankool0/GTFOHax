@@ -41,9 +41,12 @@ namespace G {
     app::Matrix4x4 projMatrix;
     app::Matrix4x4 viewMatrix;
     app::Matrix4x4 renderViewMatrix;
-    app::PlayerAgent* localPlayer;
-    int32_t screenHeight;
-    int32_t screenWidth;
+    app::PlayerAgent* localPlayer = nullptr;
+    bool inLevel = false;
+    float cameraFov = 70.0f;
+    float cameraAspect = 16.0f / 9.0f;
+    int32_t screenHeight = 0;
+    int32_t screenWidth = 0;
 
     ImFont* defaultFont;
     ImFont* espFont;

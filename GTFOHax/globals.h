@@ -2,11 +2,13 @@
 #include "pch-il2cpp.h"
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
 #include "kiero.h"
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
+#include "imgui_impl_dx12.h"
 #include <queue>
 #include <functional>
 #include <string>
@@ -17,6 +19,9 @@
 
 
 typedef HRESULT(__stdcall* Present) (IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
+typedef HRESULT(__stdcall* Present1) (IDXGISwapChain1* pSwapChain, UINT SyncInterval, UINT PresentFlags, const DXGI_PRESENT_PARAMETERS* pPresentParameters);
+typedef HRESULT(__stdcall* ResizeBuffers) (IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags);
+typedef void(__stdcall* ExecuteCommandLists) (ID3D12CommandQueue* pQueue, UINT NumCommandLists, ID3D12CommandList* const* ppCommandLists);
 typedef BOOL(WINAPI* hSetCursorPos) (int X, int Y);
 
 namespace G {
@@ -61,6 +66,9 @@ namespace G {
     extern app::Matrix4x4 viewMatrix;
     extern app::Matrix4x4 renderViewMatrix;
     extern app::PlayerAgent* localPlayer;
+    extern bool inLevel;
+    extern float cameraFov;
+    extern float cameraAspect;
     extern int32_t screenHeight;
     extern int32_t screenWidth;
 
