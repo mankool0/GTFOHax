@@ -99,6 +99,7 @@ namespace Enemy
     {
         bool visible;
         bool isImmortal;
+        bool aimbotLimbsValid;
         uint32_t enemyDataID;
         app::EnemyAgent* enemyAgent;
         
@@ -117,7 +118,7 @@ namespace Enemy
         bool useFallback;
 
         // Efficient constructor
-        EnemyInfo() : visible(false), isImmortal(false), enemyDataID(0), enemyAgent(nullptr),
+        EnemyInfo() : visible(false), isImmortal(false), aimbotLimbsValid(false), enemyDataID(0), enemyAgent(nullptr),
                       bodyCenter(0.0f, 0.0f, 0.0f), distance(0), useFallback(false), damageableBoneCount(0)
         {
             memset(hasBone, 0, sizeof(hasBone));
@@ -128,6 +129,7 @@ namespace Enemy
         {
             visible = false;
             isImmortal = false;
+            aimbotLimbsValid = false;
             enemyDataID = 0;
             enemyAgent = nullptr;
             bodyCenter = app::Vector3(0.0f, 0.0f, 0.0f);
@@ -184,5 +186,7 @@ namespace Enemy
     // collider with non-empty bounds, and outputs its world-space collider center, radius, collider & ID.
     bool GetLiveLimbColliderInfo(app::Dam_EnemyDamageLimb* limb, app::Collider* cachedCollider,
                                  app::Vector3& outCenter, float& outRadius,
-                                 app::Collider*& outCollider, int32_t& outInstanceId);
+                                 app::Collider*& outCollider, int32_t& outInstanceId,
+                                 app::GameObject** ioCachedGameObject = nullptr,
+                                 int32_t cachedInstanceId = 0);
 }

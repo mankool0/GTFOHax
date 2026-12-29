@@ -68,7 +68,7 @@ namespace Aimbot
         if (syncedDmg->fields._Health_k__BackingField <= 0.0f)
             return true;
 
-        if (enemyInfo->damageableBoneCount <= 0)
+        if (!enemyInfo->aimbotLimbsValid || enemyInfo->damageableBoneCount <= 0)
             return true;
 
         return false;
@@ -562,7 +562,7 @@ namespace Aimbot
                     continue;
 
                 app::Vector3 delta = Math::Vector3Sub(bone.position, localEyePos);
-                float angle = app::Vector3_Angle(playerForwardVec, delta, NULL);
+                float angle = Math::Vector3AngleDeg(playerForwardVec, delta);
                 if (angle <= halfFov)
                 {
                     hasAnyCandidateLimb = true;
@@ -632,7 +632,7 @@ namespace Aimbot
                     continue;
 
                 app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
-                float angle = app::Vector3_Angle(playerForwardVec, boneDelta, NULL);
+                float angle = Math::Vector3AngleDeg(playerForwardVec, boneDelta);
                 if (angle > halfFov)
                     continue;
 

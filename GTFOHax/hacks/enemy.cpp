@@ -138,7 +138,9 @@ namespace Enemy
 
     bool GetLiveLimbColliderInfo(app::Dam_EnemyDamageLimb* limb, app::Collider* cachedCollider,
                                  app::Vector3& outCenter, float& outRadius,
-                                 app::Collider*& outCollider, int32_t& outInstanceId)
+                                 app::Collider*& outCollider, int32_t& outInstanceId,
+                                 app::GameObject** ioCachedGameObject,
+                                 int32_t cachedInstanceId)
     {
         outCollider = nullptr;
         outInstanceId = 0;
@@ -147,14 +149,25 @@ namespace Enemy
         if (limb->fields._IsDestroyed_k__BackingField)
             return false;
 
-        app::GameObject* go = app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(limb), NULL);
+        app::GameObject* go = (ioCachedGameObject != nullptr) ? *ioCachedGameObject : nullptr;
         if (!go || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(go), NULL))
-            return false;
+        {
+            go = app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(limb), NULL);
+            if (!go || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(go), NULL))
+                return false;
+            if (ioCachedGameObject != nullptr)
+                *ioCachedGameObject = go;
+        }
         if (!app::GameObject_get_activeInHierarchy(go, NULL))
             return false;
 
         app::Collider* col = cachedCollider;
-        if (!col || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(col), NULL))
+        bool reusedCollider = false;
+        if (col && app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(col), NULL))
+        {
+            reusedCollider = true;
+        }
+        else
         {
             app::Type* colType = GetColliderType();
             if (!colType)
@@ -177,7 +190,9 @@ namespace Enemy
         outCenter = bounds.m_Center;
         outRadius = maxExt;
         outCollider = col;
-        outInstanceId = app::Object_1_GetInstanceID(reinterpret_cast<app::Object_1*>(col), NULL);
+        outInstanceId = (reusedCollider && cachedInstanceId != 0)
+            ? cachedInstanceId
+            : app::Object_1_GetInstanceID(reinterpret_cast<app::Object_1*>(col), NULL);
         return true;
     }
 
@@ -492,6 +507,20 @@ namespace Enemy
         ++g_visFrame;
         app::Vector3 eyePos = G::localPlayer->fields.m_eyePosition;
 
+        app::Vector3 playerForwardVec = { 0.0f, 0.0f, 1.0f };
+        bool hasForwardVec = false;
+        if (aimbotActive)
+        {
+            auto localPA = reinterpret_cast<app::LocalPlayerAgent*>(G::localPlayer);
+            if (localPA && localPA->fields.m_FPSCamera)
+            {
+                playerForwardVec = app::FPSCamera_get_Forward(localPA->fields.m_FPSCamera, NULL);
+                hasForwardVec = true;
+            }
+        }
+        const float aimHalfFov = Aimbot::settings.aimFov * 0.5f;
+        const bool aimVisibleOnly = Aimbot::settings.visibleOnly;
+
         auto snapshot = enemies.load();
         if (!snapshot) return;
 
@@ -503,6 +532,7 @@ namespace Enemy
             {
                 enemyInfo->visible = false;
                 enemyInfo->isImmortal = true;
+                enemyInfo->aimbotLimbsValid = false;
                 enemyInfo->damageableBoneCount = 0;
                 continue;
             }
@@ -536,100 +566,135 @@ namespace Enemy
                 }
             }
 
-            // Main-thread validation & hitbox-center lookup for every damageable limb
-            app::Vector3 armorSum = { 0.0f, 0.0f, 0.0f };
-            int armorCount = 0;
-            app::Vector3 normalSum = { 0.0f, 0.0f, 0.0f };
-            int normalCount = 0;
+            // Skip per-limb collider validation & linecasts when Aimbot is off or this enemy
+            // cannot be targeted (immortal, beyond maxDistance, or well outside aim FOV).
+            bool needAimbotLimbs = aimbotActive
+                && enemyInfo->damageableBoneCount > 0
+                && enemyInfo->enemyDataID != ENEMY_ID_TANK_BOSS
+                && !enemyInfo->isImmortal
+                && enemyInfo->distance <= Aimbot::settings.maxDistance;
 
-            for (int k = 0; k < enemyInfo->damageableBoneCount; k++)
+            if (needAimbotLimbs && hasForwardVec && enemyInfo->distance > 8.0f && aimHalfFov < 170.0f)
             {
-                Bone& b = enemyInfo->damageableBones[k];
-                auto& lc = visCache.limbColliders[k];
-
-                if (!b.limbPtr || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(b.limbPtr), NULL))
+                // Generous angular margin (4.5m max enemy radius + 5 deg) so even giant bosses
+                // like Kraken/Tank/Mother are never culled while any limb is inside aimFov.
+                float ratio = (std::min)(1.0f, 4.5f / enemyInfo->distance);
+                float coarseHalfFov = aimHalfFov + asinf(ratio) * 57.29577951308232f + 5.0f;
+                if (coarseHalfFov < 179.0f)
                 {
-                    b.active = false;
-                    b.visible = false;
-                    continue;
+                    app::Vector3 bodyDelta = Math::Vector3Sub(enemyInfo->bodyCenter, eyePos);
+                    if (Math::Vector3AngleDeg(playerForwardVec, bodyDelta) > coarseHalfFov)
+                        needAimbotLimbs = false;
                 }
+            }
 
-                // Refresh live damage fields (e.g. Big Flyer mouth switching Weakspot <-> Armor dynamically)
-                b.destroyed     = b.limbPtr->fields._IsDestroyed_k__BackingField;
-                b.limbType      = b.limbPtr->fields.m_type;
-                b.health        = b.limbPtr->fields.m_health;
-                b.weakspotMulti = b.limbPtr->fields.m_weakspotDamageMulti;
-                b.armorMulti    = b.limbPtr->fields.m_armorDamageMulti;
+            enemyInfo->aimbotLimbsValid = needAimbotLimbs;
 
-                app::Collider* cachedCol = (lc.resolved && lc.limbPtr == b.limbPtr) ? lc.collider : nullptr;
-                app::Vector3 center = b.position;
-                float radius = 0.25f;
-                app::Collider* liveCol = nullptr;
-                int32_t colId = 0;
+            if (needAimbotLimbs)
+            {
+                // Main-thread validation & hitbox-center lookup for every damageable limb
+                app::Vector3 armorSum = { 0.0f, 0.0f, 0.0f };
+                int armorCount = 0;
+                app::Vector3 normalSum = { 0.0f, 0.0f, 0.0f };
+                int normalCount = 0;
 
-                if (GetLiveLimbColliderInfo(b.limbPtr, cachedCol, center, radius, liveCol, colId))
+                for (int k = 0; k < enemyInfo->damageableBoneCount; k++)
                 {
-                    lc.limbPtr = b.limbPtr;
-                    lc.collider = liveCol;
-                    lc.instanceId = colId;
-                    lc.resolved = true;
+                    Bone& b = enemyInfo->damageableBones[k];
+                    auto& lc = visCache.limbColliders[k];
 
-                    b.active = true;
-                    b.position = center;
-                    b.boundsRadius = radius;
-                    b.colliderPtr = liveCol;
-                    b.colliderInstanceId = colId;
-
-                    if (b.limbType == app::eLimbDamageType__Enum::Armor)
+                    if (!b.limbPtr)
                     {
-                        armorSum.x += center.x; armorSum.y += center.y; armorSum.z += center.z;
-                        armorCount++;
-                    }
-                    else if (b.limbType == app::eLimbDamageType__Enum::Normal)
-                    {
-                        normalSum.x += center.x; normalSum.y += center.y; normalSum.z += center.z;
-                        normalCount++;
+                        b.active = false;
+                        b.visible = false;
+                        continue;
                     }
 
-                    if (espActive || Aimbot::settings.visibleOnly)
+                    if (lc.limbPtr != b.limbPtr)
                     {
-                        isBoneVisible_cached(visCache.damageableBones[k], b.position, eyePos);
-                        b.visible = visCache.damageableBones[k].lastVisible;
-                        if (b.visible) anyVisible = true;
+                        lc.limbPtr = b.limbPtr;
+                        lc.gameObject = nullptr;
+                        lc.collider = nullptr;
+                        lc.instanceId = 0;
+                        lc.resolved = false;
+                    }
+
+                    app::Collider* cachedCol = lc.resolved ? lc.collider : nullptr;
+                    int32_t cachedId = lc.resolved ? lc.instanceId : 0;
+                    app::Vector3 center = b.position;
+                    float radius = 0.25f;
+                    app::Collider* liveCol = nullptr;
+                    int32_t colId = 0;
+
+                    if (GetLiveLimbColliderInfo(b.limbPtr, cachedCol, center, radius, liveCol, colId, &lc.gameObject, cachedId))
+                    {
+                        lc.collider = liveCol;
+                        lc.instanceId = colId;
+                        lc.resolved = true;
+
+                        // Refresh live damage fields (e.g. Big Flyer mouth switching Weakspot <-> Armor dynamically)
+                        b.destroyed     = false;
+                        b.limbType      = b.limbPtr->fields.m_type;
+                        b.health        = b.limbPtr->fields.m_health;
+                        b.weakspotMulti = b.limbPtr->fields.m_weakspotDamageMulti;
+                        b.armorMulti    = b.limbPtr->fields.m_armorDamageMulti;
+
+                        b.active = true;
+                        b.position = center;
+                        b.boundsRadius = radius;
+                        b.colliderPtr = liveCol;
+                        b.colliderInstanceId = colId;
+
+                        if (b.limbType == app::eLimbDamageType__Enum::Armor)
+                        {
+                            armorSum.x += center.x; armorSum.y += center.y; armorSum.z += center.z;
+                            armorCount++;
+                        }
+                        else if (b.limbType == app::eLimbDamageType__Enum::Normal)
+                        {
+                            normalSum.x += center.x; normalSum.y += center.y; normalSum.z += center.z;
+                            normalCount++;
+                        }
+
+                        if (aimVisibleOnly)
+                        {
+                            isBoneVisible_cached(visCache.damageableBones[k], b.position, eyePos);
+                            b.visible = visCache.damageableBones[k].lastVisible;
+                        }
+                        else
+                        {
+                            b.visible = true;
+                        }
                     }
                     else
                     {
-                        b.visible = true;
+                        b.active = false;
+                        b.visible = false;
+                        b.colliderPtr = nullptr;
+                        b.colliderInstanceId = 0;
                     }
                 }
-                else
-                {
-                    b.active = false;
-                    b.visible = false;
-                    b.colliderPtr = nullptr;
-                    b.colliderInstanceId = 0;
-                }
-            }
 
-            // Compute a reliable body center for outward-normal tumor targeting
-            if (!enemyInfo->useFallback)
-            {
-                const Bone* chest = enemyInfo->getBone(app::HumanBodyBones__Enum::Chest);
-                const Bone* spine = enemyInfo->getBone(app::HumanBodyBones__Enum::Spine);
-                const Bone* hips  = enemyInfo->getBone(app::HumanBodyBones__Enum::Hips);
-                if (chest)      enemyInfo->bodyCenter = chest->position;
-                else if (spine) enemyInfo->bodyCenter = spine->position;
-                else if (hips)  enemyInfo->bodyCenter = hips->position;
-            }
-            else if (armorCount > 0)
-            {
-                float inv = 1.0f / static_cast<float>(armorCount);
-                enemyInfo->bodyCenter = { armorSum.x * inv, armorSum.y * inv, armorSum.z * inv };
-            }
-            else if (normalCount > 0)
-            {
-                float inv = 1.0f / static_cast<float>(normalCount);
-                enemyInfo->bodyCenter = { normalSum.x * inv, normalSum.y * inv, normalSum.z * inv };
+                // Compute a reliable body center for outward-normal tumor targeting
+                if (!enemyInfo->useFallback)
+                {
+                    const Bone* chest = enemyInfo->getBone(app::HumanBodyBones__Enum::Chest);
+                    const Bone* spine = enemyInfo->getBone(app::HumanBodyBones__Enum::Spine);
+                    const Bone* hips  = enemyInfo->getBone(app::HumanBodyBones__Enum::Hips);
+                    if (chest)      enemyInfo->bodyCenter = chest->position;
+                    else if (spine) enemyInfo->bodyCenter = spine->position;
+                    else if (hips)  enemyInfo->bodyCenter = hips->position;
+                }
+                else if (armorCount > 0)
+                {
+                    float inv = 1.0f / static_cast<float>(armorCount);
+                    enemyInfo->bodyCenter = { armorSum.x * inv, armorSum.y * inv, armorSum.z * inv };
+                }
+                else if (normalCount > 0)
+                {
+                    float inv = 1.0f / static_cast<float>(normalCount);
+                    enemyInfo->bodyCenter = { normalSum.x * inv, normalSum.y * inv, normalSum.z * inv };
+                }
             }
 
             enemyInfo->visible = anyVisible;
