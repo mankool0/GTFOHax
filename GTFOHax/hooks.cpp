@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <string>
@@ -63,12 +65,129 @@ std::string HookErrorToString(LONG code)
     }
 }
 
+#if defined(_M_X64) || defined(__x86_64__)
+// MinHook's x64 trampoline relocates a leading RIP-relative `jmp qword ptr [rip + disp32]`
+// (FF 25 <disp32>, commonly written by BepInEx/Il2CppInterop/Dobby) by truncating
+// `(pOldSlot - pNewRip)` to UINT32 without checking for signed 32-bit overflow.
+// When an existing detour places its jump-table slot near -2GB and MinHook allocates its
+// trampoline on the opposite side of the target, the >2GB delta wraps by 4GB and causes an
+// immediate access violation on the first call through the trampoline. Detect this overflow
+// and route the original pointer through a 19-byte register-preserving 64-bit indirect stub.
+static std::mutex            g_indirectJmpStubMtx;
+static std::vector<uint8_t*> g_indirectJmpStubPages;
+static size_t                g_indirectJmpStubUsed = 0;
+static constexpr size_t      kIndirectJmpStubPageSize = 4096;
+static constexpr size_t      kIndirectJmpStubStride   = 32;
+
+static bool TryReadLeadingRipIndirectJmpSlot(PVOID target, uintptr_t& outSlotAddr, size_t& outInstLen)
+{
+    if (!target)
+        return false;
+
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(target, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT
+        || mbi.Protect == PAGE_NOACCESS || (mbi.Protect & PAGE_GUARD))
+        return false;
+
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(target);
+    size_t dispOffset = 0;
+    size_t instLen = 0;
+    if (bytes[0] == 0xFF && bytes[1] == 0x25)
+    {
+        dispOffset = 2;
+        instLen = 6;
+    }
+    else if (bytes[0] == 0x48 && bytes[1] == 0xFF && bytes[2] == 0x25)
+    {
+        dispOffset = 3;
+        instLen = 7;
+    }
+    else
+    {
+        return false;
+    }
+
+    int32_t disp = 0;
+    std::memcpy(&disp, bytes + dispOffset, sizeof(disp));
+    outSlotAddr = reinterpret_cast<uintptr_t>(target) + instLen + static_cast<intptr_t>(disp);
+    outInstLen = instLen;
+    return true;
+}
+
+static PVOID AllocateIndirectJmpStub(uintptr_t slotAddr)
+{
+    std::lock_guard<std::mutex> lock(g_indirectJmpStubMtx);
+    if (g_indirectJmpStubPages.empty() || g_indirectJmpStubUsed + kIndirectJmpStubStride > kIndirectJmpStubPageSize)
+    {
+        uint8_t* page = reinterpret_cast<uint8_t*>(
+            VirtualAlloc(nullptr, kIndirectJmpStubPageSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!page)
+            return nullptr;
+        g_indirectJmpStubPages.push_back(page);
+        g_indirectJmpStubUsed = 0;
+    }
+
+    uint8_t* stub = g_indirectJmpStubPages.back() + g_indirectJmpStubUsed;
+    g_indirectJmpStubUsed += kIndirectJmpStubStride;
+
+    // push rax; movabs rax, slotAddr; mov rax, [rax]; xchg [rsp], rax; ret
+    stub[0]  = 0x50;
+    stub[1]  = 0x48;
+    stub[2]  = 0xB8;
+    std::memcpy(stub + 3, &slotAddr, sizeof(uint64_t));
+    stub[11] = 0x48;
+    stub[12] = 0x8B;
+    stub[13] = 0x00;
+    stub[14] = 0x48;
+    stub[15] = 0x87;
+    stub[16] = 0x04;
+    stub[17] = 0x24;
+    stub[18] = 0xC3;
+
+    FlushInstructionCache(GetCurrentProcess(), stub, 19);
+    return stub;
+}
+
+static void FreeIndirectJmpStubPages()
+{
+    std::lock_guard<std::mutex> lock(g_indirectJmpStubMtx);
+    for (uint8_t* page : g_indirectJmpStubPages)
+    {
+        if (page)
+            VirtualFree(page, 0, MEM_RELEASE);
+    }
+    g_indirectJmpStubPages.clear();
+    g_indirectJmpStubUsed = 0;
+}
+#endif
+
 void HookAttach(PVOID ppPointer, PVOID pDetour, PVOID* fpOrig, std::string functionName)
 {
+#if defined(_M_X64) || defined(__x86_64__)
+    uintptr_t leadingSlotAddr = 0;
+    size_t leadingInstLen = 0;
+    const bool hasLeadingRipIndirectJmp = TryReadLeadingRipIndirectJmpSlot(ppPointer, leadingSlotAddr, leadingInstLen);
+#endif
+
     MH_STATUS codeCreate, codeEnable = MH_UNKNOWN;
     codeCreate = MH_CreateHook(ppPointer, pDetour, fpOrig);
     if (codeCreate == MH_OK)
     {
+#if defined(_M_X64) || defined(__x86_64__)
+        if (hasLeadingRipIndirectJmp && fpOrig && *fpOrig)
+        {
+            const uintptr_t trampAddr = reinterpret_cast<uintptr_t>(*fpOrig);
+            const int64_t rel = static_cast<int64_t>(leadingSlotAddr) - static_cast<int64_t>(trampAddr + leadingInstLen);
+            if (rel < INT32_MIN || rel > INT32_MAX)
+            {
+                if (PVOID safeStub = AllocateIndirectJmpStub(leadingSlotAddr))
+                {
+                    *fpOrig = safeStub;
+                    il2cppi_log_write("Applied 64-bit indirect-jump trampoline fix on: " + functionName);
+                }
+            }
+        }
+#endif
         hooks[functionName] = *fpOrig;
         hookTargets.push_back({ppPointer, functionName});
         codeEnable = MH_EnableHook(ppPointer);
@@ -820,6 +939,9 @@ void Hooks::RemoveHooks(bool fullCleanup)
             ShutdownRenderBackend();
         }
         MH_Uninitialize();
+#if defined(_M_X64) || defined(__x86_64__)
+        FreeIndirectJmpStubPages();
+#endif
     }
     else
     {
