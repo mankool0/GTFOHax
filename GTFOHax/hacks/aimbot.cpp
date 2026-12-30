@@ -85,6 +85,27 @@ namespace Aimbot
         return checkWalls ? staticFields->MASK_BULLETWEAPON_RAY : staticFields->MASK_ENEMY_DAMAGABLE;
     }
 
+    // With Visible Only off, targets are picked through walls. A normal bullet still stops at the wall,
+    // so there is no hit point to show then.
+    static bool CanBulletReachPoint(const app::Vector3& eyePos, const app::Vector3& point, int32_t targetColliderInstanceId)
+    {
+        if (settings.magicBullet || settings.visibleOnly)
+            return true;
+
+        app::Vector3 delta = Math::Vector3Sub(point, eyePos);
+        float dist = sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+        float checkDist = dist - 0.05f; // stop short of the surface that is meant to be hit
+        if (checkDist <= 0.0f)
+            return true;
+
+        app::Vector3 dir = { delta.x / dist, delta.y / dist, delta.z / dist };
+        app::RaycastHit hit{};
+        if (!app::Physics_Raycast_5(eyePos, dir, &hit, checkDist, GetBulletRayMask(true), NULL))
+            return true;
+        // At point-blank range the point is inside the target's own collider
+        return targetColliderInstanceId != 0 && hit.m_Collider == targetColliderInstanceId;
+    }
+
     static bool CheckBulletCanHitLimb(const app::Vector3& eyePos,
                                       const Enemy::EnemyInfo* enemyInfo,
                                       const Enemy::Bone& bone,
@@ -514,7 +535,7 @@ namespace Aimbot
                 silentAimBone = snap.aimPos;
                 expectedHitPoint = snap.aimPos;
                 expectedHitLimbType = chosen.limbPtr->fields.m_type;
-                hasExpectedHitPoint = true;
+                hasExpectedHitPoint = CanBulletReachPoint(eyePos, snap.aimPos, snap.colliderInstanceId);
                 return snap;
             }
         }
@@ -742,6 +763,7 @@ namespace Aimbot
                 continue;
 
             const Enemy::Bone& bestBone = enemyInfo->damageableBones[chosenIdx];
+            const bool canReachHitPoint = CanBulletReachPoint(localEyePos, chosenHitPos, bestBone.colliderInstanceId);
 
             if (settings.silentAim)
             {
@@ -757,7 +779,7 @@ namespace Aimbot
                 isSilentAiming = true;
                 expectedHitPoint = chosenHitPos;
                 expectedHitLimbType = chosenHitLimbType;
-                hasExpectedHitPoint = true;
+                hasExpectedHitPoint = canReachHitPoint;
             }
             else
             {
@@ -771,7 +793,7 @@ namespace Aimbot
                     targetUseOutwardOffset = false;
                     expectedHitPoint = chosenHitPos;
                     expectedHitLimbType = chosenHitLimbType;
-                    hasExpectedHitPoint = true;
+                    hasExpectedHitPoint = canReachHitPoint;
                 }
                 app::Vector3 boneVec = Math::Vector3Sub(chosenAimPos, localEyePos);
                 app::Vector3 aimVec = app::Vector3_Lerp(boneVec, playerForwardVec, settings.smoothing, NULL);

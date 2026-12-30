@@ -576,7 +576,6 @@ void RenderTabAimbot()
         ImGui::SliderFloat("##HitPointSize", &Aimbot::settings.hitPointSize, 2.0f, 20.0f, "%.1fpx");
         ImGui::PopItemWidth();
 
-        ImGui::SameLine();
         ImGui::Text(I18N::T("aimbot_hit_point_thickness"));
         ImGui::SameLine();
         ImGui::PushItemWidth(100);
