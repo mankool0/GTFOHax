@@ -24,6 +24,8 @@
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
+LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+
 bool hookFailed = false;
 std::map<std::string, LPVOID> hooks;
 std::vector<std::pair<LPVOID, std::string>> hookTargets;
@@ -356,12 +358,24 @@ struct Dx12SrvAllocator
     }
 };
 
-struct Dx12FrameContext
+struct Dx12BackBuffer
 {
-    ID3D12CommandAllocator*     cmdAllocator = nullptr;
-    ID3D12Resource*             backBuffer = nullptr;
+    ID3D12Resource*             resource = nullptr;
     D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle{};
 };
+
+struct Dx12FrameContext
+{
+    ID3D12CommandAllocator* cmdAllocator = nullptr;
+    UINT64                  fenceValue = 0; // reached once the GPU is done with this slot's last overlay
+};
+
+// How many overlays can be queued on the GPU before we have to wait for the oldest one. ImGui cycles through
+// this many vertex/index buffers, so g_dx12Frames has to be this long and advance whenever ImGui does. It has
+// nothing to do with the back buffers: their number can change on resize, and we don't draw on every present.
+static constexpr UINT  kDx12FramesInFlight = 4;
+static constexpr DWORD kDx12FrameTimeoutMs = 200;
+static constexpr DWORD kDx12IdleTimeoutMs = 2000;
 
 static std::mutex                  g_renderMtx;
 static RenderBackend               g_renderBackend = RenderBackend::None;
@@ -386,7 +400,9 @@ static ID3D12GraphicsCommandList*  g_dx12CmdList = nullptr;
 static ID3D12Fence*                g_dx12Fence = nullptr;
 static HANDLE                      g_dx12FenceEvent = nullptr;
 static UINT64                      g_dx12FenceValue = 0;
-static std::vector<Dx12FrameContext> g_dx12Frames;
+static Dx12FrameContext            g_dx12Frames[kDx12FramesInFlight];
+static UINT                        g_dx12FrameIndex = 0;
+static std::vector<Dx12BackBuffer> g_dx12BackBuffers;
 static DXGI_FORMAT                 g_dx12RtvFormat = DXGI_FORMAT_UNKNOWN;
 static bool                        g_dx12BackBuffersReady = false;
 
@@ -440,32 +456,43 @@ static DXGI_FORMAT ResolveRtvFormat(DXGI_FORMAT resourceFmt, DXGI_FORMAT swapDes
     }
 }
 
-static void WaitForDx12QueueIdle()
+// Returns false if the GPU didn't get there in time, so what it uses must not be touched. A removed device
+// counts as done: its fences jump to the highest value.
+static bool WaitForDx12Fence(UINT64 value, DWORD timeoutMs)
 {
-    if (!g_dx12CommandQueue || !g_dx12Fence || !g_dx12FenceEvent)
-        return;
-    const UINT64 fenceVal = ++g_dx12FenceValue;
-    if (SUCCEEDED(g_dx12CommandQueue->Signal(g_dx12Fence, fenceVal)))
+    if (!g_dx12Fence || !g_dx12FenceEvent)
+        return true; // nothing was submitted yet
+
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    // An earlier wait that timed out can still signal the event later, so only the fence itself is trusted
+    while (g_dx12Fence->GetCompletedValue() < value)
     {
-        if (g_dx12Fence->GetCompletedValue() < fenceVal)
-        {
-            g_dx12Fence->SetEventOnCompletion(fenceVal, g_dx12FenceEvent);
-            WaitForSingleObject(g_dx12FenceEvent, 200);
-        }
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline || FAILED(g_dx12Fence->SetEventOnCompletion(value, g_dx12FenceEvent)))
+            return false;
+        WaitForSingleObject(g_dx12FenceEvent, static_cast<DWORD>(deadline - now));
     }
+    return true;
 }
 
-static void ReleaseDx12BackBuffers()
+// Waits for every overlay we submitted. Returns false if the GPU is still using our resources.
+static bool ReleaseDx12BackBuffers()
 {
-    WaitForDx12QueueIdle();
-    for (auto& f : g_dx12Frames)
+    const bool idle = WaitForDx12Fence(g_dx12FenceValue, kDx12IdleTimeoutMs);
+    if (!idle)
+        il2cppi_log_write("Timed out waiting for the GPU to finish the overlay");
+
+    // Released even then: ResizeBuffers fails while we hold references. The swap chain has its own, and
+    // whoever resizes or destroys it has to wait for the GPU anyway.
+    for (auto& b : g_dx12BackBuffers)
     {
-        if (f.backBuffer) { f.backBuffer->Release(); f.backBuffer = nullptr; }
-        if (f.cmdAllocator) { f.cmdAllocator->Release(); f.cmdAllocator = nullptr; }
+        if (b.resource)
+            b.resource->Release();
     }
-    g_dx12Frames.clear();
+    g_dx12BackBuffers.clear();
     if (g_dx12RtvHeap) { g_dx12RtvHeap->Release(); g_dx12RtvHeap = nullptr; }
     g_dx12BackBuffersReady = false;
+    return idle;
 }
 
 static bool CreateDx12BackBuffers(IDXGISwapChain3* sc3)
@@ -492,31 +519,25 @@ static bool CreateDx12BackBuffers(IDXGISwapChain3* sc3)
     const UINT rtvInc = g_dx12Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     D3D12_CPU_DESCRIPTOR_HANDLE rtvStart = g_dx12RtvHeap->GetCPUDescriptorHandleForHeapStart();
 
-    g_dx12Frames.resize(bufCount);
+    g_dx12BackBuffers.resize(bufCount);
     DXGI_FORMAT resolvedFmt = DXGI_FORMAT_UNKNOWN;
 
     for (UINT i = 0; i < bufCount; i++)
     {
-        if (FAILED(sc3->GetBuffer(i, IID_PPV_ARGS(&g_dx12Frames[i].backBuffer))) || !g_dx12Frames[i].backBuffer)
+        Dx12BackBuffer& backBuffer = g_dx12BackBuffers[i];
+        if (FAILED(sc3->GetBuffer(i, IID_PPV_ARGS(&backBuffer.resource))) || !backBuffer.resource)
         {
             ReleaseDx12BackBuffers();
             return false;
         }
         if (i == 0)
-            resolvedFmt = ResolveRtvFormat(g_dx12Frames[0].backBuffer->GetDesc().Format, desc.BufferDesc.Format);
+            resolvedFmt = ResolveRtvFormat(backBuffer.resource->GetDesc().Format, desc.BufferDesc.Format);
 
         D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
         rtvDesc.Format = resolvedFmt;
         rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-        g_dx12Frames[i].rtvHandle.ptr = rtvStart.ptr + static_cast<SIZE_T>(i) * rtvInc;
-        g_dx12Device->CreateRenderTargetView(g_dx12Frames[i].backBuffer, &rtvDesc, g_dx12Frames[i].rtvHandle);
-
-        if (FAILED(g_dx12Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&g_dx12Frames[i].cmdAllocator)))
-            || !g_dx12Frames[i].cmdAllocator)
-        {
-            ReleaseDx12BackBuffers();
-            return false;
-        }
+        backBuffer.rtvHandle.ptr = rtvStart.ptr + static_cast<SIZE_T>(i) * rtvInc;
+        g_dx12Device->CreateRenderTargetView(backBuffer.resource, &rtvDesc, backBuffer.rtvHandle);
     }
 
     g_dx12RtvFormat = resolvedFmt;
@@ -524,13 +545,55 @@ static bool CreateDx12BackBuffers(IDXGISwapChain3* sc3)
     return true;
 }
 
+static std::atomic<bool> g_wndProcHooked{ false };
+static std::atomic<int>  g_wndProcCalls{ 0 }; // messages being handled in our WndProc right now
+
+static void HookWndProc(HWND hwnd)
+{
+    G::windowHwnd = hwnd;
+    // Stored first, because the window's thread can call our WndProc as soon as it is installed
+    G::oWndProc = (WNDPROC)GetWindowLongPtr(hwnd, GWLP_WNDPROC);
+    if (SetWindowLongPtr(hwnd, GWLP_WNDPROC, (__int3264)(LONG_PTR)WndProc))
+        g_wndProcHooked = true;
+}
+
 static void RestoreWndProcIfHooked()
 {
-    if (G::windowHwnd && G::oWndProc)
+    // G::oWndProc stays set: a message can still be on its way through our WndProc
+    if (g_wndProcHooked.exchange(false))
+        SetWindowLongPtr(G::windowHwnd, GWLP_WNDPROC, (LONG_PTR)G::oWndProc.load());
+}
+
+bool Hooks::WaitForWndProcExit(DWORD timeoutMs)
+{
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    // Once the window's thread has answered, every message it picked up earlier has either been handled or is
+    // further up its stack, waiting for a nested message loop (as when dragging the window). The latter are in
+    // g_wndProcCalls. Asking again afterwards covers the instructions between counting down and returning.
+    const auto windowThreadAnswers = [deadline]
     {
-        SetWindowLongPtr(G::windowHwnd, GWLP_WNDPROC, (LONG_PTR)G::oWndProc);
-        G::oWndProc = NULL;
+        while (IsWindow(G::windowHwnd))
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (now >= deadline)
+                return false;
+            DWORD_PTR result = 0;
+            if (SendMessageTimeout(G::windowHwnd, WM_NULL, 0, 0, SMTO_NORMAL, static_cast<UINT>(deadline - now), &result))
+                break;
+            Sleep(1);
+        }
+        return true;
+    };
+
+    if (!windowThreadAnswers())
+        return false;
+    while (g_wndProcCalls != 0)
+    {
+        if (GetTickCount64() >= deadline)
+            return false;
+        Sleep(1);
     }
+    return windowThreadAnswers();
 }
 
 static void ShutdownRenderBackend()
@@ -540,11 +603,14 @@ static void ShutdownRenderBackend()
 
     if (g_renderBackend == RenderBackend::D3D11)
     {
-        if (ImGui::GetCurrentContext())
         {
-            ImGui_ImplDX11_Shutdown();
-            ImGui_ImplWin32_Shutdown();
-            ImGui::DestroyContext();
+            std::lock_guard<std::mutex> lock(G::imguiMtx); // our WndProc may be using ImGui
+            if (ImGui::GetCurrentContext())
+            {
+                ImGui_ImplDX11_Shutdown();
+                ImGui_ImplWin32_Shutdown();
+                ImGui::DestroyContext();
+            }
         }
         if (G::mainRenderTargetView) { G::mainRenderTargetView->Release(); G::mainRenderTargetView = NULL; }
         if (G::pContext) { G::pContext->Release(); G::pContext = NULL; }
@@ -552,20 +618,44 @@ static void ShutdownRenderBackend()
     }
     else if (g_renderBackend == RenderBackend::D3D12)
     {
-        WaitForDx12QueueIdle();
-        if (ImGui::GetCurrentContext())
+        // If the GPU is stuck, whatever it may still be using is leaked rather than freed under it
+        const bool idle = ReleaseDx12BackBuffers();
         {
-            ImGui_ImplDX12_Shutdown();
-            ImGui_ImplWin32_Shutdown();
-            ImGui::DestroyContext();
+            std::lock_guard<std::mutex> lock(G::imguiMtx); // our WndProc may be using ImGui
+            if (ImGui::GetCurrentContext())
+            {
+                if (idle)
+                    ImGui_ImplDX12_Shutdown();
+                ImGui_ImplWin32_Shutdown();
+                if (idle)
+                    ImGui::DestroyContext();
+                else
+                    ImGui::SetCurrentContext(nullptr);
+            }
         }
-        ReleaseDx12BackBuffers();
-        if (g_dx12CmdList) { g_dx12CmdList->Release(); g_dx12CmdList = nullptr; }
-        g_dx12SrvAlloc.Destroy();
-        if (g_dx12Fence) { g_dx12Fence->Release(); g_dx12Fence = nullptr; }
-        if (g_dx12FenceEvent) { CloseHandle(g_dx12FenceEvent); g_dx12FenceEvent = nullptr; }
-        if (g_dx12CommandQueue) { g_dx12CommandQueue->Release(); g_dx12CommandQueue = nullptr; }
-        if (g_dx12Device) { g_dx12Device->Release(); g_dx12Device = nullptr; }
+        if (idle)
+        {
+            for (auto& frame : g_dx12Frames)
+            {
+                if (frame.cmdAllocator)
+                    frame.cmdAllocator->Release();
+            }
+            if (g_dx12CmdList) g_dx12CmdList->Release();
+            g_dx12SrvAlloc.Destroy();
+            if (g_dx12Fence) g_dx12Fence->Release();
+            if (g_dx12FenceEvent) CloseHandle(g_dx12FenceEvent);
+            if (g_dx12CommandQueue) g_dx12CommandQueue->Release();
+            if (g_dx12Device) g_dx12Device->Release();
+        }
+        for (auto& frame : g_dx12Frames)
+            frame = {};
+        g_dx12CmdList = nullptr;
+        g_dx12SrvAlloc.heap = nullptr;
+        g_dx12Fence = nullptr;
+        g_dx12FenceEvent = nullptr;
+        g_dx12FenceValue = 0;
+        g_dx12CommandQueue = nullptr;
+        g_dx12Device = nullptr;
     }
 
     {
@@ -2213,6 +2303,14 @@ static bool IsMenuBlockedInputMessage(UINT uMsg, LPARAM lParam)
 
 LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    struct ScopedCall
+    {
+        ScopedCall() { ++g_wndProcCalls; }
+        ~ScopedCall() { --g_wndProcCalls; }
+    } scopedCall;
+
+    const WNDPROC oWndProc = G::oWndProc ? G::oWndProc.load() : DefWindowProc;
+
     if (g_pendingReleaseCapture.exchange(false, std::memory_order_acq_rel))
     {
         if (::GetCapture() == hWnd)
@@ -2220,7 +2318,7 @@ LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
 
     if (!G::initialized)
-        return CallWindowProc(G::oWndProc, hWnd, uMsg, wParam, lParam);
+        return CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam);
 
     const bool menuOpen = G::showMenu;
 
@@ -2231,7 +2329,7 @@ LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         if (menuOpen)
             return DefWindowProc(hWnd, uMsg, wParam, lParam);
-        return CallWindowProc(G::oWndProc, hWnd, uMsg, wParam, lParam);
+        return CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam);
     }
 
     const bool isTextInputMessage =
@@ -2246,11 +2344,12 @@ LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         uMsg == WM_IME_ENDCOMPOSITION;
 
     if (!menuOpen && (isTextInputMessage || uMsg == WM_SETCURSOR))
-        return CallWindowProc(G::oWndProc, hWnd, uMsg, wParam, lParam);
+        return CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam);
 
     if (G::imguiMtx.try_lock())
     {
-        ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam);
+        if (G::initialized) // may have been shut down since the check above
+            ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam);
         G::imguiMtx.unlock();
     }
 
@@ -2264,7 +2363,7 @@ LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
-    LRESULT res = CallWindowProc(G::oWndProc, hWnd, uMsg, wParam, lParam);
+    LRESULT res = CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam);
 
     // If Unity regained focus while our menu is open, UnityPlayer may re-apply its cached
     // CursorLockMode synchronously inside oWndProc. Re-sync our Confined/visible cursor
@@ -2339,8 +2438,7 @@ static void InitImGuiContextAndFonts(HWND hwnd)
     I18N::InitializeAfterFontLoad(G::chineseFontAvailable);
 
     ImGui_ImplWin32_Init(hwnd);
-    G::windowHwnd = hwnd;
-    G::oWndProc = (WNDPROC)SetWindowLongPtr(G::windowHwnd, GWLP_WNDPROC, (__int3264)(LONG_PTR)WndProc);
+    HookWndProc(hwnd);
 }
 
 static void SyncImGuiCursorFlag()
@@ -2437,6 +2535,19 @@ static bool InitDx11Backend(IDXGISwapChain* pSwapChain, ID3D11Device* dev11, HWN
     return true;
 }
 
+static bool CreateDx12FrameRing()
+{
+    for (auto& frame : g_dx12Frames)
+    {
+        if (FAILED(g_dx12Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.cmdAllocator)))
+            || !frame.cmdAllocator)
+            return false;
+        frame.fenceValue = 0;
+    }
+    g_dx12FrameIndex = 0;
+    return true;
+}
+
 static bool InitDx12Backend(IDXGISwapChain* pSwapChain, ID3D12Device* dev12, HWND hwnd)
 {
     TryHookD3D12ExecuteCommandLists(dev12);
@@ -2481,6 +2592,8 @@ static bool InitDx12Backend(IDXGISwapChain* pSwapChain, ID3D12Device* dev12, HWN
             break;
         if (!CreateDx12BackBuffers(sc3))
             break;
+        if (!CreateDx12FrameRing())
+            break;
         if (FAILED(g_dx12Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
             g_dx12Frames[0].cmdAllocator, nullptr, IID_PPV_ARGS(&g_dx12CmdList))) || !g_dx12CmdList)
             break;
@@ -2498,7 +2611,7 @@ static bool InitDx12Backend(IDXGISwapChain* pSwapChain, ID3D12Device* dev12, HWN
         ImGui_ImplDX12_InitInfo initInfo{};
         initInfo.Device = g_dx12Device;
         initInfo.CommandQueue = g_dx12CommandQueue;
-        initInfo.NumFramesInFlight = static_cast<int>(g_dx12Frames.size());
+        initInfo.NumFramesInFlight = static_cast<int>(kDx12FramesInFlight);
         initInfo.RTVFormat = g_dx12RtvFormat;
         initInfo.DSVFormat = DXGI_FORMAT_UNKNOWN;
         initInfo.SrvDescriptorHeap = g_dx12SrvAlloc.heap;
@@ -2630,11 +2743,13 @@ static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
 
         const UINT bufIdx = sc3->GetCurrentBackBufferIndex();
         sc3->Release();
-        if (bufIdx >= g_dx12Frames.size())
+        if (bufIdx >= g_dx12BackBuffers.size())
             return;
+        const Dx12BackBuffer& backBuffer = g_dx12BackBuffers[bufIdx];
 
-        Dx12FrameContext& frame = g_dx12Frames[bufIdx];
-        if (!frame.cmdAllocator || !frame.backBuffer)
+        // Before building the frame: ImGui counts frames to decide when a texture is no longer in use
+        Dx12FrameContext& frame = g_dx12Frames[g_dx12FrameIndex];
+        if (!WaitForDx12Fence(frame.fenceValue, kDx12FrameTimeoutMs))
             return;
 
         ImGui_ImplDX12_NewFrame();
@@ -2642,6 +2757,9 @@ static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
 
         ImDrawData* drawData = ImGui::GetDrawData();
         if (!drawData || drawData->CmdListsCount <= 0)
+            return;
+        // ImGui_ImplDX12_RenderDrawData would return without moving on to its next buffers
+        if (drawData->DisplaySize.x <= 0.0f || drawData->DisplaySize.y <= 0.0f)
             return;
 
         if (FAILED(frame.cmdAllocator->Reset()))
@@ -2652,15 +2770,16 @@ static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-        barrier.Transition.pResource = frame.backBuffer;
+        barrier.Transition.pResource = backBuffer.resource;
         barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
         g_dx12CmdList->ResourceBarrier(1, &barrier);
 
-        g_dx12CmdList->OMSetRenderTargets(1, &frame.rtvHandle, FALSE, nullptr);
+        g_dx12CmdList->OMSetRenderTargets(1, &backBuffer.rtvHandle, FALSE, nullptr);
         g_dx12CmdList->SetDescriptorHeaps(1, &g_dx12SrvAlloc.heap);
         ImGui_ImplDX12_RenderDrawData(drawData, g_dx12CmdList);
+        g_dx12FrameIndex = (g_dx12FrameIndex + 1) % kDx12FramesInFlight;
 
         barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
@@ -2673,7 +2792,8 @@ static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
                 g_oExecuteCommandLists(g_dx12CommandQueue, 1, cmdLists);
             else
                 g_dx12CommandQueue->ExecuteCommandLists(1, cmdLists);
-            WaitForDx12QueueIdle();
+            frame.fenceValue = ++g_dx12FenceValue;
+            g_dx12CommandQueue->Signal(g_dx12Fence, frame.fenceValue);
         }
     }
 }

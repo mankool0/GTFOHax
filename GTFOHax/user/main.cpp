@@ -44,6 +44,9 @@ void Run()
     Hooks::RemoveHooks();
 
     CloseHandle(G::runThread);
-    if (!G::gameQuit)
+    if (G::gameQuit)
+        return;
+    if (Hooks::WaitForWndProcExit(5000))
         FreeLibraryAndExitThread(G::hModule, 0);
+    il2cppi_log_write("The game window is still busy, leaving the DLL loaded");
 }
