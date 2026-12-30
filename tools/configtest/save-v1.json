@@ -1,0 +1,717 @@
+{
+    "AutoScanToggleKey": {
+        "KeyCode": 8,
+        "ToggledOn": false
+    },
+    "AutoSelfReviveToggleKey": {
+        "KeyCode": 51,
+        "ToggledOn": false
+    },
+    "EnemyAimbot": {
+        "AimAtArmor": true,
+        "AimFOV": 0.009999999776482582,
+        "AimFOVColor": {
+            "W": 0.019999999552965164,
+            "X": 0.029999999329447746,
+            "Y": 0.03999999910593033,
+            "Z": 0.05000000074505806
+        },
+        "BulletRayColor": {
+            "W": 0.05999999865889549,
+            "X": 0.07000000029802322,
+            "Y": 0.07999999821186066,
+            "Z": 0.09000000357627869
+        },
+        "BulletRayDuration": 0.10000000149011612,
+        "BulletRayEnabled": true,
+        "BulletRayThickness": 0.10999999940395355,
+        "HitGhostColor": {
+            "W": 0.11999999731779099,
+            "X": 0.12999999523162842,
+            "Y": 0.14000000059604645,
+            "Z": 0.15000000596046448
+        },
+        "HitGhostDuration": 0.1599999964237213,
+        "HitGhostEnabled": true,
+        "HitGhostThickness": 0.17000000178813934,
+        "HitPointArmorColor": {
+            "W": 0.8999999761581421,
+            "X": 0.3100000023841858,
+            "Y": 0.3199999928474426,
+            "Z": 0.33000001311302185
+        },
+        "HitPointMarker": false,
+        "HitPointNormalColor": {
+            "W": 0.8999999761581421,
+            "X": 0.20999999344348907,
+            "Y": 0.2199999988079071,
+            "Z": 0.23000000417232513
+        },
+        "HitPointSize": 7.5,
+        "HitPointThickness": 3.25,
+        "HitPointWeakspotColor": {
+            "W": 0.8999999761581421,
+            "X": 0.10999999940395355,
+            "Y": 0.11999999731779099,
+            "Z": 0.12999999523162842
+        },
+        "HoldKey": {
+            "KeyCode": 41
+        },
+        "HoldOnly": true,
+        "MagicBullet": true,
+        "MagicBulletDirection": 2,
+        "MagicBulletOffset": 0.18000000715255737,
+        "MaxDistance": 0.1899999976158142,
+        "Priority": 1,
+        "RenderFOV": true,
+        "SilentAim": false,
+        "Smoothing": 0.20000000298023224,
+        "TargetHighlight": true,
+        "TargetHighlightColor": {
+            "W": 0.20999999344348907,
+            "X": 0.2199999988079071,
+            "Y": 0.23000000417232513,
+            "Z": 0.23999999463558197
+        },
+        "TargetHighlightMarker": false,
+        "ToggleKey": {
+            "KeyCode": 49,
+            "ToggledOn": true
+        },
+        "VisibleOnly": true
+    },
+    "EnemyESP": {
+        "NonVisibleSection": {
+            "BoxesColor": {
+                "W": 0.25,
+                "X": 0.25999999046325684,
+                "Y": 0.27000001072883606,
+                "Z": 0.2800000011920929
+            },
+            "BoxesOutlineColor": {
+                "W": 0.28999999165534973,
+                "X": 0.30000001192092896,
+                "Y": 0.3100000023841858,
+                "Z": 0.3199999928474426
+            },
+            "HealthBarText": false,
+            "HealthBarTextColor": {
+                "W": 0.33000001311302185,
+                "X": 0.3400000035762787,
+                "Y": 0.3499999940395355,
+                "Z": 0.36000001430511475
+            },
+            "HealthBarTextFull": true,
+            "HealthBarTextOutlineColor": {
+                "W": 0.3700000047683716,
+                "X": 0.3799999952316284,
+                "Y": 0.38999998569488525,
+                "Z": 0.4000000059604645
+            },
+            "HealthBarThickness": 61,
+            "RenderDistance": 62,
+            "Show": false,
+            "ShowBoxes": false,
+            "ShowDistance": true,
+            "ShowHealth": true,
+            "ShowHealthBar": false,
+            "ShowInfo": false,
+            "ShowName": true,
+            "ShowSkeleton": true,
+            "ShowType": true,
+            "SkeletonColor": {
+                "W": 0.4300000071525574,
+                "X": 0.4399999976158142,
+                "Y": 0.44999998807907104,
+                "Z": 0.46000000834465027
+            },
+            "SkeletonRenderDistance": 67,
+            "SkeletonThickness": 0.47999998927116394,
+            "TextColor": {
+                "W": 0.49000000953674316,
+                "X": 0.5,
+                "Y": 0.5099999904632568,
+                "Z": 0.5199999809265137
+            },
+            "TextOutlineColor": {
+                "W": 0.5299999713897705,
+                "X": 0.5400000214576721,
+                "Y": 0.550000011920929,
+                "Z": 0.5600000023841858
+            },
+            "Type": "NonVisible"
+        },
+        "ToggleKey": {
+            "KeyCode": 1,
+            "ToggledOn": false
+        },
+        "VisibleSection": {
+            "BoxesColor": {
+                "W": 0.5699999928474426,
+                "X": 0.5799999833106995,
+                "Y": 0.5899999737739563,
+                "Z": 0.6000000238418579
+            },
+            "BoxesOutlineColor": {
+                "W": 0.6100000143051147,
+                "X": 0.6200000047683716,
+                "Y": 0.6299999952316284,
+                "Z": 0.6399999856948853
+            },
+            "HealthBarText": false,
+            "HealthBarTextColor": {
+                "W": 0.6499999761581421,
+                "X": 0.6600000262260437,
+                "Y": 0.6700000166893005,
+                "Z": 0.6800000071525574
+            },
+            "HealthBarTextFull": false,
+            "HealthBarTextOutlineColor": {
+                "W": 0.6899999976158142,
+                "X": 0.699999988079071,
+                "Y": 0.7099999785423279,
+                "Z": 0.7200000286102295
+            },
+            "HealthBarThickness": 93,
+            "RenderDistance": 94,
+            "Show": false,
+            "ShowBoxes": true,
+            "ShowDistance": false,
+            "ShowHealth": false,
+            "ShowHealthBar": false,
+            "ShowInfo": false,
+            "ShowName": true,
+            "ShowSkeleton": false,
+            "ShowType": false,
+            "SkeletonColor": {
+                "W": 0.75,
+                "X": 0.7599999904632568,
+                "Y": 0.7699999809265137,
+                "Z": 0.7799999713897705
+            },
+            "SkeletonRenderDistance": 99,
+            "SkeletonThickness": 0.800000011920929,
+            "TextColor": {
+                "W": 0.8100000023841858,
+                "X": 0.8199999928474426,
+                "Y": 0.8299999833106995,
+                "Z": 0.8399999737739563
+            },
+            "TextOutlineColor": {
+                "W": 0.8500000238418579,
+                "X": 0.8600000143051147,
+                "Y": 0.8700000047683716,
+                "Z": 0.8799999952316284
+            },
+            "Type": "Visible"
+        }
+    },
+    "ForceWeakspotToggleKey": {
+        "KeyCode": 6,
+        "ToggledOn": true
+    },
+    "FullAutoToggleKey": {
+        "KeyCode": 46,
+        "ToggledOn": false
+    },
+    "FullBrightAngle": 0.8899999856948853,
+    "FullBrightColor": {
+        "W": 0.8999999761581421,
+        "X": 0.9100000262260437,
+        "Y": 0.9200000166893005,
+        "Z": 0.9300000071525574
+    },
+    "FullBrightIntensity": 0.9399999976158142,
+    "FullBrightRange": 0.949999988079071,
+    "FullBrightToggleKey": {
+        "KeyCode": 7,
+        "ToggledOn": false
+    },
+    "FullHpReviveToggleKey": {
+        "KeyCode": 57,
+        "ToggledOn": false
+    },
+    "GiveAmmoKey": {
+        "KeyCode": 45
+    },
+    "GiveDisinKey": {
+        "KeyCode": 32
+    },
+    "GiveHealthKey": {
+        "KeyCode": 59
+    },
+    "GlueInstantToggleKey": {
+        "KeyCode": 27,
+        "ToggledOn": false
+    },
+    "GodmodeToggleKey": {
+        "KeyCode": 58,
+        "ToggledOn": false
+    },
+    "InfiAmmoToggleKey": {
+        "KeyCode": 19,
+        "ToggledOn": true
+    },
+    "InstaHackToggleKey": {
+        "KeyCode": 56,
+        "ToggledOn": true
+    },
+    "InstantScanToggleKey": {
+        "KeyCode": 32,
+        "ToggledOn": true
+    },
+    "LocalDamageMulti": 0.9599999785423279,
+    "LocalDamageToggleKey": {
+        "KeyCode": 54,
+        "ToggledOn": true
+    },
+    "MenuKey": {
+        "KeyCode": 33
+    },
+    "NoFogToggleKey": {
+        "KeyCode": 47,
+        "ToggledOn": false
+    },
+    "NoRecoilToggleKey": {
+        "KeyCode": 26,
+        "ToggledOn": false
+    },
+    "NoShakeToggleKey": {
+        "KeyCode": 23,
+        "ToggledOn": false
+    },
+    "NoSpreadToggleKey": {
+        "KeyCode": 44,
+        "ToggledOn": false
+    },
+    "OutgoingDamageMulti": 0.9700000286102295,
+    "OutgoingDamageToggleKey": {
+        "KeyCode": 47,
+        "ToggledOn": true
+    },
+    "SelfReviveKey": {
+        "KeyCode": 28
+    },
+    "SoloScanToggleKey": {
+        "KeyCode": 42,
+        "ToggledOn": false
+    },
+    "SpeedModToggleKey": {
+        "KeyCode": 49,
+        "ToggledOn": true
+    },
+    "SpeedMulti": 0.9800000190734863,
+    "TeamDamageMulti": 0.9900000095367432,
+    "TeamDamageToggleKey": {
+        "KeyCode": 53,
+        "ToggledOn": true
+    },
+    "TurretDamageMulti": 0.5,
+    "TurretDamageToggleKey": {
+        "KeyCode": 31,
+        "ToggledOn": false
+    },
+    "TurretLocalOnly": true,
+    "UnloadKey": {
+        "KeyCode": 39
+    },
+    "Watermark": false,
+    "WatermarkCorner": 3,
+    "WorldESP": {
+        "Ammo Pack": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.009999999776482582,
+                "X": 0.019999999552965164,
+                "Y": 0.029999999329447746,
+                "Z": 0.03999999910593033
+            },
+            "RenderDistance": 125
+        },
+        "BULKHEAD_KEY": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.05999999865889549,
+                "X": 0.07000000029802322,
+                "Y": 0.07999999821186066,
+                "Z": 0.09000000357627869
+            },
+            "RenderDistance": 130
+        },
+        "Bulkhead": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.10999999940395355,
+                "X": 0.11999999731779099,
+                "Y": 0.12999999523162842,
+                "Z": 0.14000000059604645
+            },
+            "RenderDistance": 135
+        },
+        "C-Foam Grenade": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.1599999964237213,
+                "X": 0.17000000178813934,
+                "Y": 0.18000000715255737,
+                "Z": 0.1899999976158142
+            },
+            "RenderDistance": 140
+        },
+        "C-Foam Tripmine": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.20999999344348907,
+                "X": 0.2199999988079071,
+                "Y": 0.23000000417232513,
+                "Z": 0.23999999463558197
+            },
+            "RenderDistance": 145
+        },
+        "Cargo Crate": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.25999999046325684,
+                "X": 0.27000001072883606,
+                "Y": 0.2800000011920929,
+                "Z": 0.28999999165534973
+            },
+            "RenderDistance": 150
+        },
+        "Cargo Crate High Security": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.3100000023841858,
+                "X": 0.3199999928474426,
+                "Y": 0.33000001311302185,
+                "Z": 0.3400000035762787
+            },
+            "RenderDistance": 155
+        },
+        "Collection Case": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.36000001430511475,
+                "X": 0.3700000047683716,
+                "Y": 0.3799999952316284,
+                "Z": 0.38999998569488525
+            },
+            "RenderDistance": 160
+        },
+        "Cryo Hardcase": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.4099999964237213,
+                "X": 0.41999998688697815,
+                "Y": 0.4300000071525574,
+                "Z": 0.4399999976158142
+            },
+            "RenderDistance": 165
+        },
+        "DATA SPHERE": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.46000000834465027,
+                "X": 0.4699999988079071,
+                "Y": 0.47999998927116394,
+                "Z": 0.49000000953674316
+            },
+            "RenderDistance": 170
+        },
+        "DATA_CUBE": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.5099999904632568,
+                "X": 0.5199999809265137,
+                "Y": 0.5299999713897705,
+                "Z": 0.5400000214576721
+            },
+            "RenderDistance": 175
+        },
+        "Disinfection Pack": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.5600000023841858,
+                "X": 0.5699999928474426,
+                "Y": 0.5799999833106995,
+                "Z": 0.5899999737739563
+            },
+            "RenderDistance": 180
+        },
+        "Explosive Trip Mine": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.6100000143051147,
+                "X": 0.6200000047683716,
+                "Y": 0.6299999952316284,
+                "Z": 0.6399999856948853
+            },
+            "RenderDistance": 185
+        },
+        "Fog Repeller": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.6600000262260437,
+                "X": 0.6700000166893005,
+                "Y": 0.6800000071525574,
+                "Z": 0.6899999976158142
+            },
+            "RenderDistance": 190
+        },
+        "Fog Repeller Turbine": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.7099999785423279,
+                "X": 0.7200000286102295,
+                "Y": 0.7300000190734863,
+                "Z": 0.7400000095367432
+            },
+            "RenderDistance": 195
+        },
+        "GLP Hormone": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.7599999904632568,
+                "X": 0.7699999809265137,
+                "Y": 0.7799999713897705,
+                "Z": 0.7900000214576721
+            },
+            "RenderDistance": 200
+        },
+        "Glow Stick": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.8100000023841858,
+                "X": 0.8199999928474426,
+                "Y": 0.8299999833106995,
+                "Z": 0.8399999737739563
+            },
+            "RenderDistance": 205
+        },
+        "HSU": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.8600000143051147,
+                "X": 0.8700000047683716,
+                "Y": 0.8799999952316284,
+                "Z": 0.8899999856948853
+            },
+            "RenderDistance": 210
+        },
+        "Hard drive": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.9100000262260437,
+                "X": 0.9200000166893005,
+                "Y": 0.9300000071525574,
+                "Z": 0.9399999976158142
+            },
+            "RenderDistance": 215
+        },
+        "I2-LP Syringe": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.9599999785423279,
+                "X": 0.9700000286102295,
+                "Y": 0.9800000190734863,
+                "Z": 0.9900000095367432
+            },
+            "RenderDistance": 220
+        },
+        "IIx Syringe": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.009999999776482582,
+                "X": 0.019999999552965164,
+                "Y": 0.029999999329447746,
+                "Z": 0.03999999910593033
+            },
+            "RenderDistance": 225
+        },
+        "IMPRINTED NEONATE HSU": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.05999999865889549,
+                "X": 0.07000000029802322,
+                "Y": 0.07999999821186066,
+                "Z": 0.09000000357627869
+            },
+            "RenderDistance": 230
+        },
+        "KEYCARD": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.10999999940395355,
+                "X": 0.11999999731779099,
+                "Y": 0.12999999523162842,
+                "Z": 0.14000000059604645
+            },
+            "RenderDistance": 235
+        },
+        "Lock Melter": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.1599999964237213,
+                "X": 0.17000000178813934,
+                "Y": 0.18000000715255737,
+                "Z": 0.1899999976158142
+            },
+            "RenderDistance": 240
+        },
+        "Long Range Flashlight": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.20999999344348907,
+                "X": 0.2199999988079071,
+                "Y": 0.23000000417232513,
+                "Z": 0.23999999463558197
+            },
+            "RenderDistance": 245
+        },
+        "MATTER_WAVE_PROJECTOR": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.25999999046325684,
+                "X": 0.27000001072883606,
+                "Y": 0.2800000011920929,
+                "Z": 0.28999999165534973
+            },
+            "RenderDistance": 250
+        },
+        "MediPack": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.3100000023841858,
+                "X": 0.3199999928474426,
+                "Y": 0.33000001311302185,
+                "Z": 0.3400000035762787
+            },
+            "RenderDistance": 255
+        },
+        "Micro Drive": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.36000001430511475,
+                "X": 0.3700000047683716,
+                "Y": 0.3799999952316284,
+                "Z": 0.38999998569488525
+            },
+            "RenderDistance": 260
+        },
+        "NEONATE_HSU": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.4099999964237213,
+                "X": 0.41999998688697815,
+                "Y": 0.4300000071525574,
+                "Z": 0.4399999976158142
+            },
+            "RenderDistance": 265
+        },
+        "OSIP Hormone": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.46000000834465027,
+                "X": 0.4699999988079071,
+                "Y": 0.47999998927116394,
+                "Z": 0.49000000953674316
+            },
+            "RenderDistance": 270
+        },
+        "Partial Decoder": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.5099999904632568,
+                "X": 0.5199999809265137,
+                "Y": 0.5299999713897705,
+                "Z": 0.5400000214576721
+            },
+            "RenderDistance": 275
+        },
+        "Personnel ID": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.5600000023841858,
+                "X": 0.5699999928474426,
+                "Y": 0.5799999833106995,
+                "Z": 0.5899999737739563
+            },
+            "RenderDistance": 280
+        },
+        "Plant Sample": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.6100000143051147,
+                "X": 0.6200000047683716,
+                "Y": 0.6299999952316284,
+                "Z": 0.6399999856948853
+            },
+            "RenderDistance": 285
+        },
+        "Power Cell": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.6600000262260437,
+                "X": 0.6700000166893005,
+                "Y": 0.6800000071525574,
+                "Z": 0.6899999976158142
+            },
+            "RenderDistance": 290
+        },
+        "Terminal": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.7099999785423279,
+                "X": 0.7200000286102295,
+                "Y": 0.7300000190734863,
+                "Z": 0.7400000095367432
+            },
+            "RenderDistance": 295
+        },
+        "Tool Refill Pack": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.7599999904632568,
+                "X": 0.7699999809265137,
+                "Y": 0.7799999713897705,
+                "Z": 0.7900000214576721
+            },
+            "RenderDistance": 300
+        },
+        "artifact_aggressive": {
+            "Enabled": false,
+            "RenderColor": {
+                "W": 0.8100000023841858,
+                "X": 0.8199999928474426,
+                "Y": 0.8299999833106995,
+                "Z": 0.8399999737739563
+            },
+            "RenderDistance": 305
+        },
+        "artifact_bold": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.8600000143051147,
+                "X": 0.8700000047683716,
+                "Y": 0.8799999952316284,
+                "Z": 0.8899999856948853
+            },
+            "RenderDistance": 310
+        },
+        "artifact_muted": {
+            "Enabled": true,
+            "RenderColor": {
+                "W": 0.9100000262260437,
+                "X": 0.9200000166893005,
+                "Y": 0.9300000071525574,
+                "Z": 0.9399999976158142
+            },
+            "RenderDistance": 315
+        }
+    },
+    "WorldESPToggleKey": {
+        "KeyCode": 14,
+        "ToggledOn": false
+    }
+}

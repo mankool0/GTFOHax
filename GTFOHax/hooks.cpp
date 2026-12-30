@@ -19,6 +19,7 @@
 #include "utils/math.h"
 #include "hacks/aimbot.h"
 #include "i18n/i18n.h"
+#include "config/config.h"
 
 #include "MinHook.h"
 
@@ -2468,6 +2469,7 @@ static void OnMenuToggled(bool newShowMenu)
     g_cursorSyncNeeded.store(true, std::memory_order_release);
     if (!newShowMenu)
     {
+        CloseMenuPopups();
         g_pendingReleaseCapture.store(true, std::memory_order_release);
         if (G::windowHwnd)
             PostMessageW(G::windowHwnd, WM_NULL, 0, 0);
@@ -2486,25 +2488,35 @@ static void BuildImGuiFrame()
     {
         RenderWatermark();
         RenderESP();
+        RenderToast();
 
-        if (G::menuKey.isPressed())
+        // Typing a save name must not press hotkeys, and Delete would even unload the mod
+        if (!ImGui::GetIO().WantTextInput)
         {
-            G::showMenu = !G::showMenu;
-            OnMenuToggled(G::showMenu);
-        }
-        if (G::unloadKey.isPressed())
-        {
-            if (G::showMenu)
+            if (G::menuKey.isPressed())
             {
-                G::showMenu = false;
-                OnMenuToggled(false);
+                G::showMenu = !G::showMenu;
+                OnMenuToggled(G::showMenu);
             }
-            G::running = false;
         }
+        // They have to be answered first. The next save key would even change what "Save and Switch" is about.
+        if (!ImGui::GetIO().WantTextInput && !IsMenuPopupOpen())
+        {
+            if (G::unloadKey.isPressed())
+            {
+                if (G::showMenu)
+                {
+                    G::showMenu = false;
+                    OnMenuToggled(false);
+                }
+                G::running = false;
+            }
 
-        Player::UpdateInput();
-        ESP::UpdateInput();
-        Aimbot::UpdateInput();
+            Player::UpdateInput();
+            ESP::UpdateInput();
+            Aimbot::UpdateInput();
+            Config::UpdateInput();
+        }
 
         if (G::showMenu)
             DrawMenu();

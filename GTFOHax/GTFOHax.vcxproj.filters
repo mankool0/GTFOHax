@@ -82,6 +82,9 @@
     <ClCompile Include="config\config.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
+    <ClCompile Include="config\savefile.cpp">
+      <Filter>gtfohax\config</Filter>
+    </ClCompile>
     <ClCompile Include="fonts\fonts.cpp">
       <Filter>gtfohax\fonts</Filter>
     </ClCompile>
@@ -211,6 +214,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="config\config.h">
+      <Filter>gtfohax\config</Filter>
+    </ClInclude>
+    <ClInclude Include="config\savefile.h">
       <Filter>gtfohax\config</Filter>
     </ClInclude>
     <ClInclude Include="fonts\fonts.h">

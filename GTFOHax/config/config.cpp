@@ -1,382 +1,832 @@
+#include "globals.h" // first: the game's types clash with macros from the standard headers
 #include "config.h"
-#include "globals.h"
+#include <algorithm>
+#include <climits>
+#include <cmath>
 #include "esp.h"
 #include "player.h"
 #include "aimbot.h"
 #include "helpers.h"
-#include <iostream>
-#include <fstream>
-#include <filesystem>
-#include <nlohmann/json.hpp>
+#include "savefile.h"
+#include "i18n/i18n.h"
 
 using json = nlohmann::json;
+namespace fs = std::filesystem;
 
-#define JSON_GET(k, v) \
-    try \
-    { \
-        j.at(k).get_to(v); \
-    } \
-    catch (nlohmann::detail::out_of_range& e) \
-    { \
-        il2cppi_log_write(e.what()); \
-    } \
-
-void to_json(nlohmann::json& j, KeyBind value)
+namespace
 {
-    j = nlohmann::json
+    // How each kind of value is stored. Decode returns false if the JSON doesn't hold one, and keeps the parts
+    // of value that are missing from it.
+
+    json Encode(bool value) { return value; }
+    json Encode(int value) { return value; }
+    json Encode(float value) { return value; }
+    json Encode(const std::string& value) { return value; }
+    json Encode(Aimbot::MagicBulletDirection value) { return (int)value; }
+    json Encode(Aimbot::EnemyPriority value) { return (int)value; }
+    json Encode(const KeyBind& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()} }); }
+    json Encode(const KeyBindToggle& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()}, {"ToggledOn", value.isToggled()} }); }
+    json Encode(const ImVec4& value) { return json::object({ {"X", value.x}, {"Y", value.y}, {"Z", value.z}, {"W", value.w} }); }
+
+    bool Decode(const json& j, bool& value)
     {
-        {"KeyCode", value.getKeyCode()}
+        if (!j.is_boolean())
+            return false;
+        value = j.get<bool>();
+        return true;
+    }
+
+    bool Decode(const json& j, int& value)
+    {
+        if (!j.is_number())
+            return false;
+        double number = j.get<double>();
+        if (!(number >= INT_MIN && number <= INT_MAX))
+            return false;
+        value = (int)number;
+        return true;
+    }
+
+    bool Decode(const json& j, float& value)
+    {
+        if (!j.is_number() || !std::isfinite(j.get<float>()))
+            return false;
+        value = j.get<float>();
+        return true;
+    }
+
+    bool Decode(const json& j, std::string& value)
+    {
+        if (!j.is_string())
+            return false;
+        value = j.get<std::string>();
+        return true;
+    }
+
+    template <typename T>
+    bool DecodeEnum(const json& j, T& value, int last)
+    {
+        int number;
+        if (!Decode(j, number) || number < 0 || number > last)
+            return false;
+        value = (T)number;
+        return true;
+    }
+    bool Decode(const json& j, Aimbot::MagicBulletDirection& value) { return DecodeEnum(j, value, Aimbot::FromPlayer); }
+    bool Decode(const json& j, Aimbot::EnemyPriority& value) { return DecodeEnum(j, value, Aimbot::FOV); }
+
+    template <typename T>
+    bool DecodeMember(const json& j, const char* key, T& value)
+    {
+        auto it = j.find(key);
+        return it == j.end() || Decode(*it, value);
+    }
+
+    bool Decode(const json& j, KeyBind& value)
+    {
+        int code = value.getKeyCode();
+        if (!j.is_object() || !DecodeMember(j, "KeyCode", code) || code < 0 || code >= KeyBind::MAX)
+            return false;
+        value.setKeyCode((KeyBind::KeyCode)code);
+        return true;
+    }
+
+    bool Decode(const json& j, KeyBindToggle& value)
+    {
+        return Decode(j, static_cast<KeyBind&>(value)) && DecodeMember(j, "ToggledOn", value.toggledOn);
+    }
+
+    bool Decode(const json& j, ImVec4& value)
+    {
+        return j.is_object() && DecodeMember(j, "X", value.x) && DecodeMember(j, "Y", value.y)
+            && DecodeMember(j, "Z", value.z) && DecodeMember(j, "W", value.w);
+    }
+
+    // Other threads may be reading the setting, and its key may be waiting to be rebound
+    template <typename T>
+    void Assign(T& setting, const T& value) { setting = value; }
+    void Assign(KeyBind& setting, const KeyBind& value) { setting.setKeyCode(value.getKeyCode()); }
+    void Assign(KeyBindToggle& setting, const KeyBindToggle& value)
+    {
+        setting.setKeyCode(value.getKeyCode());
+        setting.toggledOn = value.toggledOn;
+    }
+
+    // Stores the current settings
+    struct Writer
+    {
+        json& doc;
+
+        template <typename T>
+        void operator()(const char* key, const T& setting) { doc[key] = Encode(setting); }
+
+        template <typename F>
+        void Object(const std::string& key, F describe)
+        {
+            json child = json::object();
+            Writer writer{ child };
+            describe(writer);
+            doc[key] = std::move(child);
+        }
     };
-}
-void from_json(const nlohmann::json& j, KeyBind& value)
-{
-    KeyBind::KeyCode temp;
-    JSON_GET("KeyCode", temp);
-    value.setKeyCode(temp);
-}
 
-void to_json(nlohmann::json& j, KeyBindToggle value)
-{
-    j = nlohmann::json
+    // Goes through the settings in a save. Missing and invalid ones get their default, so nothing is left over
+    // from the save that was used before.
+    struct Reader
     {
-        {"KeyCode", value.getKeyCode()},
-        {"ToggledOn", value.isToggled()}
+        const json* doc; // nullptr if this part is missing
+        const json& defaults;
+        bool apply; // or only look for problems
+        std::vector<std::string>& problems;
+        std::string path;
+
+        template <typename T>
+        void operator()(const char* key, T& setting)
+        {
+            T value = setting;
+            Decode(defaults.at(key), value);
+            if (doc && doc->contains(key))
+            {
+                T saved = value;
+                if (Decode(doc->at(key), saved))
+                    value = saved;
+                else
+                    problems.push_back(path + key);
+            }
+            if (apply)
+                Assign(setting, value);
+        }
+
+        template <typename F>
+        void Object(const std::string& key, F describe) { Object(key, defaults.at(key), describe); }
+
+        template <typename F>
+        void Object(const std::string& key, const json& childDefaults, F describe)
+        {
+            const json* child = nullptr;
+            if (doc && doc->contains(key))
+            {
+                if (doc->at(key).is_object())
+                    child = &doc->at(key);
+                else
+                    problems.push_back(path + key);
+            }
+            Reader reader{ child, childDefaults, apply, problems, path + key + "." };
+            describe(reader);
+        }
     };
+
+    template <typename V>
+    void DescribeWorldItem(V& v, ESP::WorldESPItem& item)
+    {
+        v("Enabled", item.enabled);
+        v("RenderDistance", item.renderDistance);
+        v("RenderColor", item.renderColor);
+    }
+
+    void DescribeWorldItems(Writer& v)
+    {
+        for (auto& [code, item] : ESP::espItemsMap)
+            v.Object(code, [item](Writer& v) { DescribeWorldItem(v, *item); });
+    }
+
+    void DescribeWorldItems(Reader& v)
+    {
+        // A save can have items we don't list in the menu, and they are shown too
+        if (v.apply)
+        {
+            std::erase_if(ESP::espItemsMap, [&v](const auto& entry) {
+                if (ESP::espItems.contains(entry.first) || (v.doc && v.doc->contains(entry.first)))
+                    return false;
+                delete entry.second;
+                return true;
+            });
+            if (v.doc)
+                for (auto& [code, item] : v.doc->items())
+                    if (!ESP::espItemsMap.contains(code))
+                        ESP::espItemsMap[code] = new ESP::WorldESPItem();
+        }
+
+        ESP::WorldESPItem defaultItem;
+        json defaults = json::object();
+        Writer writer{ defaults };
+        DescribeWorldItem(writer, defaultItem);
+
+        auto describe = [&](const std::string& code, ESP::WorldESPItem& item) {
+            v.Object(code, defaults, [&item](Reader& v) { DescribeWorldItem(v, item); });
+            if (v.apply)
+                item.outlineColor = defaultItem.outlineColor;
+        };
+        for (auto& [code, item] : ESP::espItemsMap)
+            describe(code, *item);
+        if (!v.apply && v.doc)
+            for (auto& [code, item] : v.doc->items())
+                if (!ESP::espItemsMap.contains(code))
+                    describe(code, defaultItem);
+    }
+
+    template <typename V>
+    void DescribeAgentSection(V& v, ESP::AgentESPSection& section)
+    {
+        v("Show", section.show);
+        v("ShowBoxes", section.showBoxes);
+        v("BoxesColor", section.boxesColor);
+        v("BoxesOutlineColor", section.boxesOutlineColor);
+        v("ShowHealthBar", section.showHealthBar);
+        v("HealthBarThickness", section.healthBarThickness);
+        v("HealthBarText", section.healthBarText);
+        v("HealthBarTextFull", section.healthBarTextFull);
+        v("HealthBarTextColor", section.healthBarTextColor);
+        v("HealthBarTextOutlineColor", section.healthBarTextOutlineColor);
+        v("ShowInfo", section.showInfo);
+        v("ShowName", section.showName);
+        v("ShowType", section.showType);
+        v("ShowHealth", section.showHealth);
+        v("ShowDistance", section.showDistance);
+        v("TextColor", section.textColor);
+        v("TextOutlineColor", section.textOutlineColor);
+        v("RenderDistance", section.renderDistance);
+        v("ShowSkeleton", section.showSkeleton);
+        v("SkeletonColor", section.skeletonColor);
+        v("SkeletonRenderDistance", section.skeletonRenderDistance);
+        v("SkeletonThickness", section.skeletonThickness);
+    }
+
+    template <typename V>
+    void DescribeAimbot(V& v, Aimbot::Settings& settings)
+    {
+        v("ToggleKey", settings.toggleKey);
+        v("HoldOnly", settings.holdOnly);
+        v("HoldKey", settings.holdKey);
+        v("SilentAim", settings.silentAim);
+        v("MagicBullet", settings.magicBullet);
+        v("MagicBulletDirection", settings.magicBulletDirection);
+        v("MagicBulletOffset", settings.magicBulletOffset);
+        v("HitGhostEnabled", settings.hitGhostEnabled);
+        v("HitGhostDuration", settings.hitGhostDuration);
+        v("HitGhostColor", settings.hitGhostColor);
+        v("HitGhostThickness", settings.hitGhostThickness);
+        v("BulletRayEnabled", settings.bulletRayEnabled);
+        v("BulletRayDuration", settings.bulletRayDuration);
+        v("BulletRayColor", settings.bulletRayColor);
+        v("BulletRayThickness", settings.bulletRayThickness);
+        v("TargetHighlight", settings.targetHighlight);
+        v("TargetHighlightColor", settings.targetHighlightColor);
+        v("TargetHighlightMarker", settings.targetHighlightMarker);
+        v("HitPointMarker", settings.hitPointMarker);
+        v("HitPointSize", settings.hitPointSize);
+        v("HitPointThickness", settings.hitPointThickness);
+        v("HitPointWeakspotColor", settings.hitPointWeakspotColor);
+        v("HitPointNormalColor", settings.hitPointNormalColor);
+        v("HitPointArmorColor", settings.hitPointArmorColor);
+        v("VisibleOnly", settings.visibleOnly);
+        v("AimAtArmor", settings.aimAtArmor);
+        v("MaxDistance", settings.maxDistance);
+        v("Smoothing", settings.smoothing);
+        v("AimFOV", settings.aimFov);
+        v("AimFOVColor", settings.aimFovColor);
+        v("RenderFOV", settings.renderFOV);
+        v("Priority", settings.priority);
+    }
+
+    // Every setting in a save. Writer and Reader both use this list, so a new setting only has to be added here.
+    template <typename V>
+    void DescribeSettings(V& v)
+    {
+        v("Watermark", G::watermark);
+        v("WatermarkCorner", G::watermarkCorner);
+        v("GodmodeToggleKey", Player::godmodeToggleKey);
+        v("InfiAmmoToggleKey", Player::infiAmmoToggleKey);
+        v("GlueInstantToggleKey", Player::glueInstantToggleKey);
+        v("InstaHackToggleKey", Player::instaHackToggleKey);
+        v("InstantScanToggleKey", Player::instantScanToggleKey);
+        v("SoloScanToggleKey", Player::soloScanToggleKey);
+        v("AutoScanToggleKey", Player::autoScanToggleKey);
+        v("FullAutoToggleKey", Player::fullAutoToggleKey);
+        v("NoRecoilToggleKey", Player::noRecoilToggleKey);
+        v("NoSpreadToggleKey", Player::noSpreadToggleKey);
+        v("NoShakeToggleKey", Player::noShakeToggleKey);
+        v("NoFogToggleKey", Player::noFogToggleKey);
+        v("FullBrightToggleKey", Player::fullBrightToggleKey);
+        v("SpeedModToggleKey", Player::speedModToggleKey);
+        v("SpeedMulti", Player::speedMulti);
+        v("FullBrightRange", Player::fullBrightRange);
+        v("FullBrightIntensity", Player::fullBrightIntensity);
+        v("FullBrightAngle", Player::fullBrightAngle);
+        v("FullBrightColor", Player::fullBrightColor);
+        v("OutgoingDamageToggleKey", Player::outgoingDamageToggleKey);
+        v("OutgoingDamageMulti", Player::outgoingDamageMulti);
+        v("LocalDamageToggleKey", Player::localDamageToggleKey);
+        v("LocalDamageMulti", Player::localDamageMulti);
+        v("TeamDamageToggleKey", Player::teamDamageToggleKey);
+        v("TeamDamageMulti", Player::teamDamageMulti);
+        v("ForceWeakspotToggleKey", Player::forceWeakspotToggleKey);
+        v("TurretDamageToggleKey", Player::turretDamageToggleKey);
+        v("TurretDamageMulti", Player::turretDamageMulti);
+        v("TurretLocalOnly", Player::turretLocalOnly);
+        v("GiveHealthKey", Player::giveHealthKey);
+        v("GiveDisinKey", Player::giveDisinKey);
+        v("GiveAmmoKey", Player::giveAmmoKey);
+        v("AutoSelfReviveToggleKey", Player::autoSelfReviveToggleKey);
+        v("SelfReviveKey", Player::selfReviveKey);
+        v("FullHpReviveToggleKey", Player::fullHpReviveToggleKey);
+
+        v("WorldESPToggleKey", ESP::worldESPToggleKey);
+        v.Object("WorldESP", [](V& v) { DescribeWorldItems(v); });
+
+        v.Object("EnemyESP", [](V& v) {
+            v("ToggleKey", ESP::enemyESP.toggleKey);
+            v.Object("VisibleSection", [](V& v) { DescribeAgentSection(v, ESP::enemyESP.visibleSec); });
+            v.Object("NonVisibleSection", [](V& v) { DescribeAgentSection(v, ESP::enemyESP.nonVisibleSec); });
+        });
+
+        v.Object("EnemyAimbot", [](V& v) { DescribeAimbot(v, Aimbot::settings); });
+    }
+
+    // The keys that were in every save up to version 1
+    template <typename V>
+    void DescribeMenuKeys(V& v)
+    {
+        v("MenuKey", G::menuKey);
+        v("UnloadKey", G::unloadKey);
+    }
+
+    std::string active;
+
+    // What all saves have in common
+    template <typename V>
+    void DescribeShared(V& v)
+    {
+        DescribeMenuKeys(v);
+        v("CycleSavesKey", Config::cycleKey);
+        v("LastSave", active);
+    }
+
+    json Snapshot()
+    {
+        json doc = json::object({ {"Version", SaveFile::CURRENT_VERSION} });
+        Writer writer{ doc };
+        DescribeSettings(writer);
+        return doc;
+    }
+
+    json SharedSnapshot()
+    {
+        json doc = json::object({ {"Version", SaveFile::CURRENT_VERSION} });
+        Writer writer{ doc };
+        DescribeShared(writer);
+        return doc;
+    }
+
+    fs::path baseDir;
+    json defaults;       // the settings of a new save
+    json sharedDefaults;
+    json savedSettings;  // what the active save holds, to notice unsaved changes
+    json savedShared;
+    bool sharedReadOnly = false; // it holds something we would lose: a newer version wrote it, or we can't read it
+    bool sharedFailed = false;
+
+    fs::path SavesDir() { return baseDir / "GTFOHax-saves"; }
+    fs::path SharedPath() { return baseDir / "GTFOHax-shared.json"; }
+
+    fs::path PathOf(const std::string& name)
+    {
+        return name.empty() ? baseDir / G::configPath : SavesDir() / SaveFile::ToPath(name + ".json");
+    }
+
+    void AddNotice(const char* key, std::vector<std::string> args = {})
+    {
+        Config::notices.push_back({ { key, std::move(args) } });
+    }
+
+    bool Exists(const fs::path& path)
+    {
+        std::error_code error;
+        return fs::exists(path, error);
+    }
+
+    // Where the user finds a file, relative to the game folder
+    std::string DisplayPath(const fs::path& path)
+    {
+        return SaveFile::ToUtf8(path.lexically_relative(baseDir));
+    }
+
+    std::vector<std::string> FindProblems(const json& doc)
+    {
+        std::vector<std::string> problems;
+        Reader reader{ &doc, defaults, false, problems };
+        DescribeSettings(reader);
+        return problems;
+    }
+
+    void Apply(const json& doc)
+    {
+        std::vector<std::string> problems;
+        Reader reader{ &doc, defaults, true, problems };
+        DescribeSettings(reader);
+    }
+
+    void SetActive(const std::string& name)
+    {
+        active = name;
+        savedSettings = Snapshot();
+    }
+
+    bool SaveShared()
+    {
+        savedShared = SharedSnapshot();
+        if (sharedReadOnly)
+            return true;
+        sharedFailed = !SaveFile::Write(SharedPath(), savedShared);
+        return !sharedFailed;
+    }
+
+    void LoadShared()
+    {
+        SaveFile::Contents contents = SaveFile::Read(SharedPath());
+        if (contents.status == SaveFile::Status::Ok || contents.status == SaveFile::Status::Newer)
+        {
+            std::vector<std::string> problems;
+            Reader reader{ &contents.doc, sharedDefaults, true, problems };
+            DescribeShared(reader);
+            for (const std::string& problem : problems)
+                il2cppi_log_write("Invalid value in " + DisplayPath(SharedPath()) + ": " + problem);
+            if (!active.empty() && !SaveFile::IsValidName(active))
+                active.clear();
+        }
+        sharedReadOnly = contents.status == SaveFile::Status::Newer || contents.status == SaveFile::Status::Unreadable;
+        if (contents.status == SaveFile::Status::Damaged)
+            SaveFile::Backup(SharedPath(), contents.bytes, SaveFile::DAMAGED_KIND);
+        savedShared = SharedSnapshot();
+    }
+
+    // Replaces an old save with its converted version. Returns the backup, or an empty path if it failed, in
+    // which case the save wasn't changed.
+    fs::path ReplaceOldSave(const fs::path& path, const SaveFile::Contents& old, const json& converted)
+    {
+        fs::path backup = SaveFile::Backup(path, old.bytes, SaveFile::OldVersionKind(old.version));
+        if (backup.empty() || !SaveFile::Write(path, converted))
+            return {};
+        il2cppi_log_write("Updated " + DisplayPath(path) + " from version " + std::to_string(old.version) + " to " + std::to_string(SaveFile::CURRENT_VERSION) + ", the original is in " + DisplayPath(backup));
+        return backup;
+    }
+
+    // If it returns false, the settings and the active save are still the same as before
+    bool LoadSave(const std::string& name, bool startup)
+    {
+        const fs::path path = PathOf(name);
+        SaveFile::Contents contents = SaveFile::Read(path);
+        switch (contents.status)
+        {
+        case SaveFile::Status::Ok:
+            break;
+        case SaveFile::Status::Missing:
+            if (name.empty()) // a new install
+            {
+                Apply(defaults);
+                SetActive(name);
+                return true;
+            }
+            AddNotice("notice_save_missing", { name });
+            return false;
+        case SaveFile::Status::Newer:
+            AddNotice("notice_save_newer", { name });
+            return false;
+        default:
+            AddNotice("notice_save_damaged", { name });
+            return false;
+        }
+
+        const bool old = contents.version < SaveFile::CURRENT_VERSION;
+        json doc = contents.doc;
+        try
+        {
+            SaveFile::Convert(doc, contents.version);
+        }
+        catch (const std::exception& e)
+        {
+            il2cppi_log_write("Failed to update " + DisplayPath(path) + " from version " + std::to_string(contents.version) + ": " + e.what());
+            AddNotice("notice_update_failed");
+            return false;
+        }
+
+        std::vector<std::string> problems = FindProblems(doc);
+
+        // An older version of the mod only knows the Default save, so its keys are the ones the user expects
+        bool keysSaved = true;
+        if (contents.version == 1 && ((startup && name.empty()) || !Exists(SharedPath())))
+        {
+            Reader reader{ &contents.doc, sharedDefaults, true, problems };
+            DescribeMenuKeys(reader);
+            keysSaved = SaveShared();
+        }
+
+        for (const std::string& problem : problems)
+            il2cppi_log_write("Invalid value in " + DisplayPath(path) + ", using the default: " + problem);
+
+        if (old)
+        {
+            fs::path backup;
+            if (problems.empty() && keysSaved)
+                backup = ReplaceOldSave(path, contents, doc);
+            if (!backup.empty())
+                Config::notices.push_back({ { "notice_updated", { DisplayPath(backup) } }, backup, path });
+            else
+                AddNotice("notice_update_failed");
+        }
+        else if (!problems.empty())
+            AddNotice("notice_save_partly_damaged", { name });
+
+        Apply(doc);
+        SetActive(name);
+        return true;
+    }
+
+    // Whatever is in the file now that we would lose is backed up first
+    bool SaveTo(const std::string& name)
+    {
+        const fs::path path = PathOf(name);
+        SaveFile::Contents old = SaveFile::Read(path);
+        if (old.status == SaveFile::Status::Newer)
+        {
+            AddNotice("notice_save_newer", { name });
+            return false;
+        }
+
+        std::string backupKind;
+        if (old.status == SaveFile::Status::Damaged)
+            backupKind = SaveFile::DAMAGED_KIND;
+        else if (old.status == SaveFile::Status::Ok && old.version < SaveFile::CURRENT_VERSION)
+            backupKind = SaveFile::OldVersionKind(old.version);
+        else if (old.status == SaveFile::Status::Ok && !FindProblems(old.doc).empty())
+            backupKind = SaveFile::DAMAGED_KIND;
+
+        bool saved = old.status != SaveFile::Status::Unreadable
+            && (backupKind.empty() || !SaveFile::Backup(path, old.bytes, backupKind).empty())
+            && SaveFile::Write(path, Snapshot());
+        if (saved && sharedFailed)
+            saved = SaveShared();
+        if (!saved)
+            AddNotice("notice_save_failed", { name });
+        return saved;
+    }
+
+    bool CreateSavesDir()
+    {
+        std::error_code error;
+        fs::create_directories(SavesDir(), error);
+        if (error)
+            il2cppi_log_write("Failed to create " + DisplayPath(SavesDir()) + ": " + error.message());
+        return !error;
+    }
+
+    void RemoveToggles(json& doc)
+    {
+        if (!doc.is_object())
+            return;
+        doc.erase("ToggledOn");
+        for (auto& child : doc)
+            RemoveToggles(child);
+    }
+
+    using Clock = std::chrono::steady_clock;
+    Config::Toast toast;
+
+    void ShowToast(const char* key, std::vector<std::string> args, bool confirm = false)
+    {
+        const bool replaced = Config::GetToast() != nullptr;
+        const Clock::time_point now = Clock::now();
+        toast = { { key, std::move(args) }, confirm, replaced, now, now + std::chrono::seconds(confirm ? 5 : 3) };
+    }
+
+    void SwitchToNextSave()
+    {
+        // Toggles don't count: they change all the time while playing, and only the menu can ask
+        const bool confirmed = Config::GetToast() && toast.confirm && toast.message.args[0] == active;
+        if (!confirmed && Config::HasUnsavedChanges(true))
+        {
+            ShowToast("toast_unsaved_changes", { active, Config::cycleKey.toString() }, true);
+            return;
+        }
+
+        std::vector<std::string> names = Config::List();
+        names.insert(names.begin(), "");
+        size_t current = std::find(names.begin(), names.end(), active) - names.begin();
+        // Skips the ones that can't be loaded
+        for (size_t i = 1; i <= names.size(); i++)
+        {
+            const std::string& name = names[(current + i) % names.size()];
+            if (name != active && LoadSave(name, false))
+            {
+                ShowToast("toast_save_loaded", { name });
+                return;
+            }
+        }
+        ShowToast("toast_no_other_saves", {});
+    }
 }
 
-void from_json(const nlohmann::json& j, KeyBindToggle& value)
+namespace Config
 {
-    KeyBind::KeyCode temp;
-    JSON_GET("KeyCode", temp);
-    JSON_GET("ToggledOn", value.toggledOn);
-    value.setKeyCode(temp);
-}
+    std::deque<Notice> notices;
+    KeyBind cycleKey;
 
-void to_json(nlohmann::json& j, ImVec4 value)
-{
-    j = nlohmann::json
+    void Load()
     {
-        {"X", value.x},
-        {"Y", value.y},
-        {"Z", value.z},
-        {"W", value.w}
-    };
-}
-
-void from_json(const nlohmann::json& j, ImVec4& value)
-{
-    JSON_GET("X", value.x);
-    JSON_GET("Y", value.y);
-    JSON_GET("Z", value.z);
-    JSON_GET("W", value.w);
-}
-
-namespace ESP
-{
-    void to_json(nlohmann::json& j, ESP::WorldESPItem* value)
-    {
-        j = nlohmann::json
+        try
         {
-            {"Enabled", value->enabled},
-            {"RenderDistance", value->renderDistance},
-            {"RenderColor", value->renderColor}
-        };
-    }
+            baseDir = fs::current_path();
+            defaults = Snapshot();
+            sharedDefaults = SharedSnapshot();
+            LoadShared();
 
-    void from_json(const nlohmann::json& j, ESP::WorldESPItem*& value)
-    {
-        value = new WorldESPItem();
-        JSON_GET("Enabled", value->enabled);
-        JSON_GET("RenderDistance", value->renderDistance);
-        JSON_GET("RenderColor", value->renderColor);
-    }
-
-    void to_json(nlohmann::json& j, ESP::AgentESPSection value)
-    {
-        j = nlohmann::json
+            std::string name = active;
+            if (!name.empty() && !Exists(PathOf(name)))
+            {
+                il2cppi_log_write("The last used save, " + name + ", doesn't exist anymore. Loading the Default save.");
+                name.clear();
+            }
+            // If it can't be loaded, keep the default settings. Saving won't overwrite anything that isn't backed up.
+            if (!LoadSave(name, true))
+                SetActive(name);
+        }
+        catch (const std::exception& e)
         {
-            {"Type", value.type},
-            {"Show", value.show},
-            {"ShowBoxes", value.showBoxes},
-            {"BoxesColor", value.boxesColor},
-            {"BoxesOutlineColor", value.boxesOutlineColor},
-            {"ShowHealthBar", value.showHealthBar},
-            {"HealthBarThickness", value.healthBarThickness},
-            {"HealthBarText", value.healthBarText},
-            {"HealthBarTextFull", value.healthBarTextFull},
-            {"HealthBarTextColor", value.healthBarTextColor},
-            {"HealthBarTextOutlineColor", value.healthBarTextOutlineColor},
-            {"ShowInfo", value.showInfo},
-            {"ShowName", value.showName},
-            {"ShowType", value.showType},
-            {"ShowHealth", value.showHealth},
-            {"ShowDistance", value.showDistance},
-            {"TextColor", value.textColor},
-            {"TextOutlineColor", value.textOutlineColor},
-            {"RenderDistance", value.renderDistance},
-            {"ShowSkeleton", value.showSkeleton},
-            {"SkeletonColor", value.skeletonColor},
-            {"SkeletonRenderDistance", value.skeletonRenderDistance},
-            {"SkeletonThickness", value.skeletonThickness}
-        };
+            il2cppi_log_write(std::string("Failed to load the settings: ") + e.what());
+        }
     }
 
-    void from_json(const nlohmann::json& j, ESP::AgentESPSection& value)
+    void UpdateInput()
     {
-        JSON_GET("Type", value.type);
-        JSON_GET("Show", value.show);
-        JSON_GET("ShowBoxes", value.showBoxes);
-        JSON_GET("BoxesColor", value.boxesColor);
-        JSON_GET("BoxesOutlineColor", value.boxesOutlineColor);
-        JSON_GET("ShowHealthBar", value.showHealthBar);
-        JSON_GET("HealthBarThickness", value.healthBarThickness);
-        JSON_GET("HealthBarText", value.healthBarText);
-        JSON_GET("HealthBarTextFull", value.healthBarTextFull);
-        JSON_GET("HealthBarTextColor", value.healthBarTextColor);
-        JSON_GET("HealthBarTextOutlineColor", value.healthBarTextOutlineColor);
-        JSON_GET("ShowInfo", value.showInfo);
-        JSON_GET("ShowName", value.showName);
-        JSON_GET("ShowType", value.showType);
-        JSON_GET("ShowHealth", value.showHealth);
-        JSON_GET("ShowDistance", value.showDistance);
-        JSON_GET("TextColor", value.textColor);
-        JSON_GET("TextOutlineColor", value.textOutlineColor);
-        JSON_GET("RenderDistance", value.renderDistance);
-        JSON_GET("ShowSkeleton", value.showSkeleton);
-        JSON_GET("SkeletonColor", value.skeletonColor);
-        JSON_GET("SkeletonRenderDistance", value.skeletonRenderDistance);
-        JSON_GET("SkeletonThickness", value.skeletonThickness);
-    }
+        if (cycleKey.isPressed() && !cycleKey.isWaiting())
+            SwitchToNextSave();
 
-    void to_json(nlohmann::json& j, ESP::AgentESP value)
-    {
-        j = nlohmann::json
+        // The shared settings are saved as soon as they change
+        if (!G::menuKey.isWaiting() && !G::unloadKey.isWaiting() && !cycleKey.isWaiting())
         {
-            {"ToggleKey", value.toggleKey},
-            {"VisibleSection", value.visibleSec},
-            {"NonVisibleSection", value.nonVisibleSec}
-        };
+            static KeyBind menuKey, unloadKey, cycle;
+            static std::string lastActive;
+            static bool first = true;
+            if (first || !(menuKey == G::menuKey) || !(unloadKey == G::unloadKey) || !(cycle == cycleKey) || lastActive != active)
+            {
+                first = false;
+                menuKey = G::menuKey;
+                unloadKey = G::unloadKey;
+                cycle = cycleKey;
+                lastActive = active;
+                if (SharedSnapshot() != savedShared && !SaveShared())
+                    AddNotice("notice_shared_failed");
+            }
+        }
     }
 
-    void from_json(const nlohmann::json& j, ESP::AgentESP& value)
+    std::string Format(const Message& message)
     {
-        JSON_GET("ToggleKey", value.toggleKey);
-        JSON_GET("VisibleSection", value.visibleSec);
-        JSON_GET("NonVisibleSection", value.nonVisibleSec);
-    }
-};
-
-namespace Aimbot
-{
-    void to_json(nlohmann::json& j, Aimbot::Settings value)
-    {
-        j = nlohmann::json
+        const std::string text = I18N::T(message.key);
+        std::string result;
+        for (size_t i = 0; i < text.size(); i++)
         {
-            {"ToggleKey", value.toggleKey},
-            {"HoldOnly", value.holdOnly},
-            {"HoldKey", value.holdKey},
-            {"SilentAim", value.silentAim},
-            {"MagicBullet", value.magicBullet},
-            {"MagicBulletDirection", value.magicBulletDirection},
-            {"MagicBulletOffset", value.magicBulletOffset},
-            {"HitGhostEnabled", value.hitGhostEnabled},
-            {"HitGhostDuration", value.hitGhostDuration},
-            {"HitGhostColor", value.hitGhostColor},
-            {"HitGhostThickness", value.hitGhostThickness},
-            {"BulletRayEnabled", value.bulletRayEnabled},
-            {"BulletRayDuration", value.bulletRayDuration},
-            {"BulletRayColor", value.bulletRayColor},
-            {"BulletRayThickness", value.bulletRayThickness},
-            {"TargetHighlight", value.targetHighlight},
-            {"TargetHighlightColor", value.targetHighlightColor},
-            {"TargetHighlightMarker", value.targetHighlightMarker},
-            {"HitPointMarker", value.hitPointMarker},
-            {"HitPointSize", value.hitPointSize},
-            {"HitPointThickness", value.hitPointThickness},
-            {"HitPointWeakspotColor", value.hitPointWeakspotColor},
-            {"HitPointNormalColor", value.hitPointNormalColor},
-            {"HitPointArmorColor", value.hitPointArmorColor},
-            {"VisibleOnly", value.visibleOnly},
-            {"AimAtArmor", value.aimAtArmor},
-            {"MaxDistance", value.maxDistance},
-            {"Smoothing", value.smoothing},
-            {"AimFOV", value.aimFov},
-            {"AimFOVColor", value.aimFovColor},
-            {"RenderFOV", value.renderFOV},
-            {"Priority", value.priority}
-        };
+            const size_t arg = i + 2 < text.size() ? text[i + 1] - '0' : 0;
+            if (text[i] == '{' && i + 2 < text.size() && text[i + 2] == '}' && arg < message.args.size())
+            {
+                result += message.args[arg].empty() ? I18N::T("config_default_save") : message.args[arg];
+                i += 2;
+            }
+            else
+                result += text[i];
+        }
+        return result;
     }
 
-    void from_json(const nlohmann::json& j, Aimbot::Settings& value)
+    const Toast* GetToast()
     {
-        JSON_GET("ToggleKey", value.toggleKey);
-        JSON_GET("HoldOnly", value.holdOnly);
-        JSON_GET("HoldKey", value.holdKey);
-        JSON_GET("SilentAim", value.silentAim);
-        JSON_GET("MagicBullet", value.magicBullet);
-        JSON_GET("MagicBulletDirection", value.magicBulletDirection);
-        JSON_GET("MagicBulletOffset", value.magicBulletOffset);
-        JSON_GET("HitGhostEnabled", value.hitGhostEnabled);
-        JSON_GET("HitGhostDuration", value.hitGhostDuration);
-        JSON_GET("HitGhostColor", value.hitGhostColor);
-        JSON_GET("HitGhostThickness", value.hitGhostThickness);
-        JSON_GET("BulletRayEnabled", value.bulletRayEnabled);
-        JSON_GET("BulletRayDuration", value.bulletRayDuration);
-        JSON_GET("BulletRayColor", value.bulletRayColor);
-        JSON_GET("BulletRayThickness", value.bulletRayThickness);
-        JSON_GET("TargetHighlight", value.targetHighlight);
-        JSON_GET("TargetHighlightColor", value.targetHighlightColor);
-        JSON_GET("TargetHighlightMarker", value.targetHighlightMarker);
-        JSON_GET("HitPointMarker", value.hitPointMarker);
-        JSON_GET("HitPointSize", value.hitPointSize);
-        JSON_GET("HitPointThickness", value.hitPointThickness);
-        JSON_GET("HitPointWeakspotColor", value.hitPointWeakspotColor);
-        JSON_GET("HitPointNormalColor", value.hitPointNormalColor);
-        JSON_GET("HitPointArmorColor", value.hitPointArmorColor);
-        JSON_GET("VisibleOnly", value.visibleOnly);
-        JSON_GET("AimAtArmor", value.aimAtArmor);
-        JSON_GET("MaxDistance", value.maxDistance);
-        JSON_GET("Smoothing", value.smoothing);
-        JSON_GET("AimFOV", value.aimFov);
-        JSON_GET("AimFOVColor", value.aimFovColor);
-        JSON_GET("RenderFOV", value.renderFOV);
-        JSON_GET("Priority", value.priority);
+        return Clock::now() < toast.end ? &toast : nullptr;
     }
-};
 
-void Config::Save()
-{
-    try
+    const std::string& Active()
     {
-        json j = json
+        return active;
+    }
+
+    std::vector<std::string> List()
+    {
+        return SaveFile::ListNames(SavesDir());
+    }
+
+    bool HasUnsavedChanges(bool ignoreToggles)
+    {
+        json current = Snapshot();
+        if (!ignoreToggles)
+            return current != savedSettings;
+        json saved = savedSettings;
+        RemoveToggles(current);
+        RemoveToggles(saved);
+        return current != saved;
+    }
+
+    const char* CheckName(const std::string& name, const std::string& ownName)
+    {
+        if (!SaveFile::IsValidName(name))
+            return "config_name_invalid";
+        if (!ownName.empty() && SaveFile::SameName(name, ownName))
+            return nullptr;
+        // Whatever language it is shown in, the Default save is called this in our texts
+        if (SaveFile::SameName(name, "Default") || SaveFile::SameName(name, I18N::T("config_default_save")) || Exists(PathOf(name)))
+            return "config_name_taken";
+        return nullptr;
+    }
+
+    std::string SuggestName(const std::string& base)
+    {
+        const std::string start = base.empty() ? I18N::T("config_default_save") : base;
+        for (int i = 2; i < 100; i++)
         {
-            {"MenuKey", G::menuKey},
-            {"UnloadKey", G::unloadKey},
-            {"Watermark", G::watermark},
-            {"WatermarkCorner", G::watermarkCorner},
-
-
-            {"GodmodeToggleKey", Player::godmodeToggleKey},
-            {"InfiAmmoToggleKey", Player::infiAmmoToggleKey},
-            {"GlueInstantToggleKey", Player::glueInstantToggleKey},
-            {"InstaHackToggleKey", Player::instaHackToggleKey},
-            {"InstantScanToggleKey", Player::instantScanToggleKey},
-            {"SoloScanToggleKey", Player::soloScanToggleKey},
-            {"AutoScanToggleKey", Player::autoScanToggleKey},
-            {"FullAutoToggleKey", Player::fullAutoToggleKey},
-            {"NoRecoilToggleKey", Player::noRecoilToggleKey},
-            {"NoSpreadToggleKey", Player::noSpreadToggleKey},
-            {"NoShakeToggleKey", Player::noShakeToggleKey},
-            {"NoFogToggleKey", Player::noFogToggleKey},
-            {"FullBrightToggleKey", Player::fullBrightToggleKey},
-            {"SpeedModToggleKey", Player::speedModToggleKey},
-            {"SpeedMulti", Player::speedMulti},
-            {"FullBrightRange", Player::fullBrightRange},
-            {"FullBrightIntensity", Player::fullBrightIntensity},
-            {"FullBrightAngle", Player::fullBrightAngle},
-            {"FullBrightColor", Player::fullBrightColor},
-            {"OutgoingDamageToggleKey", Player::outgoingDamageToggleKey},
-            {"OutgoingDamageMulti", Player::outgoingDamageMulti},
-            {"LocalDamageToggleKey", Player::localDamageToggleKey},
-            {"LocalDamageMulti", Player::localDamageMulti},
-            {"TeamDamageToggleKey", Player::teamDamageToggleKey},
-            {"TeamDamageMulti", Player::teamDamageMulti},
-            {"ForceWeakspotToggleKey", Player::forceWeakspotToggleKey},
-            {"TurretDamageToggleKey", Player::turretDamageToggleKey},
-            {"TurretDamageMulti", Player::turretDamageMulti},
-            {"TurretLocalOnly", Player::turretLocalOnly},
-            {"GiveHealthKey", Player::giveHealthKey},
-            {"GiveDisinKey", Player::giveDisinKey},
-            {"GiveAmmoKey", Player::giveAmmoKey},
-            {"AutoSelfReviveToggleKey", Player::autoSelfReviveToggleKey},
-            {"SelfReviveKey", Player::selfReviveKey},
-            {"FullHpReviveToggleKey", Player::fullHpReviveToggleKey},
-
-
-            {"WorldESPToggleKey", ESP::worldESPToggleKey},
-            {"WorldESP", ESP::espItemsMap},
-            
-
-            {"EnemyESP", ESP::enemyESP},
-
-            {"EnemyAimbot", Aimbot::settings}
-        };
-
-        std::ofstream fSettings(G::configPath);
-        fSettings << std::setw(4) << j << std::endl;
+            std::string name = start + " " + std::to_string(i);
+            if (!CheckName(name))
+                return name;
+        }
+        return "";
     }
-    catch (...)
+
+    bool Save()
     {
-        il2cppi_log_write("Error saving config");
+        if (!active.empty())
+            CreateSavesDir();
+        if (!SaveTo(active))
+            return false;
+        SetActive(active);
+        return true;
     }
-}
 
-void Config::Load()
-{
-    if (!std::filesystem::exists(G::configPath))
-        return;
-    
-    try
+    bool Switch(const std::string& name)
     {
-        std::ifstream fSettings(G::configPath);
-        json j = json::parse(fSettings);
-
-        JSON_GET("MenuKey", G::menuKey);
-        JSON_GET("UnloadKey", G::unloadKey);
-        JSON_GET("Watermark", G::watermark);
-        JSON_GET("WatermarkCorner", G::watermarkCorner);
-
-
-        JSON_GET("GodmodeToggleKey", Player::godmodeToggleKey);
-        JSON_GET("InfiAmmoToggleKey", Player::infiAmmoToggleKey);
-        JSON_GET("GlueInstantToggleKey", Player::glueInstantToggleKey);
-        JSON_GET("InstaHackToggleKey", Player::instaHackToggleKey);
-        JSON_GET("InstantScanToggleKey", Player::instantScanToggleKey);
-        JSON_GET("SoloScanToggleKey", Player::soloScanToggleKey);
-        JSON_GET("AutoScanToggleKey", Player::autoScanToggleKey);
-        JSON_GET("FullAutoToggleKey", Player::fullAutoToggleKey);
-        JSON_GET("NoRecoilToggleKey", Player::noRecoilToggleKey);
-        JSON_GET("NoSpreadToggleKey", Player::noSpreadToggleKey);
-        JSON_GET("NoShakeToggleKey", Player::noShakeToggleKey);
-        JSON_GET("NoFogToggleKey", Player::noFogToggleKey);
-        JSON_GET("FullBrightToggleKey", Player::fullBrightToggleKey);
-        JSON_GET("SpeedModToggleKey", Player::speedModToggleKey);
-        JSON_GET("SpeedMulti", Player::speedMulti);
-        JSON_GET("FullBrightRange", Player::fullBrightRange);
-        JSON_GET("FullBrightIntensity", Player::fullBrightIntensity);
-        JSON_GET("FullBrightAngle", Player::fullBrightAngle);
-        JSON_GET("FullBrightColor", Player::fullBrightColor);
-        JSON_GET("OutgoingDamageToggleKey", Player::outgoingDamageToggleKey);
-        JSON_GET("OutgoingDamageMulti", Player::outgoingDamageMulti);
-        JSON_GET("LocalDamageToggleKey", Player::localDamageToggleKey);
-        JSON_GET("LocalDamageMulti", Player::localDamageMulti);
-        JSON_GET("TeamDamageToggleKey", Player::teamDamageToggleKey);
-        JSON_GET("TeamDamageMulti", Player::teamDamageMulti);
-        JSON_GET("ForceWeakspotToggleKey", Player::forceWeakspotToggleKey);
-        JSON_GET("TurretDamageToggleKey", Player::turretDamageToggleKey);
-        JSON_GET("TurretDamageMulti", Player::turretDamageMulti);
-        JSON_GET("TurretLocalOnly", Player::turretLocalOnly);
-        JSON_GET("GiveHealthKey", Player::giveHealthKey);
-        JSON_GET("GiveDisinKey", Player::giveDisinKey);
-        JSON_GET("GiveAmmoKey", Player::giveAmmoKey);
-        JSON_GET("AutoSelfReviveToggleKey", Player::autoSelfReviveToggleKey);
-        JSON_GET("SelfReviveKey", Player::selfReviveKey);
-        JSON_GET("FullHpReviveToggleKey", Player::fullHpReviveToggleKey);
-
-
-        JSON_GET("WorldESPToggleKey", ESP::worldESPToggleKey);
-        std::map<std::string, ESP::WorldESPItem*> tempESPItems;
-        JSON_GET("WorldESP", tempESPItems);
-        tempESPItems.insert(ESP::espItemsMap.begin(), ESP::espItemsMap.end());
-        ESP::espItemsMap = tempESPItems;
-
-
-        JSON_GET("EnemyESP", ESP::enemyESP);
-
-        JSON_GET("EnemyAimbot", Aimbot::settings);
+        return LoadSave(name, false);
     }
-    catch (...)
+
+    bool Create(const std::string& name, bool useDefaults)
     {
-        il2cppi_log_write("Failed loading config");
+        const json doc = useDefaults ? defaults : Snapshot();
+        if (CheckName(name) || !CreateSavesDir() || !SaveFile::WriteBytes(PathOf(name), doc.dump(4) + "\n", false))
+        {
+            AddNotice("notice_save_failed", { name });
+            return false;
+        }
+        if (useDefaults)
+            Apply(doc);
+        SetActive(name);
+        return true;
+    }
+
+    bool Duplicate(const std::string& name, const std::string& newName)
+    {
+        SaveFile::Contents contents = SaveFile::Read(PathOf(name));
+        if (contents.status == SaveFile::Status::Missing && name.empty()) // never saved
+            contents.bytes = defaults.dump(4) + "\n";
+        else if (contents.status == SaveFile::Status::Missing || contents.status == SaveFile::Status::Unreadable)
+        {
+            AddNotice("notice_save_failed", { newName });
+            return false;
+        }
+
+        // An old save is copied as it is and converted when it's loaded
+        if (CheckName(newName) || !CreateSavesDir() || !SaveFile::WriteBytes(PathOf(newName), contents.bytes, false))
+        {
+            AddNotice("notice_save_failed", { newName });
+            return false;
+        }
+        return true;
+    }
+
+    bool Rename(const std::string& name, const std::string& newName)
+    {
+        if (name.empty() || CheckName(newName, name) || !MoveFileExW(PathOf(name).wstring().c_str(), PathOf(newName).wstring().c_str(), MOVEFILE_WRITE_THROUGH))
+        {
+            il2cppi_log_write("Failed to rename the save " + name + " to " + newName + " (Windows error " + std::to_string(GetLastError()) + ")");
+            AddNotice("notice_rename_failed", { name });
+            return false;
+        }
+        if (active == name)
+            active = newName;
+        return true;
+    }
+
+    bool Delete(const std::string& name)
+    {
+        if (name.empty() || !DeleteFileW(PathOf(name).wstring().c_str()))
+        {
+            il2cppi_log_write("Failed to delete the save " + name + " (Windows error " + std::to_string(GetLastError()) + ")");
+            AddNotice("notice_delete_failed", { name });
+            return false;
+        }
+        if (active == name && !LoadSave("", false))
+            SetActive("");
+        return true;
+    }
+
+    void RestoreBackup(const Notice& notice)
+    {
+        SaveFile::Contents backup = SaveFile::Read(notice.backup);
+        bool restored = backup.status == SaveFile::Status::Ok && SaveFile::WriteBytes(notice.original, backup.bytes, true);
+        AddNotice(restored ? "notice_restored" : "notice_restore_failed", { DisplayPath(notice.backup) });
     }
 }

@@ -6,9 +6,12 @@
 #include "hacks/aimbot.h"
 #include "config/config.h"
 #include "ui.h"
+#include "imgui_internal.h"
 #include "i18n/i18n.h"
 #include <algorithm>
 #include <iostream>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <cmath>
 #include <helpers.h>
@@ -679,15 +682,639 @@ void RenderTabMisc()
         Enemy::SpawnEnemy(Enemy::enemyIDs[Enemy::enemyNames[selectedIndex]], app::AgentMode__Enum::Hibernate); // TODO: Fix map issue
 }
 
-void RenderTabConfig()
+enum class ConfigDialog
 {
+    None,
+    New,
+    Duplicate,
+    Rename,
+    Delete,
+    Switch, // the active save has unsaved changes
+};
+
+static ConfigDialog configDialog = ConfigDialog::None;
+static std::string configDialogSave; // the save it's about
+static std::string selectedSave;
+
+static std::string FormatText(const char* key, const std::string& arg)
+{
+    return Config::Format({ key, { arg } });
+}
+
+// The menu's popups and the messages over the game share one look: square windows like the menu's, but larger and
+// growing with the screen, because they have to be readable at a glance. All their sizes are multiples of a unit.
+constexpr ImU32 TEXT_MAIN = IM_COL32_WHITE;
+constexpr ImU32 TEXT_SECONDARY = IM_COL32(190, 190, 190, 255);
+constexpr ImU32 TEXT_WARNING = IM_COL32(255, 176, 46, 255);
+constexpr ImU32 TEXT_ERROR = IM_COL32(255, 128, 112, 255);
+
+static float PopupUnit()
+{
+    return std::round(std::clamp(ImGui::GetIO().DisplaySize.y * 0.0175f, 15.0f, 40.0f));
+}
+
+// Letters fill a different part of the font size in every font that G::espFont can be. This makes them equally large.
+static float PopupFontSize(float unit)
+{
+    static const float capHeight = []
+    {
+        const ImFontGlyph* glyph = G::espFont->GetFontBaked(100.0f)->FindGlyph('H');
+        const float height = (glyph->Y1 - glyph->Y0) / 100.0f;
+        return height > 0.3f && height < 1.0f ? height : 0.6f;
+    }();
+    return std::round(unit * 0.72f / capHeight);
+}
+
+static float TextWidth(const std::string& text)
+{
+    return ImGui::CalcTextSize(text.c_str()).x;
+}
+
+// ImGui also wraps after punctuation, which would split file names. This only does that to words that are longer than
+// a line, like Chinese sentences.
+static std::vector<std::string> WrapText(const std::string& text, float width)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    size_t start = 0;
+    while (start < text.size())
+    {
+        const size_t end = std::min(text.find(' ', start + 1), text.size()); // the word includes the space before it
+        std::string word = text.substr(start, end - start);
+        start = end;
+        if (TextWidth(line + word) <= width)
+        {
+            line += word;
+            continue;
+        }
+        if (!line.empty() && TextWidth(word) <= width)
+        {
+            lines.push_back(line);
+            line = word.substr(std::min(word.find_first_not_of(' '), word.size()));
+            continue;
+        }
+        line += word;
+        while (TextWidth(line) > width)
+        {
+            const char* begin = line.c_str();
+            const size_t fits = ImGui::GetFont()->CalcWordWrapPosition(ImGui::GetFontSize(), begin, begin + line.size(), width) - begin;
+            if (fits == 0 || fits >= line.size())
+                break;
+            lines.push_back(line.substr(0, fits));
+            line.erase(0, fits);
+        }
+    }
+    lines.push_back(line);
+    return lines;
+}
+
+static void Gap(float height)
+{
+    ImGui::Dummy(ImVec2(0.0f, std::round(height)));
+}
+
+static void PopupText(const std::string& text, ImU32 color = TEXT_MAIN)
+{
+    const float fontSize = ImGui::GetFontSize();
+    const float lineGap = std::max(0.0f, std::round(PopupUnit() * 1.45f - fontSize));
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    bool first = true;
+    for (const std::string& line : WrapText(text, ImGui::GetContentRegionAvail().x))
+    {
+        if (!first)
+            Gap(lineGap);
+        first = false;
+        ImGui::TextUnformatted(line.c_str());
+    }
+    ImGui::PopStyleColor();
+}
+
+enum class ButtonStyle
+{
+    Primary,
+    Secondary,
+    Destructive,
+};
+
+struct PopupButton
+{
+    const char* label;
+    ButtonStyle style;
+    bool enabled = true;
+};
+
+// A row at the bottom right, with the main action last. Returns the index of the clicked one, or -1.
+static int PopupButtons(std::initializer_list<PopupButton> buttons)
+{
+    const float unit = PopupUnit();
+    const float gap = std::round(unit * 0.5f);
+    const float available = ImGui::GetContentRegionAvail().x;
+    float total = gap * (buttons.size() - 1);
+    for (const PopupButton& button : buttons)
+        total += std::round(std::max(unit * 5.5f, TextWidth(button.label) + unit * 1.8f));
+    // Long labels can get narrower paddings
+    const float shrink = std::max(0.0f, std::ceil((total - available) / buttons.size()));
+
+    Gap(unit * 1.25f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, available - total));
+
+    int clicked = -1;
+    int index = 0;
+    for (const PopupButton& button : buttons)
+    {
+        if (index > 0)
+            ImGui::SameLine(0.0f, gap);
+        switch (button.style)
+        {
+        case ButtonStyle::Primary:
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(41, 98, 176, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(52, 116, 204, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(33, 82, 150, 255));
+            break;
+        case ButtonStyle::Secondary:
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 255, 255, 26));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 46));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 60));
+            break;
+        case ButtonStyle::Destructive:
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(153, 61, 61, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(179, 71, 71, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(128, 48, 48, 255));
+            break;
+        }
+        ImGui::BeginDisabled(!button.enabled);
+        const float width = std::round(std::max(unit * 5.5f, TextWidth(button.label) + unit * 1.8f)) - shrink;
+        if (ImGui::Button(button.label, ImVec2(width, std::round(unit * 2.1f))))
+            clicked = index;
+        ImGui::EndDisabled();
+        ImGui::PopStyleColor(3);
+        index++;
+    }
+    return clicked;
+}
+
+static double popupOpenTime = 0.0;
+
+static bool IsConfirmKeyPressed()
+{
+    return !ImGui::IsWindowAppearing() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+}
+
+static bool IsCancelKeyPressed()
+{
+    return !ImGui::IsWindowAppearing() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
+static void PopPopupStyle()
+{
+    ImGui::PopStyleVar(5);
+    ImGui::PopStyleColor(3);
+    ImGui::PopFont();
+}
+
+static bool BeginMenuPopup(const char* title, const char* id)
+{
+    const std::string name = std::string(title) + id;
+    if (!ImGui::IsPopupOpen(name.c_str()))
+    {
+        ImGui::OpenPopup(name.c_str());
+        popupOpenTime = ImGui::GetTime();
+    }
+
+    // ImGui reads this color at the end of the frame, so it can't be pushed
+    ImGui::GetStyle().Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
+
+    const float unit = PopupUnit();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::PushFont(G::espFont, PopupFontSize(unit));
+    const float frameHeightPadding = std::max(0.0f, std::round((unit * 2.1f - ImGui::GetFontSize()) / 2));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(15, 15, 15, 250));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(110, 110, 128, 128));
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImGui::GetColorU32(ImGuiCol_TitleBgActive));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::clamp((float)(ImGui::GetTime() - popupOpenTime) / 0.12f, 0.05f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(unit * 1.25f), std::round(unit * 1.25f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(unit * 1.25f), frameHeightPadding)); // of the title
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(std::round(unit * 0.5f), 0.0f));
+
+    // The top edge stays where it is when a line of text appears
+    const float width = std::round(std::min(unit * 32.0f, screen.x * 0.9f));
+    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+    ImGui::SetNextWindowPos(ImVec2(std::round((screen.x - width) / 2), std::round(screen.y * 0.34f)));
+    if (!ImGui::BeginPopupModal(name.c_str(), NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings))
+    {
+        PopPopupStyle();
+        return false;
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(unit * 0.6f), frameHeightPadding));
+    return true;
+}
+
+static void EndMenuPopup(bool close)
+{
+    ImGui::PopStyleVar();
+    if (close)
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    PopPopupStyle();
+}
+
+static bool IsActiveSave(const std::string& name)
+{
+    return name == Config::Active();
+}
+
+// Returns true if the name was confirmed and used, or the dialog was canceled
+static bool RenderNameDialog()
+{
+    static char nameInput[256];
+    static bool useDefaults;
+    const float unit = PopupUnit();
+
+    if (ImGui::IsWindowAppearing())
+    {
+        const std::string suggestion = configDialog == ConfigDialog::New ? "" :
+            configDialog == ConfigDialog::Rename ? configDialogSave : Config::SuggestName(configDialogSave);
+        snprintf(nameInput, sizeof(nameInput), "%s", suggestion.c_str());
+        useDefaults = false;
+    }
+
+    const char* problem = Config::CheckName(nameInput, configDialog == ConfigDialog::Rename ? configDialogSave : "");
+    const std::string problemText = problem && *nameInput ? I18N::T(problem) : "";
+    const float available = ImGui::GetContentRegionAvail().x;
+    const bool problemFits = TextWidth(I18N::T("config_name")) + unit + TextWidth(problemText) <= available;
+
+    // The problem is next to the label if possible, so that nothing moves when it appears
+    const float left = ImGui::GetCursorPosX();
+    PopupText(I18N::T("config_name"), TEXT_SECONDARY);
+    if (!problemText.empty() && problemFits)
+    {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(left + available - std::ceil(TextWidth(problemText)));
+        ImGui::PushStyleColor(ImGuiCol_Text, TEXT_ERROR);
+        ImGui::TextUnformatted(problemText.c_str());
+        ImGui::PopStyleColor();
+    }
+    Gap(unit * 0.35f);
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputText("##Name", nameInput, sizeof(nameInput), ImGuiInputTextFlags_AutoSelectAll);
+    if (!problemText.empty() && !problemFits)
+    {
+        Gap(unit * 0.35f);
+        PopupText(problemText, TEXT_ERROR);
+    }
+
+    if (configDialog == ConfigDialog::New)
+    {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, std::max(0.0f, std::round((unit * 1.35f - ImGui::GetFontSize()) / 2))));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(std::round(unit * 0.6f), 0.0f));
+        const float indent = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+        Gap(unit);
+        if (ImGui::RadioButton(I18N::T("config_new_from_current"), !useDefaults))
+            useDefaults = false;
+        Gap(unit * 0.45f);
+        if (ImGui::RadioButton(I18N::T("config_new_from_defaults"), useDefaults))
+            useDefaults = true;
+        ImGui::PopStyleVar(2);
+        if (useDefaults && Config::HasUnsavedChanges())
+        {
+            Gap(unit * 0.2f);
+            ImGui::Indent(indent);
+            PopupText(FormatText("config_new_loses_changes", Config::Active()), TEXT_WARNING);
+            ImGui::Unindent(indent);
+        }
+    }
+
+    // The field may have changed since the check above
+    const std::string name = nameInput;
+    const bool valid = !Config::CheckName(name, configDialog == ConfigDialog::Rename ? configDialogSave : "");
+    const char* confirmKey = configDialog == ConfigDialog::New ? "config_create" : configDialog == ConfigDialog::Rename ? "config_rename" : "config_duplicate";
+    const int clicked = PopupButtons({ { I18N::T("config_cancel"), ButtonStyle::Secondary }, { I18N::T(confirmKey), ButtonStyle::Primary, valid } });
+    if (clicked == 1 || (valid && IsConfirmKeyPressed()))
+    {
+        const bool done = configDialog == ConfigDialog::New ? Config::Create(name, useDefaults) :
+            configDialog == ConfigDialog::Rename ? Config::Rename(configDialogSave, name) : Config::Duplicate(configDialogSave, name);
+        if (done)
+            selectedSave = name;
+        return true;
+    }
+    return clicked == 0;
+}
+
+static const char* GetConfigDialogTitle()
+{
+    switch (configDialog)
+    {
+    case ConfigDialog::New: return I18N::T("config_title_new");
+    case ConfigDialog::Duplicate: return I18N::T("config_title_duplicate");
+    case ConfigDialog::Rename: return I18N::T("config_title_rename");
+    case ConfigDialog::Delete: return I18N::T("config_title_delete");
+    default: return I18N::T("config_title_unsaved");
+    }
+}
+
+static void RenderConfigDialog()
+{
+    if (configDialog == ConfigDialog::None || !BeginMenuPopup(GetConfigDialogTitle(), "###ConfigDialog"))
+        return;
+
+    bool close = false;
+    const PopupButton cancel{ I18N::T("config_cancel"), ButtonStyle::Secondary };
+    if (configDialog == ConfigDialog::Delete)
+    {
+        PopupText(FormatText("config_confirm_delete", configDialogSave));
+        if (IsActiveSave(configDialogSave))
+        {
+            Gap(PopupUnit() * 0.4f);
+            PopupText(I18N::T("config_confirm_delete_active"), TEXT_SECONDARY);
+        }
+        const int clicked = PopupButtons({ cancel, { I18N::T("config_delete"), ButtonStyle::Destructive } });
+        if (clicked == 1 && Config::Delete(configDialogSave))
+            selectedSave = Config::Active();
+        close = clicked >= 0;
+    }
+    else if (configDialog == ConfigDialog::Switch && IsActiveSave(configDialogSave))
+    {
+        PopupText(FormatText("config_confirm_reload", configDialogSave));
+        const int clicked = PopupButtons({ cancel, { I18N::T("config_discard"), ButtonStyle::Destructive } });
+        if (clicked == 1)
+            Config::Switch(configDialogSave);
+        close = clicked >= 0;
+    }
+    else if (configDialog == ConfigDialog::Switch)
+    {
+        PopupText(Config::Format({ "config_confirm_switch", { Config::Active(), configDialogSave } }));
+        const int clicked = PopupButtons({ cancel, { I18N::T("config_switch_without_saving"), ButtonStyle::Secondary }, { I18N::T("config_save_and_switch"), ButtonStyle::Primary } });
+        const bool save = clicked == 2 || IsConfirmKeyPressed();
+        if (clicked == 1 || (save && Config::Save()))
+            Config::Switch(configDialogSave);
+        close = save || clicked >= 0;
+    }
+    else
+        close = RenderNameDialog();
+
+    close |= IsCancelKeyPressed();
+    if (close)
+        configDialog = ConfigDialog::None;
+    EndMenuPopup(close);
+}
+
+bool IsMenuPopupOpen()
+{
+    return G::showMenu && (configDialog != ConfigDialog::None || !Config::notices.empty());
+}
+
+void CloseMenuPopups()
+{
+    // Notices are shown again the next time the menu is open
+    configDialog = ConfigDialog::None;
+    if (!ImGui::GetCurrentContext()->OpenPopupStack.empty())
+        ImGui::ClosePopupToLevel(0, false);
+}
+
+static void OpenConfigDialog(ConfigDialog dialog, const std::string& save)
+{
+    configDialog = dialog;
+    configDialogSave = save;
+}
+
+static void SwitchSave(const std::string& name)
+{
+    if (Config::HasUnsavedChanges())
+        OpenConfigDialog(ConfigDialog::Switch, name);
+    else
+        Config::Switch(name);
+}
+
+static void RenderTabConfig()
+{
+    // Reading the folder and comparing all settings every frame would be a waste
+    static std::vector<std::string> saves;
+    static bool unsaved = false;
+    static double nextRefresh = 0.0;
+    if (ImGui::GetTime() >= nextRefresh)
+    {
+        saves = Config::List();
+        unsaved = Config::HasUnsavedChanges();
+        nextRefresh = ImGui::GetTime() + 0.25;
+    }
+
+    // Follow the active save when something else changes it, like the hotkey
+    static std::optional<std::string> lastActive;
+    if (lastActive != Config::Active())
+    {
+        lastActive = Config::Active();
+        selectedSave = Config::Active();
+        nextRefresh = 0.0;
+    }
+
+    ImGui::Text("%s: %s", I18N::T("config_current_save"), Config::Format({ "{0}", { Config::Active() } }).c_str());
+    if (unsaved)
+    {
+        ImGui::SameLine();
+        ImGui::TextUnformatted(I18N::T("config_unsaved"));
+    }
     if (ImGui::Button(I18N::T("config_save")))
+    {
         Config::Save();
-
+        nextRefresh = 0.0;
+    }
     ImGui::SameLine();
+    if (ImGui::Button(I18N::T("config_new")))
+        OpenConfigDialog(ConfigDialog::New, "");
 
+    ImGui::Separator();
+    ImGui::TextUnformatted(I18N::T("config_saves"));
+    bool selectedExists = selectedSave.empty();
+    if (ImGui::BeginListBox("##Saves", ImVec2(-FLT_MIN, 8 * ImGui::GetTextLineHeightWithSpacing())))
+    {
+        auto renderSave = [](const std::string& name)
+        {
+            ImGui::PushID(name.c_str());
+            // The ID keeps names with ## in them intact
+            if (ImGui::Selectable("##Save", selectedSave == name, ImGuiSelectableFlags_AllowDoubleClick))
+            {
+                selectedSave = name;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    SwitchSave(name);
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted(((IsActiveSave(name) ? "> " : "  ") + Config::Format({ "{0}", { name } })).c_str());
+            ImGui::PopID();
+        };
+        renderSave("");
+        for (const std::string& name : saves)
+        {
+            selectedExists |= name == selectedSave;
+            renderSave(name);
+        }
+        ImGui::EndListBox();
+    }
+
+    const std::string selected = selectedSave;
+    ImGui::BeginDisabled(!selectedExists);
     if (ImGui::Button(I18N::T("config_load")))
-        Config::Load();
+        SwitchSave(selected);
+    ImGui::SameLine();
+    if (ImGui::Button(I18N::T("config_duplicate")))
+        OpenConfigDialog(ConfigDialog::Duplicate, selected);
+    ImGui::SameLine();
+    // The Default save is always there
+    ImGui::BeginDisabled(selected.empty());
+    if (ImGui::Button(I18N::T("config_rename")))
+        OpenConfigDialog(ConfigDialog::Rename, selected);
+    ImGui::SameLine();
+    if (ImGui::Button(I18N::T("config_delete")))
+        OpenConfigDialog(ConfigDialog::Delete, selected);
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+
+    ImGui::Separator();
+    ImGui::Hotkey(I18N::T("config_cycle_key"), Config::cycleKey);
+
+    if (configDialog != ConfigDialog::None)
+    {
+        RenderConfigDialog();
+        if (configDialog == ConfigDialog::None)
+            nextRefresh = 0.0;
+    }
+}
+
+static void RenderNotices()
+{
+    // One popup at a time
+    if (Config::notices.empty() || configDialog != ConfigDialog::None || !BeginMenuPopup("GTFO Hax", "###Notice"))
+        return;
+
+    const Config::Notice notice = Config::notices.front();
+    PopupText(Config::Format(notice.message));
+
+    const PopupButton ok{ I18N::T("notice_ok"), ButtonStyle::Primary };
+    bool restore = false;
+    bool close = false;
+    if (notice.backup.empty())
+        close = PopupButtons({ ok }) == 0;
+    else
+    {
+        const int clicked = PopupButtons({ { I18N::T("notice_restore"), ButtonStyle::Secondary }, ok });
+        restore = clicked == 0;
+        close = clicked >= 0;
+    }
+    // A key that was already on its way down when the popup appeared shouldn't close it unread
+    if (ImGui::GetTime() - popupOpenTime > 0.25)
+        close |= IsConfirmKeyPressed() || IsCancelKeyPressed();
+
+    if (close)
+        Config::notices.pop_front();
+    if (restore)
+        Config::RestoreBackup(notice);
+    EndMenuPopup(close);
+}
+
+// Shortens text to the width, without cutting a UTF-8 character in half
+static std::string Ellipsize(std::string text, float width)
+{
+    if (TextWidth(text) <= width)
+        return text;
+    while (!text.empty() && TextWidth(text + "...") > width)
+    {
+        while (text.size() > 1 && (text.back() & 0xC0) == 0x80)
+            text.pop_back();
+        text.pop_back();
+    }
+    return text + "...";
+}
+
+void RenderToast()
+{
+    const Config::Toast* toast = Config::GetToast();
+    if (!toast)
+        return;
+
+    const auto now = std::chrono::steady_clock::now();
+    const float age = std::chrono::duration<float>(now - toast->start).count();
+    const float left = std::max(0.0f, std::chrono::duration<float>(toast->end - now).count());
+    const float alpha = std::min({ toast->replaced ? 1.0f : age / 0.1f, left / 0.2f, 1.0f });
+    auto fade = [alpha](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * alpha)); };
+    const ImU32 white = fade(255, 255, 255, 255);
+    const ImU32 gray = fade(200, 200, 200, 255);
+
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const float unit = std::round(PopupUnit() * 1.15f);
+    ImGui::PushFont(G::espFont, PopupFontSize(unit));
+    const float fontSize = ImGui::GetFontSize();
+    const ImVec2 padding(std::round(unit * 1.1f), std::round(unit * 0.6f - (fontSize - unit * 1.2f) / 2));
+    const float lineHeight = std::max(fontSize, std::round(unit * 1.45f));
+    const float maxTextWidth = std::min(unit * 34.0f, screen.x * 0.9f) - 2 * padding.x;
+
+    // Only the name gets shortened, so find out how much space the rest of its line leaves
+    constexpr char NAME = '\x01';
+    struct Line
+    {
+        std::string before, name, after;
+        float width;
+    };
+    std::vector<Line> lines;
+    Config::Message message = toast->message;
+    std::string name;
+    if (!message.args.empty())
+    {
+        name = Config::Format({ "{0}", { message.args[0] } });
+        message.args[0] = NAME;
+    }
+    std::istringstream text(Config::Format(message));
+    float textWidth = 0.0f;
+    for (std::string line; std::getline(text, line);)
+    {
+        Line parts{ line };
+        if (const size_t pos = line.find(NAME); pos != std::string::npos)
+        {
+            parts.before = line.substr(0, pos);
+            parts.after = line.substr(pos + 1);
+            parts.name = Ellipsize(name, maxTextWidth - TextWidth(parts.before) - TextWidth(parts.after));
+        }
+        parts.width = TextWidth(parts.before) + TextWidth(parts.name) + TextWidth(parts.after);
+        textWidth = std::max(textWidth, parts.width);
+        lines.push_back(std::move(parts));
+    }
+
+    const float accent = std::max(2.0f, std::round(screen.y / 540.0f));
+    const float boxWidth = std::ceil(textWidth) + 2 * padding.x;
+    const float textHeight = fontSize + lineHeight * (lines.size() - 1);
+    const ImVec2 boxMin(std::round((screen.x - boxWidth) / 2), std::round(screen.y * 0.12f));
+    const ImVec2 boxMax(boxMin.x + boxWidth, boxMin.y + textHeight + 2 * padding.y + accent);
+
+    // In front of everything, so that ESP labels and the menu can't cover it
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(boxMin, boxMax, fade(15, 15, 15, 235));
+    drawList->AddRect(ImVec2(boxMin.x - 1, boxMin.y - 1), ImVec2(boxMax.x + 1, boxMax.y + 1), fade(0, 0, 0, 140));
+
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        const Line& line = lines[i];
+        // Save: Name | Name has unsaved changes. / Press F7 again...
+        const ImU32 color = i > 0 || (!line.name.empty() && !toast->confirm) ? gray : white;
+        ImVec2 pos(std::round((screen.x - line.width) / 2), boxMin.y + padding.y + lineHeight * i);
+        drawList->AddText(pos, color, line.before.c_str());
+        pos.x += TextWidth(line.before);
+        drawList->AddText(pos, white, line.name.c_str());
+        pos.x += TextWidth(line.name);
+        drawList->AddText(pos, color, line.after.c_str());
+    }
+
+    // It runs out together with the time to press the key again
+    const ImVec2 accentMin(boxMin.x, boxMax.y - accent);
+    if (toast->confirm)
+    {
+        const float remaining = left / std::chrono::duration<float>(toast->end - toast->start).count();
+        drawList->AddRectFilled(accentMin, boxMax, fade(255, 255, 255, 30));
+        drawList->AddRectFilled(accentMin, ImVec2(boxMin.x + boxWidth * remaining, boxMax.y), fade(255, 176, 46, 255));
+    }
+    else
+        drawList->AddRectFilled(accentMin, boxMax, fade(66, 150, 250, 255));
+    ImGui::PopFont();
 }
 
 void RenderPickupItem(app::LG_PickupItem_Sync* pickupItem, app::pPickupItemState itemState, float distance, std::string itemCode, std::string terminalKey)
@@ -1339,6 +1966,8 @@ void DrawMenu()
         RenderTabConfig();
         break;
     }
+
+    RenderNotices();
 
     ImGui::End();
 }
