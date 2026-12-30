@@ -12,12 +12,14 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "MinHook.h"
 
@@ -240,6 +242,39 @@ namespace
             Event("recalls done");
     }
 
+    // Measures how long frames take, with the frame rate uncapped for as long as that takes
+    double g_frameTimesEnd = 0;
+    void TickFrameTimes()
+    {
+        static std::vector<double> times;
+        static double last = 0;
+        if (g_frameTimesEnd == 0)
+            return;
+        const double now = Now();
+        if (last == 0)
+        {
+            app::QualitySettings_set_vSyncCount(0, nullptr);
+            app::Application_set_targetFrameRate(-1, nullptr);
+        }
+        else
+            times.push_back((now - last) * 1000);
+        last = now;
+        if (now < g_frameTimesEnd || times.empty())
+            return;
+
+        double sum = 0;
+        for (double t : times)
+            sum += t;
+        std::sort(times.begin(), times.end());
+        auto at = [](double part) { return times[static_cast<size_t>(part * (times.size() - 1))]; };
+        char line[128];
+        std::snprintf(line, sizeof(line), "frametimes avg %.2f median %.2f p99 %.2f max %.2f ms, %d frames",
+            sum / times.size(), at(0.5), at(0.99), at(1), static_cast<int>(times.size()));
+        Event(line);
+        times.clear();
+        last = g_frameTimesEnd = 0;
+    }
+
     // The state object, if we are in that state
     template <typename T>
     T* CurrentState(State state)
@@ -249,15 +284,23 @@ namespace
         return reinterpret_cast<T*>(app::GameStateManager_get_CurrentState(nullptr));
     }
 
-    BOOL CALLBACK CloseGameWindow(HWND window, LPARAM)
+    BOOL CALLBACK FindGameWindow(HWND window, LPARAM result)
     {
         DWORD pid = 0;
         GetWindowThreadProcessId(window, &pid);
         char name[64] = "";
         GetClassNameA(window, name, sizeof(name));
-        if (pid == GetCurrentProcessId() && std::string(name) == "UnityWndClass")
-            PostMessageW(window, WM_CLOSE, 0, 0);
-        return TRUE;
+        if (pid != GetCurrentProcessId() || std::string(name) != "UnityWndClass")
+            return TRUE;
+        *reinterpret_cast<HWND*>(result) = window;
+        return FALSE;
+    }
+
+    HWND GameWindow()
+    {
+        HWND window = nullptr;
+        EnumWindows(FindGameWindow, reinterpret_cast<LPARAM>(&window));
+        return window;
     }
 
     void RunCommand(const std::string& cmd)
@@ -267,7 +310,21 @@ namespace
             app::Application_Quit_1(nullptr);
         else if (cmd == "close")
             // Alt+F4 or the window's close button, which don't go through Application.Quit
-            EnumWindows(CloseGameWindow, 0);
+            PostMessageW(GameWindow(), WM_CLOSE, 0, 0);
+        else if (cmd.rfind("key ", 0) == 0)
+        {
+            const int key = std::strtol(cmd.c_str() + 4, nullptr, 0);
+            PostMessageW(GameWindow(), WM_KEYDOWN, key, 1);
+            PostMessageW(GameWindow(), WM_KEYUP, key, 0xC0000001);
+        }
+        else if (cmd.rfind("resize ", 0) == 0)
+        {
+            int w = 0, h = 0;
+            if (std::sscanf(cmd.c_str(), "resize %d %d", &w, &h) == 2)
+                app::Screen_SetResolution(w, h, app::FullScreenMode__Enum::Windowed, 0, nullptr);
+        }
+        else if (cmd.rfind("frametimes ", 0) == 0)
+            g_frameTimesEnd = Now() + std::atof(cmd.c_str() + 11);
         else if (cmd == "leave")
             app::SNet_SessionHub_LeaveHub(app::SNet_get_SessionHub(nullptr), false, nullptr);
         else if (cmd == "hosttimeout")
@@ -510,6 +567,7 @@ namespace
     void hkUpdate(app::GameStateManager* self, MethodInfo* method)
     {
         oUpdate(self, method);
+        TickFrameTimes();
         Tick();
     }
 
