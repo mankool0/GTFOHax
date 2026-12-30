@@ -3,6 +3,7 @@
 #include "hacks/player.h"
 #include "framework/helpers.h"
 #include "hacks/esp.h"
+#include "hacks/esp_render.h"
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
 

@@ -79,6 +79,9 @@
     <ClCompile Include="hacks\esp.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\esp_render.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="config\config.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
@@ -211,6 +214,9 @@
       <Filter>gtfohax</Filter>
     </ClInclude>
     <ClInclude Include="hacks\esp.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\esp_render.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="config\config.h">
