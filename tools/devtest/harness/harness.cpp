@@ -1,0 +1,541 @@
+// Test-only automation for running a GTFO host and client on one PC, with no Steam and no internet.
+// Loaded by the Steam emulator from steam_settings/load_dlls. Never ship this with the mod.
+//
+// Everything game-side runs from the GameStateManager.Update hook, i.e. on Unity's main thread.
+// The launcher talks to us through files in GTFODEV_DIR:
+//   <role>.events   we append one line per event
+//   <role>.cmd      the launcher writes one command; we delete the file when we pick it up
+//   <role>.alive    rewritten twice a second while the main thread runs
+//   lobby           the host writes its lobby id here, the client joins it
+// Before windows.h: its macros (ERROR, ERROR_SUCCESS...) break the game's enums
+#include "game_api.h"
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "MinHook.h"
+
+using State = app::eGameStateName__Enum;
+
+namespace
+{
+    std::string Env(const char* name, const char* fallback = "")
+    {
+        const char* v = std::getenv(name);
+        return v && *v ? v : fallback;
+    }
+
+    const std::string g_dir = Env("GTFODEV_DIR");
+    const std::string g_role = Env("GTFODEV_ROLE");
+    const bool g_isHost = g_role == "host";
+    const std::string g_modPath = Env("GTFODEV_MOD");
+    const int g_rundown = std::atoi(Env("GTFODEV_RUNDOWN", "0").c_str());
+    const int g_tier = std::atoi(Env("GTFODEV_TIER", "1").c_str());
+    const int g_index = std::atoi(Env("GTFODEV_INDEX", "0").c_str());
+    const int g_players = std::atoi(Env("GTFODEV_PLAYERS", "2").c_str());
+    const bool g_autoStart = Env("GTFODEV_AUTOSTART", "1") == "1";
+    const bool g_godMode = Env("GTFODEV_GOD", "0") == "1";
+
+    double Now()
+    {
+        using namespace std::chrono;
+        return duration<double>(steady_clock::now().time_since_epoch()).count();
+    }
+
+    void Event(const std::string& line)
+    {
+        static const double start = Now();
+        char stamp[32];
+        std::snprintf(stamp, sizeof(stamp), "%8.2f ", Now() - start);
+        std::ofstream(g_dir + "/" + g_role + ".events", std::ios::app) << stamp << line << "\n";
+    }
+
+    const char* StateName(State s)
+    {
+        static const char* names[] = { "Inactive", "Startup", "Offline", "FakeLobby", "NoLobby", "Lobby",
+            "Generating", "ReadyToStopElevatorRide", "StopElevatorRide", "ReadyToStartLevel", "InLevel",
+            "AfterLevel", "Slim", "CaptureRecall", "ExpeditionSuccess", "ExpeditionFail", "ExpeditionAbort" };
+        const auto i = static_cast<size_t>(s);
+        return i < std::size(names) ? names[i] : "?";
+    }
+
+    std::string Str(app::String* s)
+    {
+        if (!s)
+            return "";
+        const int len = s->fields.m_stringLength;
+        const auto* chars = reinterpret_cast<const wchar_t*>(&s->fields.m_firstChar);
+        const int size = WideCharToMultiByte(CP_UTF8, 0, chars, len, nullptr, 0, nullptr, nullptr);
+        std::string out(size, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, chars, len, out.data(), size, nullptr, nullptr);
+        return out;
+    }
+
+    app::String* NewStr(const char* s) { return reinterpret_cast<app::String*>(il2cpp_string_new(s)); }
+
+    const Il2CppClass* FindClass(const char* ns, const char* name)
+    {
+        size_t count = 0;
+        const Il2CppAssembly** assemblies = il2cpp_domain_get_assemblies(il2cpp_domain_get(), &count);
+        for (size_t i = 0; i < count; i++)
+        {
+            if (auto* k = il2cpp_class_from_name(il2cpp_assembly_get_image(assemblies[i]), ns, name))
+                return k;
+        }
+        return nullptr;
+    }
+
+    // Lists every level in the game data, so the launcher can turn "R8D1" into ids.
+    void DumpLevels()
+    {
+        auto* wrapper = (*app::GameDataBlockBase_1_RundownDataBlock___TypeInfo)->static_fields->Wrapper;
+        if (!wrapper || !wrapper->fields._Blocks_k__BackingField)
+            return;
+        auto* blocks = wrapper->fields._Blocks_k__BackingField;
+        std::ofstream out(g_dir + "/levels.tsv");
+        for (int i = 0; i < blocks->fields._size; i++)
+        {
+            auto* block = blocks->fields._items->vector[i];
+            app::List_1_GameData_ExpeditionInTierData_* tiers[] = {
+                block->fields._TierA_k__BackingField, block->fields._TierB_k__BackingField,
+                block->fields._TierC_k__BackingField, block->fields._TierD_k__BackingField,
+                block->fields._TierE_k__BackingField };
+            for (int t = 0; t < 5; t++)
+            {
+                for (int e = 0; tiers[t] && e < tiers[t]->fields._size; e++)
+                {
+                    auto* exp = tiers[t]->fields._items->vector[e];
+                    auto* desc = exp->fields._Descriptive_k__BackingField;
+                    out << block->fields._._persistentID_k__BackingField << '\t'
+                        << Str(block->fields._._name_k__BackingField) << '\t'
+                        << t + 1 << '\t' << e << '\t'
+                        << (exp->fields._Enabled_k__BackingField ? 1 : 0) << '\t'
+                        << (desc ? Str(desc->fields._Prefix_k__BackingField) : "") << '\t'
+                        << (desc ? Str(desc->fields._PublicName_k__BackingField) : "") << '\n';
+                }
+            }
+        }
+    }
+
+    // The title screen waits for PlayFab, which needs a real Steam ticket, so the login is faked
+    void (*oOnTicket)(app::PlayFabManager*, app::GetAuthSessionTicketResponse_t, MethodInfo*);
+    void hkOnTicket(app::PlayFabManager*, app::GetAuthSessionTicketResponse_t, MethodInfo*)
+    {
+        // The original would send the emulator's fake ticket to PlayFab. Never do that.
+        Event("login skipped");
+    }
+
+    bool (*oTimerData)(app::RundownTimerData**, MethodInfo*);
+    bool hkTimerData(app::RundownTimerData**, MethodInfo*)
+    {
+        // The original throws every frame in the menu without PlayFab's title data
+        return false;
+    }
+
+    void StubLogin()
+    {
+        auto* pf = (*app::PlayFabManager__TypeInfo)->static_fields->Current;
+        if (!pf || pf->fields.m_entityLoggedIn)
+            return;
+        pf->fields.m_firstTimePlaying = false;
+        pf->fields.m_playerDataLoaded = true;
+        pf->fields.m_globalTitleDataLoaded = true;
+        pf->fields.m_entityLoggedIn = true;
+        Event("login stubbed");
+    }
+
+    void EnsureProgression()
+    {
+        if (app::RundownManager_get_RundownProgressionReady(nullptr))
+            return;
+        static const Il2CppClass* klass = FindClass("DropServer", "RundownProgression");
+        if (!klass)
+        {
+            static bool once = (Event("RundownProgression class not found"), true);
+            return;
+        }
+        auto* obj = reinterpret_cast<app::RundownProgression*>(il2cpp_object_new(klass));
+        app::RundownProgression__ctor(obj, nullptr);
+        app::RundownManager_set_RundownProgression(obj, nullptr);
+    }
+
+    int CountHumans(bool requireSpawned)
+    {
+        auto* hub = app::SNet_get_SessionHub(nullptr);
+        if (!hub || !hub->fields.PlayersInSession)
+            return 0;
+        int n = 0;
+        auto* players = hub->fields.PlayersInSession;
+        for (int i = 0; i < players->fields._size; i++)
+        {
+            auto* p = players->fields._items->vector[i];
+            if (p && !app::SNet_Player_get_IsBot(p, nullptr)
+                && (!requireSpawned || app::SNet_Player_get_HasPlayerAgent(p, nullptr)))
+                n++;
+        }
+        return n;
+    }
+
+    // Living enemies the client tracks, and how many are close enough for ESP to be busy with them
+    std::string EnemyCounts()
+    {
+        auto* nodes = (*app::StaticUpdateManager__TypeInfo)->static_fields->courseNodes;
+        auto* self = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
+        int total = 0, near80 = 0;
+        for (int i = 0; nodes && self && i < nodes->fields._size; i++)
+        {
+            auto* node = nodes->fields._items->vector[i];
+            auto* list = node ? node->fields.m_enemiesInNode : nullptr;
+            for (int j = 0; list && j < list->fields._size; j++)
+            {
+                auto* enemy = list->fields._items->vector[j];
+                if (!enemy || !enemy->fields.m_alive)
+                    continue;
+                total++;
+                const auto a = enemy->fields._.m_position;
+                const auto b = self->fields.m_goodPosition;
+                const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+                near80 += dx * dx + dy * dy + dz * dz < 80 * 80;
+            }
+        }
+        return std::to_string(total) + " (" + std::to_string(near80) + " within 80m)";
+    }
+
+    uint64_t LobbyId()
+    {
+        if (!app::SNet_get_IsInLobby(nullptr))
+            return 0;
+        auto* lobby = app::SNet_get_Lobby(nullptr);
+        return lobby && lobby->fields.Identifier ? lobby->fields.Identifier->fields.ID : 0;
+    }
+
+    uint64_t ReadLobbyFile()
+    {
+        uint64_t id = 0;
+        std::ifstream(g_dir + "/lobby") >> id;
+        return id;
+    }
+
+    // Restores the level in place, exactly as a client does when it takes over from a host that left.
+    // Only the master can do it.
+    int g_recallsLeft = 0;
+    void TickRecalls()
+    {
+        static double next = 0;
+        static int done = 0;
+        if (g_recallsLeft == 0 || Now() < next || !app::SNet_get_IsMaster(nullptr))
+            return;
+        next = Now() + 2.5;
+        g_recallsLeft--;
+        Event("recall " + std::to_string(++done) + ", enemies " + EnemyCounts());
+        app::SNet_SyncManager_StartRecallWithAllSyncedPlayers(
+            app::SNet_get_Sync(nullptr), app::eBufferType__Enum::RestartLevel, false, nullptr);
+        if (g_recallsLeft == 0)
+            Event("recalls done");
+    }
+
+    // The state object, if we are in that state
+    template <typename T>
+    T* CurrentState(State state)
+    {
+        if (app::GameStateManager_get_CurrentStateName(nullptr) != state)
+            return nullptr;
+        return reinterpret_cast<T*>(app::GameStateManager_get_CurrentState(nullptr));
+    }
+
+    BOOL CALLBACK CloseGameWindow(HWND window, LPARAM)
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(window, &pid);
+        char name[64] = "";
+        GetClassNameA(window, name, sizeof(name));
+        if (pid == GetCurrentProcessId() && std::string(name) == "UnityWndClass")
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        return TRUE;
+    }
+
+    void RunCommand(const std::string& cmd)
+    {
+        Event("command " + cmd);
+        if (cmd == "quit")
+            app::Application_Quit_1(nullptr);
+        else if (cmd == "close")
+            // Alt+F4 or the window's close button, which don't go through Application.Quit
+            EnumWindows(CloseGameWindow, 0);
+        else if (cmd == "leave")
+            app::SNet_SessionHub_LeaveHub(app::SNet_get_SessionHub(nullptr), false, nullptr);
+        else if (cmd == "hosttimeout")
+        {
+            // Steam reports a peer that stopped answering through P2PSessionConnectFail_t, and the game's
+            // handler makes this call. The emulator never sends that callback, so do it here.
+            auto* master = app::SNet_get_HasMaster(nullptr) ? app::SNet_get_Master(nullptr) : nullptr;
+            if (master && !app::SNet_Player_get_IsLocal(master, nullptr))
+            {
+                auto* hub = app::SNet_get_SessionHub(nullptr);
+                app::SNet_SessionHub_TimeoutPlayer(hub, master->fields.Lookup, nullptr);
+                // The game now waits for all other players to lose the host too. The host's bots never
+                // do, so take the step MasterManager.Update takes once everyone agrees.
+                app::SNet_SessionHub_RemovePlayerFromSession(hub, master, true, nullptr);
+            }
+        }
+        else if (cmd == "eject")
+            // What a client runs when the host left and no usable snapshot of the level is available
+            app::SNet_MasterManager_ForceExitToLobby(app::SNet_get_MasterManagement(nullptr), nullptr);
+        else if (cmd == "start")
+        {
+            if (auto* lobby = CurrentState<app::GS_Lobby>(State::Lobby))
+                app::GS_Lobby_TryStartLevelTrigger(lobby, nullptr);
+        }
+        else if (cmd == "fail")
+        {
+            // What the master sends when everyone is down
+            if (auto* level = CurrentState<app::GS_InLevel>(State::InLevel))
+                app::GS_InLevel_TryEndPlaying(level, 1, nullptr);
+        }
+        else if (cmd == "checkpoint")
+        {
+            // What a checkpoint door does. Every player has to do it: a reload only tells the clients to
+            // restore their own snapshot, it doesn't send them the host's.
+            if (auto* self = app::PlayerManager_2_GetLocalPlayerAgent(nullptr))
+            {
+                if (app::SNet_get_IsMaster(nullptr))
+                    app::CheckpointManager_StoreCheckpoint(self->fields.m_goodPosition, nullptr);
+                app::SNet_Capture_CaptureGameState(
+                    app::SNet_get_Capture(nullptr), app::eBufferType__Enum::Checkpoint, nullptr);
+            }
+        }
+        else if (cmd == "reload")
+            app::CheckpointManager_ReloadCheckpoint(nullptr);
+        else if (cmd.rfind("recall ", 0) == 0)
+            g_recallsLeft = std::atoi(cmd.c_str() + 7);
+        else if (cmd == "mod")
+            Event(LoadLibraryA(g_modPath.c_str()) ? "mod loaded" : "mod FAILED to load");
+        else
+            Event("unknown command");
+    }
+
+    void PollCommands()
+    {
+        const std::string path = g_dir + "/" + g_role + ".cmd";
+        std::string cmd;
+        {
+            std::ifstream in(path);
+            if (!in || !std::getline(in, cmd))
+                return;
+        }
+        DeleteFileA(path.c_str());
+        RunCommand(cmd);
+    }
+
+    void TickOffline()
+    {
+        static bool flagsSet = false;
+        if (!flagsSet)
+        {
+            flagsSet = true;
+            app::Global_set_ShowStartupScreen(false, nullptr);
+            app::Global_set_SkipIntro(true, nullptr);
+            app::Global_set_AllowFullRundown(true, nullptr);
+            app::Global_set_FastElevator(true, nullptr);
+            app::Global_set_StartInGodMode(g_godMode, nullptr);
+            if (g_rundown)
+                app::Global_set_RundownIdToLoad(g_rundown, nullptr);
+            Event("dev flags set");
+        }
+        StubLogin();
+        EnsureProgression();
+    }
+
+    bool g_wasInLobby = false;
+
+    void TickNoLobby()
+    {
+        static bool dumped = false;
+        static double readySince = Now();
+        static double nextTry = 0;
+        if (!dumped)
+        {
+            dumped = true;
+            DumpLevels();
+            Event("menu ready");
+        }
+        EnsureProgression();
+        // Give the menu a moment to finish its own setup
+        if (Now() - readySince < 3 || Now() < nextTry)
+            return;
+
+        if (g_isHost)
+        {
+            static bool attempted = false;
+            if (attempted || !g_rundown)
+                return;
+            attempted = true;
+            app::Global_set_RundownIdToLoad(g_rundown, nullptr);
+            Event("creating lobby");
+            app::CM_Utils_CreateLobbyAndSelectExpedition(
+                static_cast<app::eRundownTier__Enum>(g_tier), g_index, false, false, nullptr);
+        }
+        else if (!g_wasInLobby)
+        {
+            const uint64_t id = ReadLobbyFile();
+            static int tries = 0;
+            if (!id || tries >= 5)
+                return;
+            tries++;
+            nextTry = Now() + 10;
+            Event("joining lobby " + std::to_string(id));
+            app::CM_Utils_JoinLobby(id, nullptr, nullptr, nullptr);
+        }
+    }
+
+    void TickLobby()
+    {
+        g_wasInLobby = true;  // from here on a client that drops out stays out
+        if (!g_isHost)
+            return;
+        static bool announced = false;
+        if (const uint64_t id = LobbyId(); id && !announced)
+        {
+            announced = true;
+            std::ofstream(g_dir + "/lobby") << id;
+            Event("lobby " + std::to_string(id));
+        }
+
+        static double readySince = 0;
+        static double nextTry = 0;
+        static bool started = false;
+        if (!g_autoStart || started)
+            return;
+        if (CountHumans(true) < g_players)
+        {
+            readySince = 0;
+            return;
+        }
+        if (readySince == 0)
+            readySince = Now();
+        if (Now() - readySince < 4 || Now() < nextTry)
+            return;
+        nextTry = Now() + 2;
+        started = app::GS_Lobby_TryStartLevelTrigger(
+            reinterpret_cast<app::GS_Lobby*>(app::GameStateManager_get_CurrentState(nullptr)), nullptr);
+        Event(started ? "level start accepted" : "level start refused, retrying");
+    }
+
+    void Tick()
+    {
+        const State state = app::GameStateManager_get_CurrentStateName(nullptr);
+        static State last = State::Inactive;
+        if (state != last)
+        {
+            Event(std::string("state ") + StateName(state));
+            last = state;
+        }
+
+        static int lastHumans = -1;
+        if (state >= State::NoLobby)
+        {
+            const int humans = CountHumans(false);
+            if (humans != lastHumans)
+            {
+                Event("humans " + std::to_string(humans));
+                lastHumans = humans;
+            }
+        }
+
+        // Changes when the host leaves and the client takes over the running level
+        static std::string lastMaster;
+        if (state >= State::NoLobby && app::SNet_get_HasMaster(nullptr))
+        {
+            auto* master = app::SNet_get_Master(nullptr);
+            const std::string name = master ? Str(app::SNet_Player_GetName(master, nullptr)) : "";
+            if (!name.empty() && name != lastMaster)
+            {
+                Event("master " + name);
+                lastMaster = name;
+            }
+        }
+
+        static std::string lastEnemies;
+        static double nextCount = 0;
+        if (state == State::InLevel && Now() >= nextCount)
+        {
+            nextCount = Now() + 1;
+            const std::string counts = EnemyCounts();
+            if (g_recallsLeft == 0 && counts != lastEnemies)
+            {
+                Event("enemies " + counts);
+                lastEnemies = counts;
+            }
+        }
+
+        // Lets the launcher tell a hung game from a running one
+        static double nextBeat = 0;
+        if (Now() >= nextBeat)
+        {
+            nextBeat = Now() + 0.5;
+            std::ofstream(g_dir + "/" + g_role + ".alive") << Now();
+        }
+
+        static double nextPoll = 0;
+        if (Now() >= nextPoll)
+        {
+            nextPoll = Now() + 0.25;
+            PollCommands();
+        }
+
+        switch (state)
+        {
+        case State::Offline: TickOffline(); break;
+        case State::NoLobby: TickNoLobby(); break;
+        case State::Lobby: TickLobby(); break;
+        case State::InLevel: TickRecalls(); break;
+        default: break;
+        }
+
+        static bool modLoaded = g_modPath.empty();
+        if (!modLoaded && state >= State::NoLobby)
+        {
+            modLoaded = true;
+            RunCommand("mod");
+        }
+    }
+
+    void (*oUpdate)(app::GameStateManager*, MethodInfo*);
+    void hkUpdate(app::GameStateManager* self, MethodInfo* method)
+    {
+        oUpdate(self, method);
+        Tick();
+    }
+
+    void Install()
+    {
+        InitGameApi(reinterpret_cast<uintptr_t>(GetModuleHandleW(L"GameAssembly.dll")));
+        MH_Initialize();
+        const bool ok =
+            MH_CreateHook(reinterpret_cast<void*>(app::GameStateManager_Update),
+                reinterpret_cast<void*>(&hkUpdate), reinterpret_cast<void**>(&oUpdate)) == MH_OK
+            && MH_CreateHook(reinterpret_cast<void*>(app::PlayFabManager_OnGetAuthSessionTicketResponse),
+                reinterpret_cast<void*>(&hkOnTicket), reinterpret_cast<void**>(&oOnTicket)) == MH_OK
+            && MH_CreateHook(reinterpret_cast<void*>(app::PlayFabManager_TryGetRundownTimerData),
+                reinterpret_cast<void*>(&hkTimerData), reinterpret_cast<void**>(&oTimerData)) == MH_OK
+            && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
+        Event(ok ? "harness loaded" : "harness FAILED to hook");
+    }
+}
+
+extern "C" BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
+{
+    // Does nothing unless the dev launcher started us
+    if (reason == DLL_PROCESS_ATTACH && !g_dir.empty() && !g_role.empty() && GetModuleHandleW(L"GameAssembly.dll"))
+    {
+        DisableThreadLibraryCalls(module);
+        Install();
+    }
+    return TRUE;
+}
