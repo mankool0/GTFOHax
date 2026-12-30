@@ -6,6 +6,7 @@
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
 
+#include <utility>
 #include <vector>
 #include <algorithm>
 #include <atomic>
@@ -407,6 +408,8 @@ static DXGI_FORMAT                 g_dx12RtvFormat = DXGI_FORMAT_UNKNOWN;
 static bool                        g_dx12BackBuffersReady = false;
 
 static thread_local bool           s_inPresent = false;
+// The DIRECT queue this thread last used since we drew. Not a reference, only valid during the Present that follows
+static thread_local ID3D12CommandQueue* s_lastDirectQueue = nullptr;
 
 static void EnsureThreadAttachedToIl2Cpp()
 {
@@ -2645,6 +2648,34 @@ static bool InitDx12Backend(IDXGISwapChain* pSwapChain, ID3D12Device* dev12, HWN
     return true;
 }
 
+// We have to draw on the swap chain's own queue, or the overlay races with the frame and flickers. The first DIRECT
+// queue we saw can be another one: AMD's frame generation presents from a queue of its own. Whoever presents submits
+// its last work right before, on the same thread. Returns false if the overlay can't be drawn this time.
+static bool UsePresentingQueue()
+{
+    ID3D12CommandQueue* queue = std::exchange(s_lastDirectQueue, nullptr);
+    if (!queue || queue == g_dx12CommandQueue)
+        return true;
+
+    ID3D12Device* device = nullptr;
+    if (FAILED(queue->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(&device))) || !device)
+        return true;
+    device->Release();
+    if (device != g_dx12Device)
+        return true;
+
+    // Our fence and command allocators move to the other queue
+    if (!WaitForDx12Fence(g_dx12FenceValue, kDx12IdleTimeoutMs))
+        return false;
+
+    // ImGui keeps uploading textures on the queue it started with, g_dx12CapturedQueue keeps that one alive
+    queue->AddRef();
+    g_dx12CommandQueue->Release();
+    g_dx12CommandQueue = queue;
+    il2cppi_log_write("The overlay now uses the queue that presents");
+    return true;
+}
+
 static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
 {
     if (G::gameQuit || !G::running)
@@ -2717,6 +2748,8 @@ static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
         }
 
         if (!G::initialized || !g_dx12Device || !g_dx12CommandQueue || !g_dx12CmdList)
+            return;
+        if (!UsePresentingQueue())
             return;
 
         IDXGISwapChain3* sc3 = nullptr;
@@ -2802,6 +2835,10 @@ void __stdcall Hooks::hkExecuteCommandLists(ID3D12CommandQueue* pQueue, UINT Num
 {
     if (pQueue && !G::gameQuit)
     {
+        // Not ImGui's texture uploads
+        if (!s_inPresent && pQueue != s_lastDirectQueue && pQueue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT)
+            s_lastDirectQueue = pQueue;
+
         ID3D12Device* wantedDev = g_dx12TargetDevice;
         if (wantedDev != nullptr && g_dx12CapturedQueue == nullptr)
         {
