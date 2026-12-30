@@ -33,9 +33,10 @@ void Run()
     // Initialize i18n system
     I18N::Initialize();
 
-    Hooks::InitHooks();
+    // The hooks come last: from then on the game's threads use everything set up here
     ESP::Init();
     Config::Load();
+    Hooks::InitHooks();
 
     while (G::running)
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
