@@ -612,7 +612,7 @@ namespace Aimbot
         {
             int index;
             int tier;
-            float health;
+            float health; // in steps of 0.01, so that the sort can treat almost equal ones as equal
             float angle;
         };
         LimbCandidate limbCands[Enemy::MAX_DAMAGEABLE_BONES];
@@ -639,7 +639,7 @@ namespace Aimbot
                 limbCands[limbCandCount++] = {
                     bi,
                     GetLimbTier(bone.limbType),
-                    bone.health,
+                    roundf(bone.health * 100.0f),
                     angle
                 };
             }
@@ -652,7 +652,7 @@ namespace Aimbot
             std::sort(limbCands, limbCands + limbCandCount, [](const LimbCandidate& a, const LimbCandidate& b) {
                 if (a.tier != b.tier)
                     return a.tier > b.tier;
-                if (fabsf(a.health - b.health) > 0.01f)
+                if (a.health != b.health)
                     return a.health > b.health;
                 return a.angle < b.angle;
             });
