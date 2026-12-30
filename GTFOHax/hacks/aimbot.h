@@ -141,6 +141,12 @@ namespace Aimbot
         bool targetHighlight = true;       // Highlight locked target in ESP
         ImVec4 targetHighlightColor = ImVec4(1.0f, 0.5f, 0.0f, 1.0f);  // Orange color for locked target
         bool targetHighlightMarker = true; // Show [LOCKED] marker on target
+        bool hitPointMarker = true;        // Draw an X at the expected aimbot hit point
+        float hitPointSize = 6.0f;         // Half-size of the X in pixels
+        float hitPointThickness = 2.0f;    // Line thickness of the X
+        ImVec4 hitPointWeakspotColor = ImVec4(1.0f, 0.2f, 0.2f, 1.0f);  // Bright red for weakspot hits
+        ImVec4 hitPointNormalColor   = ImVec4(0.2f, 1.0f, 0.4f, 1.0f);  // Bright green for normal limb hits
+        ImVec4 hitPointArmorColor    = ImVec4(0.3f, 0.75f, 1.0f, 1.0f); // Sky blue for armor hits
         bool visibleOnly = true;
         bool aimAtArmor = false;
         float maxDistance = 250.0f;
@@ -179,6 +185,9 @@ namespace Aimbot
 
     // Get the current position of the target bone in real-time
     app::Vector3 GetCurrentTargetPosition();
+
+    // Thread-safe getter for the latest expected hit point & limb type (for ESP X marker rendering)
+    bool GetExpectedHitPoint(app::Vector3& outPos, app::eLimbDamageType__Enum& outLimbType);
 
     void UpdateInput();
     void RunAimbot();

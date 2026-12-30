@@ -190,6 +190,12 @@ namespace Aimbot
             {"TargetHighlight", value.targetHighlight},
             {"TargetHighlightColor", value.targetHighlightColor},
             {"TargetHighlightMarker", value.targetHighlightMarker},
+            {"HitPointMarker", value.hitPointMarker},
+            {"HitPointSize", value.hitPointSize},
+            {"HitPointThickness", value.hitPointThickness},
+            {"HitPointWeakspotColor", value.hitPointWeakspotColor},
+            {"HitPointNormalColor", value.hitPointNormalColor},
+            {"HitPointArmorColor", value.hitPointArmorColor},
             {"VisibleOnly", value.visibleOnly},
             {"AimAtArmor", value.aimAtArmor},
             {"MaxDistance", value.maxDistance},
@@ -221,6 +227,12 @@ namespace Aimbot
         JSON_GET("TargetHighlight", value.targetHighlight);
         JSON_GET("TargetHighlightColor", value.targetHighlightColor);
         JSON_GET("TargetHighlightMarker", value.targetHighlightMarker);
+        JSON_GET("HitPointMarker", value.hitPointMarker);
+        JSON_GET("HitPointSize", value.hitPointSize);
+        JSON_GET("HitPointThickness", value.hitPointThickness);
+        JSON_GET("HitPointWeakspotColor", value.hitPointWeakspotColor);
+        JSON_GET("HitPointNormalColor", value.hitPointNormalColor);
+        JSON_GET("HitPointArmorColor", value.hitPointArmorColor);
         JSON_GET("VisibleOnly", value.visibleOnly);
         JSON_GET("AimAtArmor", value.aimAtArmor);
         JSON_GET("MaxDistance", value.maxDistance);
