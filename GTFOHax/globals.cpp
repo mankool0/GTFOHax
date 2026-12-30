@@ -8,7 +8,7 @@ namespace G {
     ID3D11Device* pDevice = NULL;
     ID3D11DeviceContext* pContext = NULL;
     ID3D11RenderTargetView* mainRenderTargetView = NULL;
-    WNDPROC oWndProc = NULL;
+    std::atomic<WNDPROC> oWndProc{ NULL };
     HWND windowHwnd = NULL;
     hSetCursorPos oSetCursorPos = NULL;
 
@@ -28,7 +28,7 @@ namespace G {
     std::mutex matrixMtx;
     std::shared_mutex levelMtx;
 
-    bool initialized = false;
+    std::atomic<bool> initialized{ false };
     bool showMenu = true;
     bool gameQuit = false;
     KeyBind menuKey(KeyBind::INSERT);

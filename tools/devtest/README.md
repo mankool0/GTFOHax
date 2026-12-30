@@ -46,12 +46,16 @@ it crashes, hangs, or doesn't close when told to. INCONCLUSIVE means the situati
 - `--wipes N` fails the expedition and reloads the checkpoint N times.
 - `--recalls N` restores the level in place N times.
 
-The games are silent unless you pass `--sound`.
+The games are silent unless you pass `--sound`. They run in Direct3D 11 unless you pass `--d3d12`.
+
+`send` also takes `key CODE` to press a key (a Windows virtual key code, `0x2D` is Insert), `resize WIDTH HEIGHT`
+to resize the window, and `frametimes SECONDS` to measure frame times without a frame rate cap.
 
 `--headless` runs the games without a window, so you can keep using the PC. It is Linux only and needs
 [gamescope](https://github.com/ValveSoftware/gamescope). `devtest.py screenshot client out.png` shows what
-such a game looks like. To run two sessions at once, set `GTFODEV_HOME` to another folder for the second one;
-each game needs 3 to 4 GB of video memory.
+such a game looks like. With `--d3d12`, set `ENABLE_GAMESCOPE_WSI=0`, or gamescope makes the game recreate its
+swap chain almost every frame. Screenshots can then show an old picture after a resize. To run two sessions
+at once, set `GTFODEV_HOME` to another folder for the second one; each game needs 3 to 4 GB of video memory.
 
 When the host leaves mid-level, the client normally becomes the new master and restores the level in
 place: agents are destroyed and respawned while the game state stays `InLevel`. `--recalls` repeats that

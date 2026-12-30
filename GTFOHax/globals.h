@@ -9,6 +9,7 @@
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_dx12.h"
+#include <atomic>
 #include <queue>
 #include <functional>
 #include <string>
@@ -33,7 +34,7 @@ namespace G {
     extern ID3D11Device* pDevice;
     extern ID3D11DeviceContext* pContext;
     extern ID3D11RenderTargetView* mainRenderTargetView;
-    extern WNDPROC oWndProc;
+    extern std::atomic<WNDPROC> oWndProc;
     extern HWND windowHwnd;
     extern hSetCursorPos oSetCursorPos;
 
@@ -56,7 +57,7 @@ namespace G {
     // and exclusively to clear inLevel. See hkGameStateManager_ChangeState.
     extern std::shared_mutex levelMtx;
 
-    extern bool initialized;
+    extern std::atomic<bool> initialized;
     extern bool showMenu;
     extern bool gameQuit;
     extern KeyBind menuKey;

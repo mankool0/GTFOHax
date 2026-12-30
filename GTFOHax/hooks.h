@@ -5,6 +5,10 @@ namespace Hooks
 {
     void InitHooks();
     void RemoveHooks(bool fullCleanup = true);
+
+    // After RemoveHooks: waits until no message is being handled in our WndProc. Returns false if it takes too
+    // long, then the DLL must stay loaded.
+    bool WaitForWndProcExit(DWORD timeoutMs);
     HRESULT __stdcall hkPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
     HRESULT __stdcall hkPresent1(IDXGISwapChain1* pSwapChain, UINT SyncInterval, UINT PresentFlags, const DXGI_PRESENT_PARAMETERS* pPresentParameters);
     HRESULT __stdcall hkResizeBuffers(IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags);

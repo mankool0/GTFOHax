@@ -209,8 +209,11 @@ def launch(role, size, level, args):
             env["GTFODEV_MOD"] = system.game_path(args.dll)
             (game_dir(role) / "GTFOHax.log").unlink(missing_ok=True)
     with open(DATA / f"launch-{role}.log", "w") as log:
-        system.start(role, [game_dir(role) / "GTFO.exe", "-screen-fullscreen", "0", "-screen-width", str(size[0]),
-                            "-screen-height", str(size[1])], env, log, args.headless, size)
+        cmd = [game_dir(role) / "GTFO.exe", "-screen-fullscreen", "0", "-screen-width", str(size[0]),
+               "-screen-height", str(size[1])]
+        if args.d3d12:
+            cmd.append("-force-d3d12")
+        system.start(role, cmd, env, log, args.headless, size)
 
 
 class Events:
@@ -307,7 +310,7 @@ def cmd_levels(args):
             die("a dev game is running, stop it first")
         setup(args.size)
         clear_run_files()
-        args.headless = False
+        args.headless = args.d3d12 = False
         launch("host", args.size, None, args)
         problem = Events(["host"]).wait({"host": "menu ready"}, 180)
         cmd_stop(args)
@@ -494,7 +497,7 @@ def cmd_send(args):
         die(f"the {args.role} is not running")
     events = Events([args.role])
     events.seen[args.role] = len((RUN / f"{args.role}.events").read_text())
-    send(args.role, args.command)
+    send(args.role, " ".join([args.command, *args.arguments]))
     time.sleep(1)
     events.poll()
 
@@ -572,6 +575,7 @@ def main():
     s.add_argument("--god", action="store_true", help="players can't die")
     s.add_argument("--headless", action="store_true",
                    help="run the games without a window (Linux with gamescope)")
+    s.add_argument("--d3d12", action="store_true", help="run the games in Direct3D 12 instead of 11")
     s.add_argument("--sound", action="store_true", help="play the games' sound (default: silent)")
     s.add_argument("--host-exit", choices=("quit", "close", "leave", "kill", "freeze", "eject"),
                    help="end the host this way and check the games with the mod")
@@ -591,12 +595,16 @@ def main():
     s = command("send", cmd_send, "send a command to a running game")
     s.add_argument("role", choices=ROLES)
     s.add_argument("command", choices=("leave", "quit", "close", "eject", "hosttimeout", "start", "fail",
-                                        "checkpoint", "reload", "mod"),
+                                        "checkpoint", "reload", "mod", "key", "resize", "frametimes"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
                         "fail: fail the expedition; checkpoint: store one (send it to both games); reload: go back to it; "
                         "eject: drop out of the level as if the host was lost for good; "
                         "hosttimeout: tell the client its connection to the host timed out; "
-                        "start: start the level; mod: load the mod now")
+                        "start: start the level; mod: load the mod now; "
+                        "key CODE: press a key, given as a Windows virtual key code; "
+                        "resize WIDTH HEIGHT: resize the window; "
+                        "frametimes SECONDS: measure frame times without a frame rate cap")
+    s.add_argument("arguments", nargs="*")
     for name, func, text in (("kill", cmd_kill, "end a game abruptly, like a crash"),
                              ("freeze", cmd_freeze, "suspend a game, like a lost connection"),
                              ("unfreeze", cmd_unfreeze, "resume a frozen game")):
