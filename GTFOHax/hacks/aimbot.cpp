@@ -20,6 +20,11 @@ namespace Aimbot
     static float targetBoundsRadius = 0.25f;
     static bool targetUseOutwardOffset = false;
 
+    // Latest expected impact point & limb type for ESP X-marker rendering (all aimbot modes)
+    static bool hasExpectedHitPoint = false;
+    static app::Vector3 expectedHitPoint = { 0.0f, 0.0f, 0.0f };
+    static app::eLimbDamageType__Enum expectedHitLimbType = app::eLimbDamageType__Enum::Normal;
+
     static inline bool IsArmorAllowed()
     {
         return settings.aimAtArmor || Player::forceWeakspotToggleKey.isToggled();
@@ -86,16 +91,26 @@ namespace Aimbot
                                       bool allowArmor,
                                       int32_t rayMask,
                                       app::Vector3& outAimPos,
-                                      bool& outUsedOutwardOffset)
+                                      bool& outUsedOutwardOffset,
+                                      app::Vector3* outHitPos = nullptr,
+                                      app::eLimbDamageType__Enum* outHitLimbType = nullptr)
     {
         auto tryPoint = [&](const app::Vector3& pt) -> bool {
             app::Vector3 delta = Math::Vector3Sub(pt, eyePos);
             float distSq = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
             if (distSq <= 1e-6f)
+            {
+                if (outHitPos) *outHitPos = pt;
+                if (outHitLimbType) *outHitLimbType = bone.limbType;
                 return true;
+            }
             float dist = sqrtf(distSq);
             if (dist <= bone.boundsRadius + 0.08f)
+            {
+                if (outHitPos) *outHitPos = pt;
+                if (outHitLimbType) *outHitLimbType = bone.limbType;
                 return true; // Point-blank inside/touching target collider
+            }
 
             app::Vector3 dir = { delta.x / dist, delta.y / dist, delta.z / dist };
             app::RaycastHit hit{};
@@ -103,7 +118,11 @@ namespace Aimbot
                 return false;
 
             if (bone.colliderInstanceId != 0 && hit.m_Collider == bone.colliderInstanceId)
+            {
+                if (outHitPos) *outHitPos = hit.m_Point;
+                if (outHitLimbType) *outHitLimbType = bone.limbType;
                 return true;
+            }
 
             // Accept if first-hit is another active, equally-good or better allowed limb on the
             // same enemy (e.g. an overlapping tumor right in front); reject walls and Armor blockers.
@@ -117,7 +136,13 @@ namespace Aimbot
                     {
                         if (!allowArmor && other.limbType == app::eLimbDamageType__Enum::Armor)
                             return false;
-                        return GetLimbTier(other.limbType) >= targetTier;
+                        if (GetLimbTier(other.limbType) >= targetTier)
+                        {
+                            if (outHitPos) *outHitPos = hit.m_Point;
+                            if (outHitLimbType) *outHitLimbType = other.limbType;
+                            return true;
+                        }
+                        return false;
                     }
                 }
             }
@@ -163,6 +188,17 @@ namespace Aimbot
         targetCollider = nullptr;
         targetColliderId = 0;
         targetUseOutwardOffset = false;
+        hasExpectedHitPoint = false;
+    }
+
+    bool GetExpectedHitPoint(app::Vector3& outPos, app::eLimbDamageType__Enum& outLimbType)
+    {
+        std::lock_guard<std::mutex> lock(G::enemyAimMtx);
+        if (!hasExpectedHitPoint)
+            return false;
+        outPos = expectedHitPoint;
+        outLimbType = expectedHitLimbType;
+        return true;
     }
     
     // Hit ghost storage
@@ -476,6 +512,9 @@ namespace Aimbot
                 targetBoundsRadius = snap.boundsRadius;
                 targetUseOutwardOffset = bestUsedOutward;
                 silentAimBone = snap.aimPos;
+                expectedHitPoint = snap.aimPos;
+                expectedHitLimbType = chosen.limbPtr->fields.m_type;
+                hasExpectedHitPoint = true;
                 return snap;
             }
         }
@@ -659,6 +698,8 @@ namespace Aimbot
 
             int chosenIdx = -1;
             app::Vector3 chosenAimPos{};
+            app::Vector3 chosenHitPos{};
+            app::eLimbDamageType__Enum chosenHitLimbType = app::eLimbDamageType__Enum::Normal;
             bool chosenUsedOutward = false;
 
             for (int ci = 0; ci < limbCandCount; ci++)
@@ -671,6 +712,8 @@ namespace Aimbot
                     // not need unobstructed LOS past the enemy's own front armor.
                     chosenIdx = limbCands[ci].index;
                     chosenAimPos = bone.position;
+                    chosenHitPos = bone.position;
+                    chosenHitLimbType = bone.limbType;
                     chosenUsedOutward = false;
                     break;
                 }
@@ -679,11 +722,16 @@ namespace Aimbot
                     // Normal aimbot & non-magic silent aim: verify a bullet fired from eyePos
                     // actually hits this limb first instead of bouncing off Armor or a wall.
                     app::Vector3 aimPt{};
+                    app::Vector3 hitPt{};
+                    app::eLimbDamageType__Enum hitType = bone.limbType;
                     bool usedOutward = false;
-                    if (CheckBulletCanHitLimb(localEyePos, enemyInfo, bone, allowArmor, bulletRayMask, aimPt, usedOutward))
+                    if (CheckBulletCanHitLimb(localEyePos, enemyInfo, bone, allowArmor, bulletRayMask,
+                                              aimPt, usedOutward, &hitPt, &hitType))
                     {
                         chosenIdx = limbCands[ci].index;
                         chosenAimPos = aimPt;
+                        chosenHitPos = hitPt;
+                        chosenHitLimbType = hitType;
                         chosenUsedOutward = usedOutward;
                         break;
                     }
@@ -707,9 +755,24 @@ namespace Aimbot
                 targetBoundsRadius = bestBone.boundsRadius;
                 targetUseOutwardOffset = chosenUsedOutward;
                 isSilentAiming = true;
+                expectedHitPoint = chosenHitPos;
+                expectedHitLimbType = chosenHitLimbType;
+                hasExpectedHitPoint = true;
             }
             else
             {
+                {
+                    std::lock_guard<std::mutex> lock(G::enemyAimMtx);
+                    isSilentAiming = false;
+                    targetEnemy = nullptr;
+                    targetLimb = nullptr;
+                    targetCollider = nullptr;
+                    targetColliderId = 0;
+                    targetUseOutwardOffset = false;
+                    expectedHitPoint = chosenHitPos;
+                    expectedHitLimbType = chosenHitLimbType;
+                    hasExpectedHitPoint = true;
+                }
                 app::Vector3 boneVec = Math::Vector3Sub(chosenAimPos, localEyePos);
                 app::Vector3 aimVec = app::Vector3_Lerp(boneVec, playerForwardVec, settings.smoothing, NULL);
                 app::FPSCamera_SetLookDirection(localPlayerAgent->fields.m_FPSCamera, aimVec, NULL);
@@ -718,7 +781,7 @@ namespace Aimbot
             break;
         }
 
-        if (!foundEnemy || !settings.silentAim)
+        if (!foundEnemy)
         {
             ClearLockedTarget();
         }
