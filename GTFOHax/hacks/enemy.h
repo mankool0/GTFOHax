@@ -176,8 +176,8 @@ namespace Enemy
     void _RefreshEnemyAgents();
     void RefreshEnemyAgents();
     void UpdateEnemyVisibility();
-    void ClearMainThreadCaches();
     void StopRefreshThread();
+    void ClearLevelCaches();
     void SpawnEnemy(int id, app::AgentMode__Enum agentMode);
 
     // Main-thread helper: returns the Unity System.Type for UnityEngine.Collider.

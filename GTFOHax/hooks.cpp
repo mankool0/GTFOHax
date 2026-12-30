@@ -887,8 +887,7 @@ void Hooks::InitHooks()
     HOOKATTACH(LG_ComputerTerminal_Setup);
 
     HOOKATTACH(GameStateManager_ChangeState);
-    HOOKATTACH(Application_Quit);
-    HOOKATTACH(Application_Quit_1);
+    HOOKATTACH(Application_Internal_ApplicationQuit);
 
     HOOKATTACH(Cursor_set_lockState);
     HOOKATTACH(Cursor_set_visible);
@@ -1728,88 +1727,81 @@ void Hooks::hkLG_ComputerTerminal_Setup(app::LG_ComputerTerminal* __this, app::T
 void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::eGameStateName__Enum, MethodInfo*)>(hooks["GameStateManager_ChangeState"]);
+
+    // Stop RenderESP and the enemy refresh thread before the game destroys the level. hkLocalPlayerAgent_Update
+    // would clear inLevel too late: when we leave the session, the game destroys our player right after this.
+    // Don't hold the lock while the game runs: it syncs with the render thread, which may be waiting for it.
+    if (nextState != app::eGameStateName__Enum::InLevel)
+    {
+        std::unique_lock<std::shared_mutex> levelLock(G::levelMtx);
+        G::inLevel = false;
+        G::mainCamera = NULL;
+        Enemy::ClearLevelCaches();
+    }
+
     fpOFunc(nextState, method);
 
-    G::inLevel = (nextState == app::eGameStateName__Enum::InLevel);
-
-    if (nextState < app::eGameStateName__Enum::Generating || nextState > app::eGameStateName__Enum::InLevel)
+    // Back in the menu or lobby, so the level is gone. Don't clear these any earlier: a checkpoint reload
+    // (InLevel -> ExpeditionFail -> InLevel) restores the objects in place, and *_Setup never re-fires to
+    // refill the lists.
+    if (nextState < app::eGameStateName__Enum::Generating)
     {
-        // The camera is rebuilt on a reload, so always drop and re-acquire it
-        G::mainCamera = NULL;
+        // No restore needed - a real exit destroys the scanner objects with their fields.
+        g_origScanReq.clear();
+        g_origScanRadiusSqr.clear();
 
-        // But don't clear our level-object caches on a checkpoint reload (death goes
-        // InLevel -> ExpeditionFail -> InLevel; CaptureRecall is the drop-in path). A reload
-        // restores objects in place, so cached pointers stay valid and *_Setup never re-fires to
-        // refill us, so clearing here would leave ESP empty until a full restart. A real exit to
-        // the lobby still clears, since that transition is < Generating.
-        if (nextState != app::eGameStateName__Enum::CaptureRecall
-            && nextState != app::eGameStateName__Enum::ExpeditionFail)
-        {
-            // No restore needed - a real exit destroys the scanner objects with their fields.
-            g_origScanReq.clear();
-            g_origScanRadiusSqr.clear();
-            Enemy::ClearMainThreadCaches();
+        G::worldItemsMtx.lock();
+        ESP::worldItems.clear();
+        G::worldItemsMtx.unlock();
 
-            G::worldItemsMtx.lock();
-            ESP::worldItems.clear();
-            G::worldItemsMtx.unlock();
+        G::worldArtifMtx.lock();
+        ESP::worldArtifacts.clear();
+        G::worldArtifMtx.unlock();
 
-            G::worldArtifMtx.lock();
-            ESP::worldArtifacts.clear();
-            G::worldArtifMtx.unlock();
+        G::worldCarryMtx.lock();
+        ESP::worldCarryItems.clear();
+        G::worldCarryMtx.unlock();
 
-            G::worldCarryMtx.lock();
-            ESP::worldCarryItems.clear();
-            G::worldCarryMtx.unlock();
+        G::worldKeyMtx.lock();
+        ESP::worldKeys.clear();
+        G::worldKeyMtx.unlock();
 
-            G::worldKeyMtx.lock();
-            ESP::worldKeys.clear();
-            G::worldKeyMtx.unlock();
+        G::worldGenericMtx.lock();
+        ESP::worldGenerics.clear();
+        G::worldGenericMtx.unlock();
 
-            G::worldGenericMtx.lock();
-            ESP::worldGenerics.clear();
-            G::worldGenericMtx.unlock();
+        G::worldResourcePackMtx.lock();
+        ESP::worldResourcePacks.clear();
+        G::worldResourcePackMtx.unlock();
 
-            G::worldResourcePackMtx.lock();
-            ESP::worldResourcePacks.clear();
-            G::worldResourcePackMtx.unlock();
+        G::worldTerminalsMtx.lock();
+        ESP::worldTerminals.clear();
+        G::worldTerminalsMtx.unlock();
 
-            G::worldTerminalsMtx.lock();
-            ESP::worldTerminals.clear();
-            G::worldTerminalsMtx.unlock();
+        G::worldHSUMtx.lock();
+        ESP::worldHSUItems.clear();
+        G::worldHSUMtx.unlock();
 
-            G::worldHSUMtx.lock();
-            ESP::worldHSUItems.clear();
-            G::worldHSUMtx.unlock();
-
-            G::worldBulkheadMtx.lock();
-            ESP::worldBulkheadDCs.clear();
-            G::worldBulkheadMtx.unlock();
-        }
+        G::worldBulkheadMtx.lock();
+        ESP::worldBulkheadDCs.clear();
+        G::worldBulkheadMtx.unlock();
     }
 }
 
-void Hooks::hkApplication_Quit(int32_t exitCode, MethodInfo* method)
+// Unity calls this on every quit (Application.Quit, Alt+F4, closing the window), once it can no longer be
+// cancelled and before it destroys any objects.
+void Hooks::hkApplication_Internal_ApplicationQuit(MethodInfo* method)
 {
-    il2cppi_log_write("Application::Quit called. Shutting down...");
+    il2cppi_log_write("Application is quitting. Shutting down...");
     G::gameQuit = true;
-    G::running = false;
     Enemy::StopRefreshThread();
     Hooks::RemoveHooks(false);
+
+    // Last: this wakes Run(), which does the same cleanup and would race us
+    G::running = false;
 
     // Trampoline is invalid after RemoveHooks, call original directly
-    app::Application_Quit(exitCode, method);
-}
-
-void Hooks::hkApplication_Quit_1(MethodInfo* method)
-{
-    il2cppi_log_write("Application::Quit_1 called. Shutting down...");
-    G::gameQuit = true;
-    G::running = false;
-    Enemy::StopRefreshThread();
-    Hooks::RemoveHooks(false);
-
-    app::Application_Quit_1(method);
+    app::Application_Internal_ApplicationQuit(method);
 }
 
 // Debug hook to get list of possible items
