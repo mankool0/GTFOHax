@@ -16,6 +16,7 @@
 #include <thread>
 #include "InputUtil.h"
 #include <mutex>
+#include <shared_mutex>
 
 
 typedef HRESULT(__stdcall* Present) (IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
@@ -50,6 +51,10 @@ namespace G {
     extern std::mutex imguiMtx;
     extern std::mutex enemyAimMtx;
     extern std::mutex matrixMtx;
+
+    // Held shared by RenderESP and the enemy refresh thread while they read level objects (only if inLevel),
+    // and exclusively to clear inLevel. See hkGameStateManager_ChangeState.
+    extern std::shared_mutex levelMtx;
 
     extern bool initialized;
     extern bool showMenu;

@@ -26,6 +26,7 @@ namespace G {
     std::mutex imguiMtx;
     std::mutex enemyAimMtx;
     std::mutex matrixMtx;
+    std::shared_mutex levelMtx;
 
     bool initialized = false;
     bool showMenu = true;

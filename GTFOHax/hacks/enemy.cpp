@@ -254,7 +254,7 @@ namespace Enemy
             return;
         if (!ESP::enemyESP.toggleKey.isToggled() && !Aimbot::settings.toggleKey.isToggled())
             return;
-        if (G::localPlayer == nullptr)
+        if (!G::inLevel || G::localPlayer == nullptr)
             return;
 
         static bool mapsReserved = false;
@@ -480,11 +480,6 @@ namespace Enemy
             app::EnemyAllocator_ResetAllowedToSpawn(NULL);
             app::EnemyAllocator_SpawnEnemy(enemyAllocator, id, courseNode, agentMode, raycastHit.m_Point, playerRotation, nullptr, 0, nullptr);
         }
-    }
-
-    void ClearMainThreadCaches()
-    {
-        g_gameVisCache.clear();
     }
 
     void UpdateEnemyVisibility()
@@ -722,7 +717,10 @@ namespace Enemy
             g_refreshThread = std::thread([]() {
                 while (g_refreshRunning.load(std::memory_order_relaxed))
                 {
-                    _RefreshEnemyAgents();
+                    {
+                        std::shared_lock<std::shared_mutex> levelLock(G::levelMtx);
+                        _RefreshEnemyAgents();
+                    }
                     std::this_thread::sleep_for(std::chrono::milliseconds(4));
                 }
             });
@@ -734,6 +732,15 @@ namespace Enemy
         g_refreshRunning.store(false, std::memory_order_relaxed);
         if (g_refreshThread.joinable())
             g_refreshThread.join();
+    }
+
+    // Call with G::levelMtx held exclusively. All of this is rebuilt by the next refresh.
+    void ClearLevelCaches()
+    {
+        enemies.store(nullptr);
+        enemiesReady.store(nullptr);
+        linecastCache.clear();
+        g_gameVisCache.clear();
     }
 
     void SpawnEnemy(int id, app::AgentMode__Enum agentMode)

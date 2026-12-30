@@ -1196,6 +1196,8 @@ void RenderAimbotESP()
 
 void RenderESP()
 {
+    std::shared_lock<std::shared_mutex> levelLock(G::levelMtx);
+
     // All Unity main-thread-only queries (GameState, Camera, Screen, FOV) are cached in
     // hkLocalPlayerAgent_Update so RenderESP stays crash-safe on D3D12 / FrameGen pacing threads.
     if (!G::inLevel || !G::localPlayer || !G::mainCamera)

@@ -1,0 +1,86 @@
+# Two-instance test setup
+
+Runs a GTFO host and a client on one PC (Linux or Windows), puts both in a level you choose, and can then
+end the host in different ways to see how the client copes. No second Steam account is needed.
+
+```sh
+tools/devtest/devtest.py levels                         # list level codes
+tools/devtest/devtest.py run R7A1                       # host + client, mod on the client
+tools/devtest/devtest.py run R7A1 --mod both            # mod on: client (default), host, both or none
+tools/devtest/devtest.py run R7A1 --host-exit quit      # ...then quit the host, PASS or FAIL
+tools/devtest/devtest.py run R7A1 --host-exit eject --headless --dll other/GTFOHax.dll
+tools/devtest/devtest.py run R7A1 --solo --recalls 20   # restore the level 20 times in one game
+tools/devtest/devtest.py send host leave                # drive a running session by hand
+tools/devtest/devtest.py stop
+```
+
+On Windows, start it with `py tools\devtest\devtest.py ...`.
+
+`run` sets everything up the first time. Build the mod first: it loads the build it finds in `build` or
+`x64` unless you pass `--dll`. Everything is kept in a data folder, `~/.local/share/gtfohax-dev` on Linux
+and `gtfohax-dev` in your user folder on Windows. The mod uses the `GTFOHax.json` in `game-host` or
+`game-client` in there, which starts out as a copy of yours. See `run --help` for all options.
+
+## Requirements
+
+- GTFO installed through Steam, which doesn't have to be running, and Python 3.11 or newer.
+- What you need to build the mod, plus CMake 3.31 or newer (Visual Studio comes with one).
+- 7-Zip.
+- 15 GB for each of the two game copies. They take no extra space on btrfs or xfs.
+- Linux: Proton (any version Steam installed, 9.0 is the tested one), util-linux and iproute2.
+
+Steam, the game and Proton are found by themselves. If not, set `STEAM_DIR`, `GTFO_DIR` or `PROTON_DIR`.
+`GTFODEV_HOME` changes the data folder.
+
+## Tests
+
+PASS and FAIL are about the games that have the mod (with `--mod none`, the one left behind). A game fails if
+it crashes, hangs, or doesn't close when told to. INCONCLUSIVE means the situation to test never came about.
+
+- `--host-exit` ends the host: `quit` closes the game normally, `close` is Alt+F4, `leave` goes back to the
+  menu, `kill` ends the process like a crash, `freeze` suspends it like a lost connection. `eject` leaves the
+  host alone and makes the client do what it does when the host is gone and the level can't be restored: abort
+  the level and leave, which destroys it.
+- `--client-exit quit|close|leave` ends the client instead.
+- `--at generating|elevator|level|fail` picks the moment for either of them.
+- `--wipes N` fails the expedition and reloads the checkpoint N times.
+- `--recalls N` restores the level in place N times.
+
+The games are silent unless you pass `--sound`.
+
+`--headless` runs the games without a window, so you can keep using the PC. It is Linux only and needs
+[gamescope](https://github.com/ValveSoftware/gamescope). `devtest.py screenshot client out.png` shows what
+such a game looks like. To run two sessions at once, set `GTFODEV_HOME` to another folder for the second one;
+each game needs 3 to 4 GB of video memory.
+
+When the host leaves mid-level, the client normally becomes the new master and restores the level in
+place: agents are destroyed and respawned while the game state stays `InLevel`. `--recalls` repeats that
+restore, which is a much faster way to catch timing-dependent crashes than relaunching both games.
+
+## How it works
+
+- The host and the client each get their own copy of the game. The copies have a different company name in
+  their data files, which gives each its own folder for saves, logs and crash reports. Your install, saves
+  and Steam session are not touched.
+- To undo everything, delete the data folder. On Windows also delete the `gtfodev-*` folders in
+  `%USERPROFILE%\AppData\LocalLow` and `%TEMP%`. On Linux those are inside the data folder, in the Proton prefixes.
+- The copies use [gbe_fork](https://github.com/Detanup01/gbe_fork), a Steam emulator with LAN lobbies.
+- Nothing reaches PlayFab or Steam. On Linux both games run in a network namespace with no internet. On
+  Windows only the emulator prevents it, by blocking connections that aren't local.
+- The Steam ids in `devtest.py` are made up.
+- `harness/` is a small DLL the emulator loads. It skips the PlayFab login the title screen waits for,
+  creates or joins the lobby and starts the level. It is built separately and must never ship with the mod.
+
+## Limits
+
+- Progression is empty and nothing is saved online.
+- The emulator never tells the game that a peer stopped answering, as Steam does. `--host-exit kill` and
+  `freeze` make up for it by triggering the game's own timeout handling on the client after 10 seconds.
+  The game would also wait for the bots to lose the host, which they never do, so that wait is skipped.
+  By hand, follow `kill host` with `send client hosttimeout`.
+- The Windows side was written on Linux and has only been run with Windows Python under Wine, where building
+  the harness with Visual Studio could not be tried.
+- Two games plus level generation take a while: allow about two minutes before both are in the level.
+- After a game update, run `levels --refresh` and delete `game-host` and `game-client` so they are copied again.
+  The harness uses the same offsets as the mod, so those need updating first.
+- `system_linux.py` and `system_windows.py` hold everything that differs between the two.

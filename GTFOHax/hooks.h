@@ -40,8 +40,7 @@ namespace Hooks
 
     void hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, MethodInfo* method);
     
-    void hkApplication_Quit(int32_t exitCode, MethodInfo* method);
-    void hkApplication_Quit_1(MethodInfo* method);
+    void hkApplication_Internal_ApplicationQuit(MethodInfo* method);
 
     void hkCursor_set_lockState(app::CursorLockMode__Enum value, MethodInfo* method);
     void hkCursor_set_visible(bool value, MethodInfo* method);
