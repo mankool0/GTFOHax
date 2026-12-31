@@ -161,7 +161,8 @@ bool KeyBind::isPressed() const noexcept
 
 bool KeyBind::isDown() const noexcept
 {
-    if (keyCode == KeyCode::NONE)
+    // The game's main thread asks too, and that can be before the first frame we draw creates the context
+    if (keyCode == KeyCode::NONE || !ImGui::GetCurrentContext())
         return false;
 
     if (keyCode == KeyCode::MOUSEWHEEL_DOWN)

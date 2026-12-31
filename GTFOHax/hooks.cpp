@@ -25,6 +25,7 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 bool hookFailed = false;
+static bool g_hooksEnabled = false; // set once InitHooks has enabled everything it created
 std::map<std::string, LPVOID> hooks;
 std::vector<std::pair<LPVOID, std::string>> hookTargets;
 
@@ -161,6 +162,8 @@ static void FreeIndirectJmpStubPages()
 }
 #endif
 
+// Only creates the hook while InitHooks is running, which enables them all together at the end. Until then
+// no other thread runs our code, so what it uses can be set up without locks.
 void HookAttach(PVOID ppPointer, PVOID pDetour, PVOID* fpOrig, std::string functionName)
 {
 #if defined(_M_X64) || defined(__x86_64__)
@@ -169,7 +172,7 @@ void HookAttach(PVOID ppPointer, PVOID pDetour, PVOID* fpOrig, std::string funct
     const bool hasLeadingRipIndirectJmp = TryReadLeadingRipIndirectJmpSlot(ppPointer, leadingSlotAddr, leadingInstLen);
 #endif
 
-    MH_STATUS codeCreate, codeEnable = MH_UNKNOWN;
+    MH_STATUS codeCreate, codeEnable = MH_OK;
     codeCreate = MH_CreateHook(ppPointer, pDetour, fpOrig);
     if (codeCreate == MH_OK)
     {
@@ -188,9 +191,9 @@ void HookAttach(PVOID ppPointer, PVOID pDetour, PVOID* fpOrig, std::string funct
             }
         }
 #endif
-        hooks[functionName] = *fpOrig;
         hookTargets.push_back({ppPointer, functionName});
-        codeEnable = MH_EnableHook(ppPointer);
+        if (g_hooksEnabled)
+            codeEnable = MH_EnableHook(ppPointer);
     }
 
     if (codeCreate != MH_OK || codeEnable != MH_OK)
@@ -818,8 +821,9 @@ static bool InitRenderHooks()
     return (G::oPresent != nullptr);
 }
 
-#define HOOKATTACH(fun) void (*fp ## fun)(void); \
-                        HookAttach(reinterpret_cast<PVOID>(app::fun), reinterpret_cast<PVOID>(&Hooks::hk ## fun), reinterpret_cast<PVOID*>(&fp ## fun), #fun)
+#define HOOKATTACH(fun) void (*fp ## fun)(void) = nullptr; \
+                        HookAttach(reinterpret_cast<PVOID>(app::fun), reinterpret_cast<PVOID>(&Hooks::hk ## fun), reinterpret_cast<PVOID*>(&fp ## fun), #fun); \
+                        hooks[#fun] = reinterpret_cast<LPVOID>(fp ## fun)
 #define HOOKDETACH(fun) (HookDetach(reinterpret_cast<PVOID>(app::fun), #fun))
 
 void Hooks::InitHooks()
@@ -905,6 +909,14 @@ void Hooks::InitHooks()
 
     HOOKATTACH(PLOC_Downed_Enter);
     HOOKATTACH(Dam_PlayerDamageLocal_OnRevive);
+
+    g_hooksEnabled = true;
+    const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
+    if (enabled != MH_OK)
+    {
+        il2cppi_log_write("Enabling the hooks failed: " + HookErrorToString(enabled));
+        hookFailed = true;
+    }
 
     if (hookFailed)
         il2cppi_log_write("Failed Initializing Hooks");
