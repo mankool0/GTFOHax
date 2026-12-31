@@ -10,6 +10,7 @@
 
 namespace Math
 {
+    float DotProduct(app::Vector3 first, app::Vector3 second);
     app::Vector3 Vector3Sub(app::Vector3 lhs, app::Vector3 rhs);
     bool Vector3Eq(app::Vector3 lhs, app::Vector3 rhs);
     app::Matrix4x4 MatrixMult(app::Matrix4x4 lhs, app::Matrix4x4 rhs);

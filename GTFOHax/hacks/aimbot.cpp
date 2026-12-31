@@ -74,7 +74,7 @@ namespace Aimbot
         if (syncedDmg->fields._Health_k__BackingField <= 0.0f)
             return true;
 
-        if (!enemyInfo->aimbotLimbsValid || enemyInfo->damageableBoneCount <= 0)
+        if (enemyInfo->damageableBoneCount <= 0)
             return true;
 
         return false;
@@ -335,7 +335,7 @@ namespace Aimbot
         if (targetEnemy == nullptr)
             return snap;
 
-        const Enemy::EnemyInfo* matchedInfo = nullptr;
+        Enemy::EnemyInfo* matchedInfo = nullptr;
         auto aimSnap = Enemy::enemiesReady.load();
         if (aimSnap)
         {
@@ -372,6 +372,10 @@ namespace Aimbot
         auto syncedDmg = reinterpret_cast<app::Dam_SyncedDamageBase*>(dmgBase);
         if (syncedDmg->fields._Health_k__BackingField <= 0.0f)
             return snap;
+
+        // There may be a newer snapshot since RunAimbot chose this enemy
+        if (!matchedInfo->aimbotLimbsValid && G::localPlayer)
+            Enemy::ValidateAimbotLimbs(matchedInfo, G::localPlayer->fields.m_eyePosition);
 
         bool allowArmor = IsArmorAllowed();
 
@@ -773,6 +777,15 @@ namespace Aimbot
         {
             if (!enemyInfo)
                 continue;
+            if (!enemyInfo->aimbotLimbsValid)
+            {
+                // Not one that RunAimbot looked at, but the shot can still hit it on the way
+                const app::Vector3 delta = Math::Vector3Sub(hit.m_Point, enemyInfo->rootPosition);
+                const float radius = enemyInfo->limbRadius + 2.0f;
+                if (Math::DotProduct(delta, delta) > radius * radius || IsEnemySkipped(enemyInfo.get()))
+                    continue;
+                Enemy::ValidateAimbotLimbs(enemyInfo.get(), localPlayerAgent->fields._.m_eyePosition);
+            }
             for (int i = 0; i < enemyInfo->damageableBoneCount; i++)
             {
                 const Enemy::Bone& bone = enemyInfo->damageableBones[i];
@@ -839,15 +852,23 @@ namespace Aimbot
         const float halfFov = settings.aimFov * 0.5f;
         const int32_t bulletRayMask = GetBulletRayMask(settings.visibleOnly);
 
+        // Validating the limbs of an enemy is expensive, and there can be hundreds of enemies in a level. So take them
+        // best first, and stop at the first one that can be hit. For the FOV priority the angle to the closest limb is
+        // only known after validating, so an enemy first comes up at the smallest angle it could have, and then
+        // goes back in with the real one.
         struct EnemyCandidate
         {
             Enemy::EnemyInfo* info;
-            float health;
-            float distance;
-            float minAngle;
+            float key;      // what the priority sorts by, lowest first
+            bool exact;     // false if the key is a lower bound
+        };
+        auto isWorse = [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
+            if (lhs.key != rhs.key)
+                return lhs.key > rhs.key;
+            return lhs.info->distance > rhs.info->distance;
         };
 
-        static std::vector<EnemyCandidate> candidates;
+        static std::vector<EnemyCandidate> candidates; // a heap, the best one on top
         candidates.clear();
         candidates.reserve(aimSnap->size());
 
@@ -857,63 +878,33 @@ namespace Aimbot
             if (IsEnemySkipped(enemyInfo))
                 continue;
 
-            // Quick pre-filter: must have at least one active, allowed limb inside FOV
-            float minAngle = 999.0f;
-            bool hasAnyCandidateLimb = false;
-            for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
-            {
-                const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
-                if (!IsLimbDamageableCandidate(bone, allowArmor))
-                    continue;
-                if (settings.visibleOnly && !bone.visible)
-                    continue;
-
-                app::Vector3 delta = Math::Vector3Sub(bone.position, localEyePos);
-                float angle = Math::Vector3AngleDeg(playerForwardVec, delta);
-                if (angle <= halfFov)
-                {
-                    hasAnyCandidateLimb = true;
-                    if (angle < minAngle)
-                        minAngle = angle;
-                }
-            }
-
-            if (!hasAnyCandidateLimb)
+            // Hitbox centers can be further out than the limbs, and the enemy moved since the refresh
+            const float radius = enemyInfo->limbRadius + 1.5f;
+            const app::Vector3 delta = Math::Vector3Sub(enemyInfo->rootPosition, localEyePos);
+            const float dist = sqrtf(Math::DotProduct(delta, delta));
+            float minAngle = 0.0f;
+            if (dist > radius)
+                minAngle = (std::max)(0.0f, Math::Vector3AngleDeg(playerForwardVec, delta) - asinf(radius / dist) * 57.29577951308232f);
+            if (minAngle > halfFov)
                 continue;
 
-            auto syncedDmg = reinterpret_cast<app::Dam_SyncedDamageBase*>(enemyInfo->enemyAgent->fields.Damage);
-            candidates.push_back({
-                enemyInfo,
-                syncedDmg->fields._Health_k__BackingField,
-                enemyInfo->distance,
-                minAngle
-            });
+            switch (settings.priority)
+            {
+                case Health:
+                {
+                    auto syncedDmg = reinterpret_cast<app::Dam_SyncedDamageBase*>(enemyInfo->enemyAgent->fields.Damage);
+                    candidates.push_back({ enemyInfo, syncedDmg->fields._Health_k__BackingField, true });
+                    break;
+                }
+                case Distance:
+                    candidates.push_back({ enemyInfo, enemyInfo->distance, true });
+                    break;
+                case FOV:
+                    candidates.push_back({ enemyInfo, minAngle, false });
+                    break;
+            }
         }
-
-        if (candidates.empty())
-        {
-            ClearLockedTarget();
-            return;
-        }
-
-        switch (settings.priority)
-        {
-            case Health:
-                std::sort(candidates.begin(), candidates.end(), [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
-                    return lhs.health < rhs.health;
-                });
-                break;
-            case Distance:
-                std::sort(candidates.begin(), candidates.end(), [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
-                    return lhs.distance < rhs.distance;
-                });
-                break;
-            case FOV:
-                std::sort(candidates.begin(), candidates.end(), [](const EnemyCandidate& lhs, const EnemyCandidate& rhs) {
-                    return lhs.minAngle < rhs.minAngle;
-                });
-                break;
-        }
+        std::make_heap(candidates.begin(), candidates.end(), isWorse);
 
         struct LimbCandidate
         {
@@ -925,11 +916,18 @@ namespace Aimbot
         LimbCandidate limbCands[Enemy::MAX_DAMAGEABLE_BONES];
 
         bool foundEnemy = false;
-        for (const auto& cand : candidates)
+        while (!candidates.empty())
         {
-            Enemy::EnemyInfo* enemyInfo = cand.info;
-            int limbCandCount = 0;
+            std::pop_heap(candidates.begin(), candidates.end(), isWorse);
+            const EnemyCandidate cand = candidates.back();
+            candidates.pop_back();
 
+            Enemy::EnemyInfo* enemyInfo = cand.info;
+            if (!enemyInfo->aimbotLimbsValid)
+                Enemy::ValidateAimbotLimbs(enemyInfo, localEyePos);
+
+            int limbCandCount = 0;
+            float minAngle = 999.0f;
             for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
             {
                 const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
@@ -943,6 +941,7 @@ namespace Aimbot
                 if (angle > halfFov)
                     continue;
 
+                minAngle = (std::min)(minAngle, angle);
                 limbCands[limbCandCount++] = {
                     bi,
                     GetLimbTier(bone.limbType),
@@ -953,6 +952,13 @@ namespace Aimbot
 
             if (limbCandCount == 0)
                 continue;
+
+            if (!cand.exact)
+            {
+                candidates.push_back({ enemyInfo, minAngle, true });
+                std::push_heap(candidates.begin(), candidates.end(), isWorse);
+                continue;
+            }
 
             // Sort limbs best-first: Weakspot > Normal > Armor, then higher limb HP (avoids overkill
             // waste on partially damaged clamped tumors), then closest angle to crosshair.

@@ -1207,6 +1207,8 @@ void RenderEnemyESP()
     {
         if (!G::mainCamera || !(enemyInfo->enemyAgent->fields.m_alive))
             continue;
+        if (!Enemy::MayBeOnScreen(enemyInfo, G::renderViewMatrix, 1.2f))
+            continue;
 
         if (enemyInfo->visible && ESP::enemyESP.visibleSec.show)
             RenderEnemyAgent(enemyInfo, &ESP::enemyESP.visibleSec);
