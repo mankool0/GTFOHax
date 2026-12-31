@@ -20,6 +20,18 @@ jobs:
         run: vcpkg integrate install
         working-directory: C:\vcpkg
 
+      # Packages are rebuilt when the compiler or vcpkg changes, and both come from the runner image
+      - name: Get runner image version
+        id: image
+        run: '"version=$env:ImageVersion" >> $env:GITHUB_OUTPUT'
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ steps.image.outputs.version }}-
+
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@v3
 
@@ -46,7 +58,7 @@ jobs:
       - name: Install MinGW toolchain
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y mingw-w64 cmake ninja-build
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64 cmake ninja-build
 
       - name: Configure
         run: >
