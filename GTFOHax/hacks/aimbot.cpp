@@ -3,6 +3,7 @@
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include "enemy.h"
 #include "player.h"
 #include "utils/math.h"
@@ -85,53 +86,22 @@ namespace Aimbot
         return checkWalls ? staticFields->MASK_BULLETWEAPON_RAY : staticFields->MASK_ENEMY_DAMAGABLE;
     }
 
-    // With Visible Only off, targets are picked through walls. A normal bullet still stops at the wall,
-    // so there is no hit point to show then.
-    static bool CanBulletReachPoint(const app::Vector3& eyePos, const app::Vector3& point, int32_t targetColliderInstanceId)
-    {
-        if (settings.magicBullet || settings.visibleOnly)
-            return true;
-
-        app::Vector3 delta = Math::Vector3Sub(point, eyePos);
-        float dist = sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-        float checkDist = dist - 0.05f; // stop short of the surface that is meant to be hit
-        if (checkDist <= 0.0f)
-            return true;
-
-        app::Vector3 dir = { delta.x / dist, delta.y / dist, delta.z / dist };
-        app::RaycastHit hit{};
-        if (!app::Physics_Raycast_5(eyePos, dir, &hit, checkDist, GetBulletRayMask(true), NULL))
-            return true;
-        // At point-blank range the point is inside the target's own collider
-        return targetColliderInstanceId != 0 && hit.m_Collider == targetColliderInstanceId;
-    }
-
     static bool CheckBulletCanHitLimb(const app::Vector3& eyePos,
                                       const Enemy::EnemyInfo* enemyInfo,
                                       const Enemy::Bone& bone,
                                       bool allowArmor,
                                       int32_t rayMask,
                                       app::Vector3& outAimPos,
-                                      bool& outUsedOutwardOffset,
-                                      app::Vector3* outHitPos = nullptr,
-                                      app::eLimbDamageType__Enum* outHitLimbType = nullptr)
+                                      bool& outUsedOutwardOffset)
     {
         auto tryPoint = [&](const app::Vector3& pt) -> bool {
             app::Vector3 delta = Math::Vector3Sub(pt, eyePos);
             float distSq = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
             if (distSq <= 1e-6f)
-            {
-                if (outHitPos) *outHitPos = pt;
-                if (outHitLimbType) *outHitLimbType = bone.limbType;
                 return true;
-            }
             float dist = sqrtf(distSq);
             if (dist <= bone.boundsRadius + 0.08f)
-            {
-                if (outHitPos) *outHitPos = pt;
-                if (outHitLimbType) *outHitLimbType = bone.limbType;
                 return true; // Point-blank inside/touching target collider
-            }
 
             app::Vector3 dir = { delta.x / dist, delta.y / dist, delta.z / dist };
             app::RaycastHit hit{};
@@ -139,11 +109,7 @@ namespace Aimbot
                 return false;
 
             if (bone.colliderInstanceId != 0 && hit.m_Collider == bone.colliderInstanceId)
-            {
-                if (outHitPos) *outHitPos = hit.m_Point;
-                if (outHitLimbType) *outHitLimbType = bone.limbType;
                 return true;
-            }
 
             // Accept if first-hit is another active, equally-good or better allowed limb on the
             // same enemy (e.g. an overlapping tumor right in front); reject walls and Armor blockers.
@@ -157,13 +123,7 @@ namespace Aimbot
                     {
                         if (!allowArmor && other.limbType == app::eLimbDamageType__Enum::Armor)
                             return false;
-                        if (GetLimbTier(other.limbType) >= targetTier)
-                        {
-                            if (outHitPos) *outHitPos = hit.m_Point;
-                            if (outHitLimbType) *outHitLimbType = other.limbType;
-                            return true;
-                        }
-                        return false;
+                        return GetLimbTier(other.limbType) >= targetTier;
                     }
                 }
             }
@@ -533,9 +493,6 @@ namespace Aimbot
                 targetBoundsRadius = snap.boundsRadius;
                 targetUseOutwardOffset = bestUsedOutward;
                 silentAimBone = snap.aimPos;
-                expectedHitPoint = snap.aimPos;
-                expectedHitLimbType = chosen.limbPtr->fields.m_type;
-                hasExpectedHitPoint = CanBulletReachPoint(eyePos, snap.aimPos, snap.colliderInstanceId);
                 return snap;
             }
         }
@@ -550,6 +507,296 @@ namespace Aimbot
         if (snap.valid)
             return snap.aimPos;
         return silentAimBone;
+    }
+
+    MagicBulletShot FindMagicBulletShot(const ActiveTargetSnapshot& snap, int32_t rayMask)
+    {
+        MagicBulletShot shot;
+
+        // Ensure origin stays strictly outside the target collider (e.g. Kraken weakspots
+        // have ~0.54m world radius; starting inside a collider misses it in PhysX).
+        const float tightOffset = snap.boundsRadius + 0.08f;
+        const float userSafeOffset = (std::max)(settings.magicBulletOffset, tightOffset);
+
+        auto getEnemyHorizDir = [&](app::Vector3& outDir) -> bool {
+            if (!snap.enemy)
+                return false;
+            app::Vector3 dir = Enemy::GetEnemyMovementDirection(snap.enemy);
+            if (dir.x != 0.0f || dir.z != 0.0f)
+            {
+                outDir = { dir.x, 0.0f, dir.z };
+                return true;
+            }
+            app::Transform* enemyTransform = app::Component_1_get_transform(
+                reinterpret_cast<app::Component_1*>(snap.enemy), NULL);
+            if (enemyTransform != nullptr)
+            {
+                dir = app::Transform_get_forward(enemyTransform, NULL);
+                float len = sqrtf(dir.x * dir.x + dir.z * dir.z);
+                if (len > 0.001f)
+                {
+                    outDir = { dir.x / len, 0.0f, dir.z / len };
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        // Unit vector pointing FROM target center TOWARD the user-preferred shot origin
+        app::Vector3 preferredFromDir = { 0.0f, 1.0f, 0.0f };
+        switch (settings.magicBulletDirection)
+        {
+            case MagicBulletDirection::FromAbove:
+            default:
+                preferredFromDir = { 0.0f, 1.0f, 0.0f };
+                break;
+            case MagicBulletDirection::FromFront:
+            {
+                app::Vector3 enemyDir{};
+                if (getEnemyHorizDir(enemyDir))
+                    preferredFromDir = enemyDir;
+                break;
+            }
+            case MagicBulletDirection::FromBehind:
+            {
+                app::Vector3 enemyDir{};
+                if (getEnemyHorizDir(enemyDir))
+                    preferredFromDir = { -enemyDir.x, 0.0f, -enemyDir.z };
+                break;
+            }
+            case MagicBulletDirection::FromPlayer:
+            {
+                if (G::localPlayer != nullptr)
+                {
+                    app::Vector3 toPlayer = Math::Vector3Sub(G::localPlayer->fields.m_eyePosition, snap.colliderCenter);
+                    float len = sqrtf(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y + toPlayer.z * toPlayer.z);
+                    if (len > 0.001f)
+                        preferredFromDir = { toPlayer.x / len, toPlayer.y / len, toPlayer.z / len };
+                }
+                break;
+            }
+        }
+
+        // Outward radial normal from enemy body center through the target limb/tumor
+        app::Vector3 outwardDir = { 0.0f, 0.0f, 0.0f };
+        bool hasOutwardDir = false;
+        {
+            app::Vector3 radial = Math::Vector3Sub(snap.colliderCenter, snap.bodyCenter);
+            float rLen = sqrtf(radial.x * radial.x + radial.y * radial.y + radial.z * radial.z);
+            if (rLen > 0.01f)
+            {
+                outwardDir = { radial.x / rLen, radial.y / rLen, radial.z / rLen };
+                hasOutwardDir = true;
+            }
+        }
+
+        shot.origin = {
+            snap.colliderCenter.x + preferredFromDir.x * userSafeOffset,
+            snap.colliderCenter.y + preferredFromDir.y * userSafeOffset,
+            snap.colliderCenter.z + preferredFromDir.z * userSafeOffset
+        };
+        shot.dir = { -preferredFromDir.x, -preferredFromDir.y, -preferredFromDir.z };
+        shot.offset = userSafeOffset;
+
+        auto tryMagicOrigin = [&](const app::Vector3& fromDir, float distOffset, const app::Vector3& aimPt) -> bool {
+            float dirLen = sqrtf(fromDir.x * fromDir.x + fromDir.y * fromDir.y + fromDir.z * fromDir.z);
+            if (dirLen < 1e-4f)
+                return false;
+            app::Vector3 unitFrom = { fromDir.x / dirLen, fromDir.y / dirLen, fromDir.z / dirLen };
+            app::Vector3 candOrigin = {
+                aimPt.x + unitFrom.x * distOffset,
+                aimPt.y + unitFrom.y * distOffset,
+                aimPt.z + unitFrom.z * distOffset
+            };
+            app::Vector3 candDir = { -unitFrom.x, -unitFrom.y, -unitFrom.z };
+
+            if (snap.colliderInstanceId != 0)
+            {
+                app::RaycastHit hit{};
+                if (!app::Physics_Raycast_5(candOrigin, candDir, &hit, distOffset + snap.boundsRadius + 0.5f, rayMask, NULL))
+                    return false;
+                if (hit.m_Collider != snap.colliderInstanceId)
+                    return false;
+            }
+
+            shot.origin = candOrigin;
+            shot.dir = candDir;
+            shot.offset = distOffset;
+            return true;
+        };
+
+        bool foundCleanShot = tryMagicOrigin(preferredFromDir, userSafeOffset, snap.colliderCenter);
+        if (!foundCleanShot && userSafeOffset > tightOffset + 0.02f)
+            foundCleanShot = tryMagicOrigin(preferredFromDir, tightOffset, snap.colliderCenter);
+
+        // If the chosen direction was blocked by the enemy's own Armor or a wall,
+        // try shooting inward along the tumor's outward normal, then cardinal fallbacks.
+        if (!foundCleanShot && hasOutwardDir)
+        {
+            foundCleanShot = tryMagicOrigin(outwardDir, tightOffset, snap.colliderCenter);
+            if (!foundCleanShot)
+                foundCleanShot = tryMagicOrigin(outwardDir, tightOffset + 0.25f, snap.colliderCenter);
+        }
+
+        if (!foundCleanShot)
+        {
+            static const app::Vector3 kFallbackDirs[6] = {
+                { 0.0f,  1.0f,  0.0f },
+                { 0.0f, -1.0f,  0.0f },
+                { 1.0f,  0.0f,  0.0f },
+                {-1.0f,  0.0f,  0.0f },
+                { 0.0f,  0.0f,  1.0f },
+                { 0.0f,  0.0f, -1.0f }
+            };
+            for (const auto& fd : kFallbackDirs)
+            {
+                if (tryMagicOrigin(fd, tightOffset, snap.colliderCenter))
+                {
+                    foundCleanShot = true;
+                    break;
+                }
+            }
+        }
+
+        // Last resort for deeply embedded tumors: aim at outer-surface point along outward normal
+        if (!foundCleanShot && hasOutwardDir && snap.boundsRadius > 0.02f)
+        {
+            float shift = snap.boundsRadius * 0.45f;
+            app::Vector3 surfacePt = {
+                snap.colliderCenter.x + outwardDir.x * shift,
+                snap.colliderCenter.y + outwardDir.y * shift,
+                snap.colliderCenter.z + outwardDir.z * shift
+            };
+            tryMagicOrigin(outwardDir, snap.boundsRadius * 0.65f + 0.08f, surfacePt);
+        }
+
+        return shot;
+    }
+
+    // Only BulletWeapon.Fire and Shotgun.Fire shoot the bullets that the aimbot redirects
+    enum class GunType
+    {
+        None,
+        Bullet,
+        Shotgun,
+    };
+
+    static GunType GetGunType(app::ItemEquippable* item)
+    {
+        if (item == nullptr)
+            return GunType::None;
+
+        static Il2CppClass* lastClass = nullptr;
+        static GunType lastType = GunType::None;
+
+        Il2CppClass* itemClass = reinterpret_cast<Il2CppClass*>(item->klass);
+        if (itemClass == lastClass)
+            return lastType;
+
+        lastClass = itemClass;
+        lastType = GunType::None;
+        for (Il2CppClass* klass = itemClass; klass != nullptr; klass = il2cpp_class_get_parent(klass))
+        {
+            const std::string_view name = il2cpp_class_get_name(klass);
+            if (name == "Shotgun")
+                lastType = GunType::Shotgun;
+            else if (name == "BulletWeapon")
+                lastType = GunType::Bullet;
+            else
+                continue;
+            break;
+        }
+        return lastType;
+    }
+
+    // Follow the shot that the wielded gun would fire now, the same way that the game and
+    // hkWeapon_CastWeaponRay_1 do it, but without spread.
+    static bool PredictShot(app::LocalPlayerAgent* localPlayerAgent, app::Vector3& outPos, app::eLimbDamageType__Enum& outLimbType)
+    {
+        auto inventory = localPlayerAgent->fields._.Inventory;
+        app::FPSCamera* camera = localPlayerAgent->fields.m_FPSCamera;
+        if (!inventory || !camera)
+            return false;
+
+        const GunType gunType = GetGunType(inventory->fields.m_wieldedItem);
+        if (gunType == GunType::None)
+            return false;
+
+        app::Vector3 origin{};
+        app::Vector3 dir{};
+        if (gunType == GunType::Shotgun)
+        {
+            app::Transform* transform = app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(camera), NULL);
+            app::Transform_get_position_Injected(transform, &origin, NULL);
+            dir = app::Transform_get_forward(transform, NULL);
+        }
+        else
+        {
+            origin = camera->fields.m_currentHolderPosition;
+            dir = Math::Vector3Sub(camera->fields._CameraRayPos_k__BackingField, origin);
+        }
+
+        const int32_t rayMask = GetBulletRayMask(true);
+        if (settings.silentAim)
+        {
+            const ActiveTargetSnapshot snap = GetCurrentTargetSnapshot();
+            if (!snap.valid)
+                return false;
+
+            if (settings.magicBullet)
+            {
+                const MagicBulletShot shot = FindMagicBulletShot(snap, rayMask);
+                origin = shot.origin;
+                dir = shot.dir;
+            }
+            else
+            {
+                dir = Math::Vector3Sub(snap.aimPos, origin);
+            }
+        }
+
+        const float len = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        if (len < 1e-4f)
+            return false;
+        dir = { dir.x / len, dir.y / len, dir.z / len };
+
+        const float range = reinterpret_cast<app::BulletWeapon*>(inventory->fields.m_wieldedItem)->fields._.MaxRayDist;
+        app::RaycastHit hit{};
+        if (!app::Physics_Raycast_5(origin, dir, &hit, range, rayMask, NULL) || hit.m_Collider == 0)
+            return false;
+
+        auto enemies = Enemy::enemiesReady.load();
+        if (!enemies)
+            return false;
+
+        for (const auto& enemyInfo : *enemies)
+        {
+            if (!enemyInfo)
+                continue;
+            for (int i = 0; i < enemyInfo->damageableBoneCount; i++)
+            {
+                const Enemy::Bone& bone = enemyInfo->damageableBones[i];
+                if (bone.colliderInstanceId == hit.m_Collider)
+                {
+                    outPos = hit.m_Point;
+                    outLimbType = bone.limbType;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static void UpdateExpectedHitPoint(app::LocalPlayerAgent* localPlayerAgent)
+    {
+        app::Vector3 pos{};
+        app::eLimbDamageType__Enum limbType = app::eLimbDamageType__Enum::Normal;
+        const bool hits = settings.hitPointMarker && PredictShot(localPlayerAgent, pos, limbType);
+
+        std::lock_guard<std::mutex> lock(G::enemyAimMtx);
+        hasExpectedHitPoint = hits;
+        expectedHitPoint = pos;
+        expectedHitLimbType = limbType;
     }
 
     void UpdateInput()
@@ -719,8 +966,6 @@ namespace Aimbot
 
             int chosenIdx = -1;
             app::Vector3 chosenAimPos{};
-            app::Vector3 chosenHitPos{};
-            app::eLimbDamageType__Enum chosenHitLimbType = app::eLimbDamageType__Enum::Normal;
             bool chosenUsedOutward = false;
 
             for (int ci = 0; ci < limbCandCount; ci++)
@@ -733,8 +978,6 @@ namespace Aimbot
                     // not need unobstructed LOS past the enemy's own front armor.
                     chosenIdx = limbCands[ci].index;
                     chosenAimPos = bone.position;
-                    chosenHitPos = bone.position;
-                    chosenHitLimbType = bone.limbType;
                     chosenUsedOutward = false;
                     break;
                 }
@@ -743,16 +986,12 @@ namespace Aimbot
                     // Normal aimbot & non-magic silent aim: verify a bullet fired from eyePos
                     // actually hits this limb first instead of bouncing off Armor or a wall.
                     app::Vector3 aimPt{};
-                    app::Vector3 hitPt{};
-                    app::eLimbDamageType__Enum hitType = bone.limbType;
                     bool usedOutward = false;
                     if (CheckBulletCanHitLimb(localEyePos, enemyInfo, bone, allowArmor, bulletRayMask,
-                                              aimPt, usedOutward, &hitPt, &hitType))
+                                              aimPt, usedOutward))
                     {
                         chosenIdx = limbCands[ci].index;
                         chosenAimPos = aimPt;
-                        chosenHitPos = hitPt;
-                        chosenHitLimbType = hitType;
                         chosenUsedOutward = usedOutward;
                         break;
                     }
@@ -763,7 +1002,6 @@ namespace Aimbot
                 continue;
 
             const Enemy::Bone& bestBone = enemyInfo->damageableBones[chosenIdx];
-            const bool canReachHitPoint = CanBulletReachPoint(localEyePos, chosenHitPos, bestBone.colliderInstanceId);
 
             if (settings.silentAim)
             {
@@ -777,9 +1015,6 @@ namespace Aimbot
                 targetBoundsRadius = bestBone.boundsRadius;
                 targetUseOutwardOffset = chosenUsedOutward;
                 isSilentAiming = true;
-                expectedHitPoint = chosenHitPos;
-                expectedHitLimbType = chosenHitLimbType;
-                hasExpectedHitPoint = canReachHitPoint;
             }
             else
             {
@@ -791,9 +1026,6 @@ namespace Aimbot
                     targetCollider = nullptr;
                     targetColliderId = 0;
                     targetUseOutwardOffset = false;
-                    expectedHitPoint = chosenHitPos;
-                    expectedHitLimbType = chosenHitLimbType;
-                    hasExpectedHitPoint = canReachHitPoint;
                 }
                 app::Vector3 boneVec = Math::Vector3Sub(chosenAimPos, localEyePos);
                 app::Vector3 aimVec = app::Vector3_Lerp(boneVec, playerForwardVec, settings.smoothing, NULL);
@@ -803,10 +1035,10 @@ namespace Aimbot
             break;
         }
 
-        if (!foundEnemy)
-        {
+        if (foundEnemy)
+            UpdateExpectedHitPoint(localPlayerAgent);
+        else
             ClearLockedTarget();
-        }
     }
     
     bool IsLockedTarget(app::EnemyAgent* enemy)

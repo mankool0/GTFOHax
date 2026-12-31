@@ -183,10 +183,22 @@ namespace Aimbot
     // live collider geometry for Silent Aim / Magic Bullet firing.
     ActiveTargetSnapshot GetCurrentTargetSnapshot();
 
+    struct MagicBulletShot
+    {
+        app::Vector3 origin = { 0.0f, 0.0f, 0.0f };
+        app::Vector3 dir = { 0.0f, 0.0f, 0.0f };
+        float offset = 0.0f; // Distance from origin to the point aimed at
+    };
+
+    // Where Magic Bullet fires from to hit the target: the preferred direction if nothing is in the way,
+    // otherwise the first direction that works. Main thread only.
+    MagicBulletShot FindMagicBulletShot(const ActiveTargetSnapshot& snap, int32_t rayMask);
+
     // Get the current position of the target bone in real-time
     app::Vector3 GetCurrentTargetPosition();
 
-    // Thread-safe getter for the latest expected hit point & limb type (for ESP X marker rendering)
+    // Thread-safe getter for where a shot fired now would hit an enemy, spread aside (for ESP X marker
+    // rendering). Returns false if it wouldn't hit one.
     bool GetExpectedHitPoint(app::Vector3& outPos, app::eLimbDamageType__Enum& outLimbType);
 
     void UpdateInput();
