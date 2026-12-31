@@ -568,6 +568,70 @@ static void RenderDeclutter(ESP::Declutter& settings)
     }
 }
 
+static void RenderThreatColors(ESP::ThreatColors& settings)
+{
+    ImGui::Checkbox(I18N::T("esp_threat_enabled"), &settings.enabled);
+    if (!settings.enabled)
+        return;
+    static constexpr const char* keys[] = { "esp_threat_sleeping", "esp_threat_awake", "esp_threat_scout", "esp_threat_boss" };
+    for (size_t i = 0; i < settings.colors.size(); i++)
+    {
+        ColorButton((std::string("##") + keys[i]).c_str(), settings.colors[i]);
+        ImGui::SameLine();
+        ImGui::TextUnformatted(I18N::T(keys[i]));
+    }
+
+    ImGui::SeparatorText(I18N::T("esp_threat_use_for"));
+    ImGui::Checkbox(I18N::T("esp_threat_texts"), &settings.texts);
+    ImGui::Checkbox(I18N::T("esp_2d_boxes"), &settings.boxes);
+    ImGui::Checkbox(I18N::T("esp_skeleton"), &settings.skeletons);
+    float brightness = settings.hiddenBrightness * 100.0f;
+    NamedSlider("esp_threat_hidden_brightness", &brightness, 20.0f, 100.0f, "%.0f%%");
+    settings.hiddenBrightness = brightness / 100.0f;
+}
+
+static void RenderPresets()
+{
+    const ESP::Preset active = Config::ActivePreset();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T("preset"));
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(160);
+    ImGui::SetNextItemWidth(-21);
+    if (ImGui::BeginCombo("##Preset", I18N::T(Config::GetPresetKey(active))))
+    {
+        for (size_t i = 0; i < ESP::PRESET_COUNT; i++)
+            if (ImGui::Selectable(I18N::T(Config::GetPresetKey((ESP::Preset)i)), active == (ESP::Preset)i))
+                Config::SwitchPreset((ESP::Preset)i);
+        ImGui::EndCombo();
+    }
+
+    if (!ImGui::TreeNode(I18N::T("preset_options")))
+        return;
+    ImGui::TextWrapped("%s", I18N::T("preset_help"));
+    if (Config::ActivePreset() != ESP::Preset::Own)
+    {
+        ImGui::BeginDisabled(!Config::IsPresetChanged());
+        if (ImGui::Button(I18N::T("preset_reset")))
+            Config::ResetPreset();
+        ImGui::EndDisabled();
+    }
+    for (const auto& [key, keyBind] : { std::pair("preset_reveal_key", &Config::revealKey), std::pair("preset_cycle_key", &Config::cyclePresetsKey) })
+    {
+        ImGui::PushID(key);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(I18N::T(key));
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(205);
+        ImGui::Hotkey("", *keyBind);
+        ImGui::PopID();
+    }
+    ImGui::SeparatorText(I18N::T("preset_in_cycle"));
+    for (size_t i = 0; i < ESP::PRESET_COUNT; i++)
+        ImGui::Checkbox(I18N::T(Config::GetPresetKey((ESP::Preset)i)), &Config::presetsInCycle[i]);
+    ImGui::TreePop();
+}
+
 void RenderTabESP()
 {
     ImGui::Checkbox(I18N::T("esp_world_esp"), &ESP::worldESPToggleKey.toggledOn);
@@ -582,6 +646,10 @@ void RenderTabESP()
     ImGui::SetCursorPosX(160);
     ImGui::PushID("EnemyESPHotkey");
     ImGui::Hotkey("", ESP::enemyESP.toggleKey);
+    ImGui::PopID();
+
+    ImGui::PushID("Presets");
+    RenderPresets();
     ImGui::PopID();
 
     if (ImGui::CollapsingHeader(I18N::T("esp_world")))
@@ -626,6 +694,12 @@ void RenderTabESP()
         if (ImGui::TreeNode(I18N::T("esp_non_visible")))
         {
             RenderAgentESPSection(ESP::enemyESP.nonVisibleSec);
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode(I18N::T("esp_threat_colors")))
+        {
+            RenderThreatColors(ESP::threatColors);
             ImGui::TreePop();
         }
     }

@@ -441,6 +441,27 @@ namespace ESP
         int separatePriority = 70; // what is this important isn't grouped
     };
 
+    // From the least to the most dangerous one
+    enum class Threat
+    {
+        Sleeping,
+        Awake,
+        Scout,
+        Boss,
+    };
+
+    // Colors that show how dangerous an enemy is, instead of the ones for visible and not visible enemies
+    struct ThreatColors
+    {
+        bool enabled = false;
+        std::array<ImVec4, 4> colors = { ImVec4(0.55f, 0.8f, 1.0f, 1.0f), ImVec4(1.0f, 0.35f, 0.25f, 1.0f), ImVec4(1.0f, 0.85f, 0.2f, 1.0f),
+            ImVec4(0.9f, 0.45f, 1.0f, 1.0f) }; // for each Threat
+        bool texts = true;
+        bool boxes = true;
+        bool skeletons = true;
+        float hiddenBrightness = 0.8f; // of enemies that aren't visible
+    };
+
     // Shows less of what is in other parts of the level
     struct ZoneFilter
     {
@@ -523,6 +544,7 @@ namespace ESP
     extern KeyBindToggle worldESPToggleKey;
     extern AgentESP enemyESP;
     extern Declutter declutter;
+    extern ThreatColors threatColors;
 
     extern std::vector<WorldPickupItem> worldItems;
     extern std::vector<WorldArtifactItem> worldArtifacts;
@@ -541,6 +563,7 @@ namespace ESP
     // Turns the declutter features on, with settings that work well in crowded levels. What is shown of near enemies
     // stays the same, so turning them off again brings back the old look.
     void UseSuggestedDeclutter();
+    void UseSuggestedDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec);
     // Turns them off, but keeps their settings
     void TurnOffDeclutter();
     void UpdateInput();

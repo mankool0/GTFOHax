@@ -9,6 +9,7 @@ namespace ESP
 
     AgentESP enemyESP;
     Declutter declutter;
+    ThreatColors threatColors;
 
     std::vector<WorldPickupItem> worldItems;
     std::vector<WorldArtifactItem> worldArtifacts;
@@ -73,6 +74,11 @@ namespace ESP
 
     void UseSuggestedDeclutter()
     {
+        UseSuggestedDeclutter(declutter, enemyESP.visibleSec, enemyESP.nonVisibleSec);
+    }
+
+    void UseSuggestedDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec)
+    {
         declutter = Declutter();
         declutter.shortEnemyLabels = declutter.shortItemLabels = true;
         declutter.itemDots = true;
@@ -83,7 +89,7 @@ namespace ESP
         declutter.overlap = LabelLayout::Overlap::Move;
         declutter.limitLabels = true;
 
-        for (AgentESPSection* section : { &enemyESP.visibleSec, &enemyESP.nonVisibleSec })
+        for (AgentESPSection* section : { &visibleSec, &nonVisibleSec })
         {
             const AgentESPSection suggested(section->type);
             section->detailByDistance = true;
@@ -93,7 +99,7 @@ namespace ESP
             section->midParts = Common(section->nearParts, suggested.midParts);
             section->farParts = Common(section->nearParts, suggested.farParts);
         }
-        declutter.focusParts = enemyESP.visibleSec.nearParts;
+        declutter.focusParts = visibleSec.nearParts;
     }
 
     void TurnOffDeclutter()

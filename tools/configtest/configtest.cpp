@@ -150,6 +150,7 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(Noticed("notice_update_failed") && ReadJson(DEFAULT) == old && ESP::enemyESP.visibleSec.renderDistance == 123);
 } },
 { "declutter", [] {
+    WriteText(DEFAULT, "{\"Version\": 3}"); // everything that is missing looks like it did before
     Config::Load();
     ESP::enemyESP.visibleSec.nearParts.skeleton = false;
     ESP::UseSuggestedDeclutter();
@@ -198,6 +199,68 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(!filter.IsOutside(from0[2]) && filter.IsOutside(from0[4]));
     filter.maxDoors = 0;
     CHECK(filter.IsOutside(from0[1]) && !filter.IsOutside(from0[0]));
+} },
+{ "presets", [] {
+    using ESP::Preset;
+    WriteText(DEFAULT, Fixture());
+    Config::Load();
+    CHECK(Config::Save());
+    const json own = ReadJson(DEFAULT);
+    const ImVec4 color = ESP::espItemsMap["Ammo Pack"]->renderColor;
+    const bool ammo = ESP::espItemsMap["Ammo Pack"]->enabled, keys = ESP::espItemsMap["KEYCARD"]->enabled;
+    CHECK(Config::ActivePreset() == Preset::Own && own.at("Presets").empty() && !ESP::threatColors.enabled);
+
+    // Only what is shown changes, and that alone isn't an unsaved change that is worth a question
+    Config::SwitchPreset(Preset::Combat);
+    CHECK(ESP::espItemsMap["Ammo Pack"]->enabled && !ESP::espItemsMap["KEYCARD"]->enabled && ESP::declutter.focus);
+    CHECK(ESP::espItemsMap["Ammo Pack"]->renderColor.x == color.x && !Config::IsPresetChanged());
+    CHECK(Config::HasUnsavedChanges() && !Config::HasUnsavedChanges(true));
+
+    // Changes stay in the preset they were made in
+    ESP::declutter.maxLabels = 7;
+    ESP::espItemsMap["Terminal"]->renderDistance = 123;
+    CHECK(Config::IsPresetChanged() && Config::HasUnsavedChanges(true));
+    Config::SwitchPreset(Preset::Loot);
+    CHECK(ESP::declutter.maxLabels == 30 && ESP::espItemsMap["KEYCARD"]->enabled);
+    Config::SwitchPreset(Preset::Own);
+    CHECK(!ESP::declutter.focus && ESP::espItemsMap["Ammo Pack"]->enabled == ammo && ESP::espItemsMap["KEYCARD"]->enabled == keys);
+    Config::SwitchPreset(Preset::Combat);
+    CHECK(ESP::declutter.maxLabels == 7 && ESP::espItemsMap["Terminal"]->renderDistance == 123);
+
+    // The user's own settings are saved the same way as without presets
+    ESP::threatColors.colors[2].x = 0.25f;
+    CHECK(Config::Save() && !Config::HasUnsavedChanges());
+    json saved = ReadJson(DEFAULT);
+    CHECK(saved["Presets"].size() == 1 && saved["Presets"]["Combat"]["Declutter"]["MaxLabels"] == 7 && saved["ActivePreset"] == 1);
+    for (const char* key : { "WorldESP", "EnemyESP", "Declutter" })
+        CHECK(saved[key] == own.at(key));
+
+    CHECK(Config::Create("Other", true) && Config::ActivePreset() == Preset::Own && ESP::threatColors.enabled);
+    Config::SwitchPreset(Preset::Combat);
+    CHECK(ESP::declutter.maxLabels == 30);
+    CHECK(Config::Switch("") && Config::ActivePreset() == Preset::Combat && ESP::declutter.maxLabels == 7 && ESP::threatColors.colors[2].x == 0.25f);
+    Config::ResetPreset();
+    CHECK(!Config::IsPresetChanged() && ESP::declutter.maxLabels == 30 && ESP::espItemsMap["Terminal"]->renderDistance == 40);
+    Config::SwitchPreset(Preset::Own);
+    CHECK(Config::Save() && ReadJson(DEFAULT)["Presets"].empty());
+
+    // Missing and invalid parts are the built-in ones
+    saved["Presets"]["Combat"]["Declutter"]["MaxLabels"] = "many";
+    saved["Presets"]["Combat"].erase("WorldESP");
+    saved["Presets"]["Loot"] = 5;
+    WriteText(SAVES / "Broken.json", saved.dump());
+    CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::declutter.maxLabels == 30);
+    CHECK(ESP::espItemsMap["Ammo Pack"]->enabled && !Config::IsPresetChanged());
+    Config::SwitchPreset(Preset::Loot);
+    CHECK(!Config::IsPresetChanged());
+} },
+{ "new_install", [] {
+    Config::Load();
+    CHECK(ESP::declutter.focus && ESP::declutter.enemyGroups.enabled && ESP::threatColors.enabled && !Config::HasUnsavedChanges());
+    CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
+    // A save from before keeps its look
+    WriteText(SAVES / "Old.json", Fixture());
+    CHECK(Config::Switch("Old") && !ESP::declutter.focus && !ESP::declutter.enemyGroups.enabled && !ESP::threatColors.enabled);
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());

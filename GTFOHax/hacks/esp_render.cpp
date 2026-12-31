@@ -28,6 +28,7 @@ namespace
         const ESP::AgentESPSection* section = nullptr;
         ESP::EnemyParts parts;
         app::eEnemyType__Enum type = app::eEnemyType__Enum::Standard;
+        ESP::Threat threat = ESP::Threat::Sleeping;
         float health = 0.0f;
         float healthMax = 0.0f;
         ImVec2 boxMin, boxMax;
@@ -348,7 +349,27 @@ namespace
 
     bool IsAwake(const app::EnemyAgent__Fields& agent)
     {
-        return agent.AI && agent.AI->fields._.m_mode == app::AgentMode__Enum::Agressive;
+        return agent.AI && (agent.AI->fields._.m_mode == app::AgentMode__Enum::Agressive || agent.AI->fields._.m_mode == app::AgentMode__Enum::Patrolling);
+    }
+
+    ESP::Threat GetThreat(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
+    {
+        if (type == app::eEnemyType__Enum::Boss)
+            return ESP::Threat::Boss;
+        if (info.isScout)
+            return ESP::Threat::Scout;
+        return IsAwake(info.enemyAgent->fields) ? ESP::Threat::Awake : ESP::Threat::Sleeping;
+    }
+
+    // Returns normalColor if this part of the enemy doesn't use the threat colors
+    ImVec4 GetEnemyColor(ESP::Threat threat, bool isVisible, bool ESP::ThreatColors::* part, const ImVec4& normalColor)
+    {
+        const ESP::ThreatColors& settings = ESP::threatColors;
+        if (!settings.enabled || !(settings.*part))
+            return normalColor;
+        const ImVec4& color = settings.colors[(size_t)threat];
+        const float brightness = isVisible ? 1.0f : settings.hiddenBrightness;
+        return ImVec4(color.x * brightness, color.y * brightness, color.z * brightness, color.w);
     }
 
     bool IsInAnyZone(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
@@ -388,13 +409,15 @@ namespace
         entry.position = head->position;
         entry.inFront = inFront;
         entry.screenPos = headPos;
-        entry.color = ImGui::GetColorU32(section.textColor);
+        const ESP::Threat threat = GetThreat(info, type);
+        entry.color = ImGui::GetColorU32(GetEnemyColor(threat, info.visible, &ESP::ThreatColors::texts, section.textColor));
         entry.outlineColor = ImGui::GetColorU32(section.textOutlineColor);
 
         EnemyDetails& enemy = entry.enemy;
         enemy.info = &info;
         enemy.section = &section;
         enemy.type = type;
+        enemy.threat = threat;
         const auto* damage = reinterpret_cast<app::Dam_SyncedDamageBase*>(info.enemyAgent->fields.Damage);
         enemy.health = damage->fields._Health_k__BackingField;
         enemy.healthMax = damage->fields._HealthMax_k__BackingField;
@@ -663,13 +686,15 @@ namespace
             return; // they are next to the camera, so there is nothing to see
 
         const bool isEnemy = label.kind == Entry::Kind::Enemy;
+        const bool useThreatColors = ESP::threatColors.enabled && ESP::threatColors.texts;
         const Entry* leader = nullptr; // whose colors are used
         std::vector<const Entry*> all;
         for (const Entry* member : members)
         {
             const bool isVisible = isEnemy && member->enemy.info->visible;
             const bool isLeaderVisible = leader && isEnemy && leader->enemy.info->visible;
-            if (!leader || (isVisible != isLeaderVisible ? isVisible : member->importance > leader->importance))
+            const bool byThreat = leader && isEnemy && useThreatColors && member->enemy.threat != leader->enemy.threat;
+            if (byThreat ? member->enemy.threat > leader->enemy.threat : !leader || (isVisible != isLeaderVisible ? isVisible : member->importance > leader->importance))
                 leader = member;
             all.push_back(member);
             label.priority = (std::max)(label.priority, member->priority);
@@ -979,7 +1004,8 @@ namespace
         const EnemyDetails& enemy = entry.enemy;
         const ImVec2& boxMin = enemy.boxMin;
         const ImVec2& boxMax = enemy.boxMax;
-        const ImU32 color = Fade(enemy.highlighted ? Aimbot::settings.targetHighlightColor : enemy.section->boxesColor, entry.opacity);
+        const ImU32 color = Fade(enemy.highlighted ? Aimbot::settings.targetHighlightColor
+            : GetEnemyColor(enemy.threat, enemy.info->visible, &ESP::ThreatColors::boxes, enemy.section->boxesColor), entry.opacity);
         const ImU32 outlineColor = Fade(enemy.section->boxesOutlineColor, entry.opacity);
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
         drawList->AddRect(ImVec2(boxMin.x - 1.0f, boxMin.y - 1.0f), ImVec2(boxMax.x + 1.0f, boxMax.y + 1.0f), outlineColor);
@@ -1027,12 +1053,14 @@ namespace
                 if (!to)
                     continue;
 
-                const ESP::AgentESPSection& section = from->visible || to->visible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
+                const bool isVisible = from->visible || to->visible;
+                const ESP::AgentESPSection& section = isVisible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
                 ImVec2 fromPos, toPos;
                 const bool isShown = parts ? parts->skeleton : section.PartsAt(info.distance).skeleton;
                 if (isShown
                     && GetBoneScreenPosition(info, (int)fromBone, fromPos) && GetBoneScreenPosition(info, (int)bones[i], toPos))
-                    ImGui::GetBackgroundDrawList()->AddLine(fromPos, toPos, Fade(section.skeletonColor, entry.opacity), section.skeletonThickness);
+                    ImGui::GetBackgroundDrawList()->AddLine(fromPos, toPos,
+                        Fade(GetEnemyColor(entry.enemy.threat, isVisible, &ESP::ThreatColors::skeletons, section.skeletonColor), entry.opacity), section.skeletonThickness);
 
                 fromBone = bones[i];
                 from = to;
