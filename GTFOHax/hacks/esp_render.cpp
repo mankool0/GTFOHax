@@ -34,7 +34,8 @@ namespace
 
     struct EnemyDetails
     {
-        Enemy::EnemyInfo* info = nullptr;
+        const Enemy::EnemyInfo* info = nullptr;
+        const Enemy::RenderFrame::Pose* pose = nullptr;
         const ESP::AgentESPSection* section = nullptr;
         EnemyParts parts;
         app::eEnemyType__Enum type = app::eEnemyType__Enum::Standard;
@@ -71,7 +72,7 @@ namespace
         ESP::Importance importance = ESP::Importance::Normal;
         bool awake = false;
         int rank = 0;         // which label gets the space
-        bool aimedAt = false; // closest to the crosshair
+        bool aimedAt = false; // for a moment already, so looking around doesn't change anything
         bool locked = false;  // the aimbot's target
         bool dimmed = false;  // because it's out of reach
         EnemyDetails enemy;   // only for enemies
@@ -87,6 +88,7 @@ namespace
         std::vector<Line> lowerLines;
         // With arranged labels, all of them are at labelPos instead
         bool arranged = false;
+        ImVec2 labelAnchor; // the middle of its lower edge for enemies, of its upper edge for items
         bool labelVisible = true;
         ImVec2 labelPos;
         ImVec2 labelSize;
@@ -295,20 +297,15 @@ namespace
 
     // ---- Enemies
 
-    bool GetBoneScreenPosition(Enemy::EnemyInfo& info, int bone, ImVec2& screenPos)
+    // Something right next to the camera would be far outside of the screen, and stretch the box and the skeleton
+    bool GetBoneScreenPosition(const Enemy::RenderFrame::Pose& pose, int bone, ImVec2& screenPos)
     {
-        if (!info.screenPositionsValid[bone])
-        {
-            if (!Math::WorldToScreen(info.bones[bone].position, info.screenPositions[bone]))
-                return false;
-            info.screenPositionsValid[bone] = true;
-        }
-        screenPos = info.screenPositions[bone];
-        return true;
+        constexpr float MIN_DEPTH = 0.3f;
+        return Math::WorldToScreen(pose.bones[bone], screenPos, MIN_DEPTH);
     }
 
     // Around all bones that are in front of the camera
-    bool GetBox(Enemy::EnemyInfo& info, ImVec2& boxMin, ImVec2& boxMax)
+    bool GetBox(const Enemy::EnemyInfo& info, const Enemy::RenderFrame::Pose& pose, ImVec2& boxMin, ImVec2& boxMax)
     {
         constexpr float FAR_AWAY = (std::numeric_limits<float>::max)();
         boxMin = ImVec2(FAR_AWAY, FAR_AWAY);
@@ -317,7 +314,7 @@ namespace
         for (int i = 0; i < 64; i++)
         {
             ImVec2 pos;
-            if (!info.hasBone[i] || !GetBoneScreenPosition(info, i, pos))
+            if (!info.hasBone[i] || !GetBoneScreenPosition(pose, i, pos))
                 continue;
             boxMin = ImVec2((std::min)(boxMin.x, pos.x), (std::min)(boxMin.y, pos.y));
             boxMax = ImVec2((std::max)(boxMax.x, pos.x), (std::max)(boxMax.y, pos.y));
@@ -354,17 +351,17 @@ namespace
         return agent.AI && (agent.AI->fields._.m_mode == app::AgentMode__Enum::Agressive || agent.AI->fields._.m_mode == app::AgentMode__Enum::Patrolling);
     }
 
-    void AddEnemy(Entries& entries, Enemy::EnemyInfo& info)
+    void AddEnemy(Entries& entries, const Enemy::EnemyInfo& info, const Enemy::RenderFrame::Pose& pose)
     {
         const ESP::AgentESPSection& section = info.visible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
         if (!info.enemyAgent->fields.m_alive || !section.show || (info.distance > section.renderDistance && !ESP::revealAll))
             return;
 
-        const Enemy::Bone* head = info.useFallback ? &info.fallbackBone : info.getBone(app::HumanBodyBones__Enum::Head);
-        if (!head)
+        constexpr auto HEAD = app::HumanBodyBones__Enum::Head;
+        if (!info.useFallback && !info.getBone(HEAD))
             return;
         ImVec2 headPos;
-        if (!Math::WorldToScreen(head->position, headPos))
+        if (!Math::WorldToScreen(info.useFallback ? pose.fallback : pose.bones[(int)HEAD], headPos))
             return;
 
         const app::eEnemyType__Enum type = info.enemyAgent->fields.EnemyData->fields._EnemyType_k__BackingField;
@@ -387,13 +384,14 @@ namespace
 
         EnemyDetails& enemy = entry.enemy;
         enemy.info = &info;
+        enemy.pose = &pose;
         enemy.section = &section;
         enemy.type = type;
         const auto* damage = reinterpret_cast<app::Dam_SyncedDamageBase*>(info.enemyAgent->fields.Damage);
         enemy.health = damage->fields._Health_k__BackingField;
         enemy.healthMax = damage->fields._HealthMax_k__BackingField;
         enemy.boxMin = enemy.boxMax = headPos;
-        enemy.hasBox = !info.useFallback && GetBox(info, enemy.boxMin, enemy.boxMax);
+        enemy.hasBox = !info.useFallback && GetBox(info, pose, enemy.boxMin, enemy.boxMax);
         entry.importance = isImportant ? ESP::Importance::High : ESP::Importance::Normal;
         entry.awake = awake;
         entry.locked = locked;
@@ -401,17 +399,19 @@ namespace
         enemy.highlighted = entry.locked && Aimbot::settings.targetHighlight;
     }
 
-    void CollectEnemies(Entries& entries, const Enemy::EnemyVec& enemies)
+    void CollectEnemies(Entries& entries, const Enemy::RenderFrame& frame)
     {
+        if (!frame.enemies)
+            return;
         // The closest one is drawn last, on top of the others
-        static std::vector<Enemy::EnemyInfo*> sorted;
+        static std::vector<std::pair<const Enemy::EnemyInfo*, const Enemy::RenderFrame::Pose*>> sorted;
         sorted.clear();
-        for (const auto& enemy : enemies)
-            sorted.push_back(enemy.get());
-        std::sort(sorted.begin(), sorted.end(), [](const Enemy::EnemyInfo* lhs, const Enemy::EnemyInfo* rhs) { return lhs->distance > rhs->distance; });
+        for (size_t i = 0; i < frame.enemies->size(); i++)
+            sorted.push_back({ (*frame.enemies)[i].get(), &frame.poses[i] });
+        std::sort(sorted.begin(), sorted.end(), [](const auto& lhs, const auto& rhs) { return lhs.first->distance > rhs.first->distance; });
 
-        for (Enemy::EnemyInfo* enemy : sorted)
-            AddEnemy(entries, *enemy);
+        for (const auto& [enemy, pose] : sorted)
+            AddEnemy(entries, *enemy, *pose);
     }
 
     // ---- Deciding what is shown
@@ -439,10 +439,14 @@ namespace
         return Fade(color, opacity * opacity);
     }
 
-    // Finds what is closest to the crosshair
+    // Finds what is closest to the crosshair. What it passes on the way to something else doesn't count, and what was
+    // aimed at stays for a moment.
     void FindFocus(Entries& entries)
     {
+        constexpr float AIM_TIME = 0.12f, KEEP_TIME = 0.3f;
         static const void* previous = nullptr;
+        static const void* current = nullptr;
+        static float aimTime = 0.0f, lostTime = 0.0f;
 
         const ImVec2 center(G::screenWidth / 2.0f, G::screenHeight / 2.0f);
         const float radius = FOCUS_RADIUS * G::screenHeight;
@@ -469,9 +473,15 @@ namespace
                 best = &entry;
             }
         }
-        if (best)
-            best->aimedAt = true;
-        previous = best ? best->id : nullptr;
+        const void* found = best ? best->id : nullptr;
+        const float deltaTime = ImGui::GetIO().DeltaTime;
+        aimTime = found && found == previous ? aimTime + deltaTime : 0.0f;
+        lostTime = found ? 0.0f : lostTime + deltaTime;
+        if ((found && aimTime >= AIM_TIME) || lostTime >= KEEP_TIME)
+            current = found;
+        previous = found;
+        for (Entry& entry : entries)
+            entry.aimedAt = current && entry.id == current;
     }
 
     // Never dimmed, and with its name
@@ -480,17 +490,23 @@ namespace
         return entry.aimedAt || entry.locked;
     }
 
+    bool ShowsAimDetails(const Entry& entry)
+    {
+        return ESP::declutter.aimDetails && entry.aimedAt;
+    }
+
     // With the settings of this section
     EnemyParts GetParts(const Entry& entry, const ESP::AgentESPSection& section)
     {
+        const float distance = ShowsAimDetails(entry) ? 0.0f : entry.distance;
         EnemyParts parts;
-        parts.box = section.box.IsShownAt(entry.distance);
-        parts.healthBar = section.healthBar.IsShownAt(entry.distance);
-        parts.skeleton = section.skeleton.IsShownAt(entry.distance);
-        parts.name = ESP::revealAll ? section.name.enabled : section.name.IsShownAt(entry.distance);
-        parts.type = section.type.IsShownAt(entry.distance);
-        parts.health = section.health.IsShownAt(entry.distance);
-        parts.distance = ESP::revealAll ? section.distance.enabled : section.distance.IsShownAt(entry.distance);
+        parts.box = section.box.IsShownAt(distance);
+        parts.healthBar = section.healthBar.IsShownAt(distance);
+        parts.skeleton = section.skeleton.IsShownAt(distance);
+        parts.name = ESP::revealAll ? section.name.enabled : section.name.IsShownAt(distance);
+        parts.type = section.type.IsShownAt(distance);
+        parts.health = section.health.IsShownAt(distance);
+        parts.distance = ESP::revealAll ? section.distance.enabled : section.distance.IsShownAt(distance);
         return parts;
     }
 
@@ -573,9 +589,7 @@ namespace
         int rank = (int)entry.importance * 10 + (entry.awake ? 5 : 0);
         if (entry.locked)
             rank += 400;
-        if (entry.aimedAt)
-            rank += 200;
-        if (entry.dimmed && !IsRevealed(entry))
+        if (entry.dimmed && !entry.locked)
             rank -= 1000; // everything else comes first
         return rank;
     }
@@ -630,7 +644,7 @@ namespace
             else
             {
                 const bool isFar = ESP::declutter.itemDots && !ESP::revealAll && entry.distance > ESP::declutter.itemDotDistance;
-                entry.dot = isFar && !revealed && entry.importance != ESP::Importance::High;
+                entry.dot = isFar && !ShowsAimDetails(entry) && entry.importance != ESP::Importance::High;
                 if (!entry.dot)
                     AddItemLines(entry);
             }
@@ -674,6 +688,51 @@ namespace
         }
     }
 
+    // The box is around everything an enemy moves, so its middle and its top are never still. The labels only follow the
+    // head exactly, and the rest slowly.
+    void FindLabelAnchors(Entries& entries)
+    {
+        struct State
+        {
+            ImVec2 offset; // from the head
+            unsigned lastFrame;
+        };
+        static std::unordered_map<const void*, State> states;
+        static unsigned frame = 0;
+        if (ESP::declutter.overlap == ESP::Overlap::Normal)
+        {
+            states.clear();
+            return;
+        }
+
+        frame++;
+        const float part = 1.0f - std::exp(-ImGui::GetIO().DeltaTime / 0.25f);
+        for (Entry& entry : entries)
+        {
+            ImVec2 upper, lower;
+            GetLabelAnchors(entry, upper, lower);
+            if (entry.kind == Entry::Kind::Item)
+            {
+                entry.labelAnchor = lower;
+                continue;
+            }
+            const ImVec2 offset(upper.x - entry.screenPos.x, upper.y - entry.screenPos.y);
+            const auto [state, isNew] = states.try_emplace(entry.id, State{ offset, frame });
+            ImVec2& shown = state->second.offset;
+            shown = ImVec2(shown.x + (offset.x - shown.x) * part, shown.y + (offset.y - shown.y) * part);
+            state->second.lastFrame = frame;
+            entry.labelAnchor = ImVec2(entry.screenPos.x + shown.x, entry.screenPos.y + shown.y);
+        }
+        std::erase_if(states, [](const auto& state) { return state.second.lastFrame != frame; });
+    }
+
+    void PlaceLabel(Entry& entry, const ImVec2& size)
+    {
+        const ImVec2& anchor = entry.labelAnchor;
+        entry.labelSize = size;
+        entry.labelPos = ImVec2(anchor.x - size.x / 2.0f, entry.kind == Entry::Kind::Enemy ? anchor.y - size.y : anchor.y);
+    }
+
     // Where the label is if all of its lines are in one place and nothing is in the way
     void PlaceLabel(Entry& entry)
     {
@@ -685,11 +744,7 @@ namespace
                 entry.labelSize = ImVec2((std::max)(entry.labelSize.x, size.x), entry.labelSize.y + size.y);
             }
 
-        ImVec2 upper, lower;
-        GetLabelAnchors(entry, upper, lower);
-        entry.labelPos = entry.kind == Entry::Kind::Enemy
-            ? ImVec2(upper.x - entry.labelSize.x / 2.0f, upper.y - entry.labelSize.y)
-            : ImVec2(lower.x - entry.labelSize.x / 2.0f, lower.y);
+        PlaceLabel(entry, entry.labelSize);
     }
 
     // ---- Combined labels
@@ -758,14 +813,14 @@ namespace
     }
 
     // Enemies whose labels would cover each other get one label together, and so do items. It's the one of the closest
-    // of them. While one of them is aimed at, all of them have their own label.
+    // of them. What is aimed at has its own label on top of that, and nothing else changes.
     void CombineLabels(Entries& entries)
     {
         struct State
         {
             const void* leader = nullptr;
-            bool isSplit = false;
-            float aimTime = 0.0f; // how long one of its members has been aimed at
+            ImVec2 size; // of its own label, without what is added while it's aimed at
+            float apartTime = 0.0f; // how long its label hasn't been in the way of the leader's
             unsigned lastFrame = 0;
         };
         using Group = std::vector<Entry*>; // the first one is the leader
@@ -785,12 +840,21 @@ namespace
             if (entry.importance == ESP::Importance::High || entry.locked || !entry.note.empty() || (entry.upperLines.empty() && entry.lowerLines.empty()))
                 continue;
             PlaceLabel(entry);
+            // Aiming at something doesn't change the groups
+            if (entry.aimedAt)
+            {
+                const auto known = states.find(entry.id);
+                if (known == states.end())
+                    continue;
+                PlaceLabel(entry, known->second.size);
+            }
             const ImVec2 end(entry.labelPos.x + entry.labelSize.x, entry.labelPos.y + entry.labelSize.y);
             if (end.x < 0.0f || end.y < 0.0f || entry.labelPos.x > G::screenWidth || entry.labelPos.y > G::screenHeight)
                 continue;
             // Two that are almost equally far away shouldn't take turns as the leader
             State& state = states[entry.id];
             candidates.push_back({ entry.distance * (state.leader == entry.id ? 0.8f : 1.0f), &entry });
+            state.size = entry.labelSize;
             state.lastFrame = frame;
         }
         std::erase_if(states, [](const auto& state) { return state.second.lastFrame != frame; });
@@ -802,6 +866,8 @@ namespace
                 && a.labelPos.y < b.labelPos.y + b.labelSize.y + margin && b.labelPos.y < a.labelPos.y + a.labelSize.y + margin;
         };
         const float leaveMargin = ImGui::GetFontSize();
+        constexpr float LEAVE_TIME = 0.5f;
+        const float deltaTime = ImGui::GetIO().DeltaTime;
         std::vector<Group> groups;
         for (const auto& [distance, entry] : candidates)
         {
@@ -813,46 +879,40 @@ namespace
                 if (leader.kind != entry->kind || leader.dimmed != entry->dimmed)
                     continue;
                 const bool wasThere = state.leader == leader.id;
-                if (overlaps(leader, *entry, wasThere ? leaveMargin : 0.0f) && (!found || wasThere))
+                bool belongs = overlaps(leader, *entry, wasThere ? leaveMargin : 0.0f);
+                if (wasThere)
+                {
+                    state.apartTime = belongs ? 0.0f : state.apartTime + deltaTime;
+                    belongs |= state.apartTime < LEAVE_TIME && overlaps(leader, *entry, leaveMargin * 4.0f);
+                }
+                if (belongs && (!found || wasThere))
                     found = &group;
             }
             if (!found)
                 found = &groups.emplace_back();
             found->push_back(entry);
+            if (state.leader != found->front()->id)
+                state.apartTime = 0.0f;
             state.leader = found->front()->id;
         }
 
         for (const Group& group : groups)
         {
-            // Looking around shouldn't split everything on the way, and what is split can be left for a moment
-            constexpr float SPLIT_TIME = 0.15f;
-            const float deltaTime = ImGui::GetIO().DeltaTime;
-            const bool aimedAt = std::any_of(group.begin(), group.end(), [](const Entry* member) { return member->aimedAt; });
-            Entry& leader = *group.front();
-            State& state = states[leader.id];
-            state.aimTime = std::clamp(state.aimTime + (aimedAt ? deltaTime : -deltaTime / 2.0f), 0.0f, SPLIT_TIME);
-            if (state.aimTime <= 0.0f)
-                state.isSplit = false;
-            else if (state.aimTime >= SPLIT_TIME)
-                state.isSplit = true;
             if (group.size() < 2)
                 continue;
-
-            if (state.isSplit)
+            Entry& leader = *group.front();
+            if (!leader.aimedAt)
             {
-                for (Entry* member : group)
-                    member->rank += 100;
-                continue;
+                std::vector<Line>& lines = leader.kind == Entry::Kind::Enemy ? leader.upperLines : leader.lowerLines;
+                lines.clear();
+                for (std::string& text : GetCombinedText(group))
+                    lines.push_back({ std::move(text), leader.color });
             }
-            std::vector<Line>& lines = leader.kind == Entry::Kind::Enemy ? leader.upperLines : leader.lowerLines;
-            lines.clear();
-            for (std::string& text : GetCombinedText(group))
-                lines.push_back({ std::move(text), leader.color });
             for (Entry* member : group)
             {
                 leader.rank = (std::max)(leader.rank, member->rank);
                 member->dot |= !ShowsBody(*member);
-                if (member == &leader)
+                if (member == &leader || member->aimedAt)
                     continue;
                 member->upperLines.clear();
                 member->lowerLines.clear();
@@ -882,6 +942,7 @@ namespace
             label.pos = entry.labelPos;
             label.size = entry.labelSize;
             label.priority = entry.rank;
+            label.onTop = entry.aimedAt;
             label.distance = entry.distance;
             owners.push_back(&entry);
         }
@@ -934,10 +995,7 @@ namespace
     {
         if (!entry.arranged || !entry.labelVisible || entry.labelSize.y <= 0.0f)
             return;
-        ImVec2 target, lower;
-        GetLabelAnchors(entry, target, lower);
-        if (entry.kind == Entry::Kind::Item)
-            target = entry.screenPos;
+        const ImVec2 target = entry.kind == Entry::Kind::Item ? entry.screenPos : entry.labelAnchor;
         const float top = entry.labelPos.y + entry.labelOffset;
         const float bottom = top + entry.labelSize.y;
         const float start = bottom < target.y ? bottom : top;
@@ -998,7 +1056,8 @@ namespace
     // The settings depend on the visibility of each limb
     void DrawSkeleton(const Entry& entry)
     {
-        Enemy::EnemyInfo& info = *entry.enemy.info;
+        const Enemy::EnemyInfo& info = *entry.enemy.info;
+        const Enemy::RenderFrame::Pose& pose = *entry.enemy.pose;
         for (const auto& bones : Enemy::skeletonBones)
         {
             // Missing bones are skipped, but without the first one the whole limb is
@@ -1014,7 +1073,7 @@ namespace
                 const ESP::AgentESPSection& section = isVisible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
                 ImVec2 fromPos, toPos;
                 if (GetParts(entry, section).skeleton
-                    && GetBoneScreenPosition(info, (int)fromBone, fromPos) && GetBoneScreenPosition(info, (int)bones[i], toPos))
+                    && GetBoneScreenPosition(pose, (int)fromBone, fromPos) && GetBoneScreenPosition(pose, (int)bones[i], toPos))
                     ImGui::GetBackgroundDrawList()->AddLine(fromPos, toPos, Fade(section.skeletonColor, entry.opacity), section.skeletonThickness);
 
                 fromBone = bones[i];
@@ -1116,22 +1175,22 @@ void RenderESP()
     if (G::screenWidth <= 0 || G::screenHeight <= 0)
         return;
 
-    {
-        std::lock_guard<std::mutex> lock(G::matrixMtx);
-        G::renderViewMatrix = G::viewMatrix;
-    }
+    const std::shared_ptr<const Enemy::RenderFrame> frame = Enemy::renderFrame.load(); // the entries point into it
+    if (!frame)
+        return;
+    G::renderViewMatrix = frame->viewMatrix;
 
     static Entries entries;
     entries.clear();
-    const std::shared_ptr<Enemy::EnemyVec> enemies = Enemy::enemiesReady.load(); // the entries point into it
-    if (enemies && ESP::enemyESP.toggleKey.isToggled())
-        CollectEnemies(entries, *enemies);
+    if (ESP::enemyESP.toggleKey.isToggled())
+        CollectEnemies(entries, *frame);
     if (ESP::worldESPToggleKey.isToggled())
         CollectItems(entries);
     ImGui::PushFont(G::espFont);
     FindFocus(entries);
     ApplyDetail(entries);
     SmoothOpacity(entries);
+    FindLabelAnchors(entries);
     CombineLabels(entries);
     ArrangeLabels(entries);
     Draw(entries);

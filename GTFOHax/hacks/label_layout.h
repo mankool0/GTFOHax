@@ -3,7 +3,8 @@
 #include <unordered_map>
 #include <vector>
 
-// Decides which labels are shown, and moves them so that they don't cover each other
+// Decides which labels are shown, and moves them so that they don't cover each other. A label that jumps around is worse
+// than one that isn't in the best place, so they stay where they are for as long as possible.
 class LabelLayout
 {
 public:
@@ -21,6 +22,7 @@ public:
         ImVec2 size;
         int priority = 0;
         float distance = 0.0f; // the closer one wins if the priority is the same
+        bool onTop = false;    // always shown. It hides what it covers, but doesn't move it.
 
         // Results
         bool visible = true;
@@ -36,6 +38,7 @@ private:
         bool onScreen = false;
         float target = 0.0f; // the offset it was given
         float shown = 0.0f;  // follows the target smoothly
+        float waited = 0.0f; // how long there has been a better place for it
         unsigned lastFrame = 0;
     };
 

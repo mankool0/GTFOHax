@@ -1,4 +1,5 @@
 #include "enemy.h"
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <unordered_map>
@@ -48,6 +49,8 @@ namespace Enemy
 
     std::atomic<std::shared_ptr<EnemyVec>> enemies;
     std::atomic<std::shared_ptr<EnemyVec>> enemiesReady;
+    std::atomic<std::shared_ptr<const RenderFrame>> renderFrame;
+    static std::array<std::shared_ptr<RenderFrame>, 4> g_renderFrames; // reused
     std::map<std::string, int> enemyIDs;
     std::vector<std::string> enemyNames;
 
@@ -399,6 +402,7 @@ namespace Enemy
 
                     Bone bone;
                     app::Transform_get_position_Injected(boneTransform, &bone.position, NULL);
+                    bone.transform = boneTransform;
 
                     app::Dam_EnemyDamageLimb* matchedLimb = cacheEntry.boneLimb[idx];
                     if (matchedLimb == nullptr && !cacheEntry.boneLimbResolved[idx])
@@ -716,6 +720,64 @@ namespace Enemy
         enemiesReady.store(snapshot);
     }
 
+    // Like op_Implicit, but cheap enough for every bone
+    static bool IsUnityObjectAlive(const void* object)
+    {
+        return object && reinterpret_cast<const app::Object_1*>(object)->fields.m_CachedPtr;
+    }
+
+    // Generous, because only the position of its feet is known
+    static bool CanBeOnScreen(const app::Vector3& pos, const app::Matrix4x4& m)
+    {
+        constexpr float SIZE = 8.0f;
+        const float depth = m.m30 * pos.x + m.m31 * pos.y + m.m32 * pos.z + m.m33;
+        const float x = m.m00 * pos.x + m.m01 * pos.y + m.m02 * pos.z + m.m03;
+        const float zoom = std::sqrt(m.m00 * m.m00 + m.m01 * m.m01 + m.m02 * m.m02);
+        return depth > -SIZE && std::abs(x) < (std::max)(depth, 0.0f) + SIZE * (zoom + 1.0f);
+    }
+
+    void CaptureRenderFrame(const app::Matrix4x4& viewMatrix)
+    {
+        std::shared_ptr<RenderFrame> frame;
+        for (auto& candidate : g_renderFrames)
+        {
+            if (!candidate)
+                candidate = std::make_shared<RenderFrame>();
+            // Nobody else can get one that isn't in renderFrame
+            if (candidate.use_count() == 1)
+            {
+                std::atomic_thread_fence(std::memory_order_acquire);
+                frame = candidate;
+                break;
+            }
+        }
+        if (!frame)
+            frame = std::make_shared<RenderFrame>();
+
+        frame->viewMatrix = viewMatrix;
+        frame->enemies = ESP::enemyESP.toggleKey.isToggled() ? enemiesReady.load() : nullptr;
+        frame->poses.resize(frame->enemies ? frame->enemies->size() : 0);
+        for (size_t i = 0; i < frame->poses.size(); i++)
+        {
+            const EnemyInfo& info = *(*frame->enemies)[i];
+            RenderFrame::Pose& pose = frame->poses[i];
+            const bool isAlive = IsUnityObjectAlive(info.enemyAgent) && info.enemyAgent->fields.m_alive;
+            const bool isRead = isAlive && CanBeOnScreen(info.enemyAgent->fields._.m_position, viewMatrix);
+            pose.fallback = isAlive ? info.enemyAgent->fields._.m_position : info.fallbackBone.position;
+            for (const auto boneType : WantedBones)
+            {
+                const int bone = static_cast<int>(boneType);
+                if (!info.hasBone[bone])
+                    continue;
+                if (isRead && IsUnityObjectAlive(info.bones[bone].transform))
+                    app::Transform_get_position_Injected(info.bones[bone].transform, &pose.bones[bone], NULL);
+                else
+                    pose.bones[bone] = info.bones[bone].position;
+            }
+        }
+        renderFrame.store(std::move(frame));
+    }
+
     void RefreshEnemyAgents()
     {
         static std::once_flag s_startOnce;
@@ -746,6 +808,9 @@ namespace Enemy
     {
         enemies.store(nullptr);
         enemiesReady.store(nullptr);
+        renderFrame.store(nullptr);
+        for (auto& frame : g_renderFrames)
+            frame.reset();
         linecastCache.clear();
         g_gameVisCache.clear();
     }

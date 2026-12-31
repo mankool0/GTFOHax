@@ -1843,10 +1843,10 @@ static void CaptureCamera()
     G::cameraFov = app::Camera_get_fieldOfView(G::mainCamera, NULL);
     G::cameraAspect = app::Camera_get_aspect(G::mainCamera, NULL);
 
-    std::lock_guard<std::mutex> lock(G::matrixMtx);
     G::w2CamMatrix = app::Camera_get_worldToCameraMatrix(G::mainCamera, NULL);
     G::projMatrix = app::Camera_get_projectionMatrix(G::mainCamera, NULL);
     G::viewMatrix = Math::MatrixMult(G::projMatrix, G::w2CamMatrix);
+    Enemy::CaptureRenderFrame(G::viewMatrix);
 }
 
 void Hooks::hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method)

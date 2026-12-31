@@ -240,6 +240,7 @@ namespace
         v("ItemDotDistance", settings.itemDotDistance);
         v("Overlap", settings.overlap);
         v("OutOfReach", settings.outOfReach);
+        v("AimDetails", settings.aimDetails);
     }
 
     template <typename V>
@@ -664,7 +665,7 @@ namespace Config
         {
             baseDir = fs::current_path();
             defaults = Snapshot();
-            ESP::declutter = { .itemDots = true, .overlap = ESP::Overlap::Combine, .outOfReach = ESP::OutOfReach::Dimmed };
+            ESP::declutter = { .itemDots = true, .overlap = ESP::Overlap::Combine, .outOfReach = ESP::OutOfReach::Dimmed, .aimDetails = true };
             for (ESP::AgentESPSection* section : { &ESP::enemyESP.visibleSec, &ESP::enemyESP.nonVisibleSec })
             {
                 section->box.maxDistance = section->type.maxDistance = section->health.maxDistance = 25;

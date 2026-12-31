@@ -11,6 +11,7 @@ namespace Enemy
     struct Bone
     {
         app::Vector3 position = app::Vector3(0.0f, 0.0f, 0.0f);
+        app::Transform* transform = nullptr; // only for the bones of the skeleton
         bool visible = false;
         bool active = false;      // Main-thread verified: not destroyed, GO active, Collider enabled, non-empty bounds
         bool damageable = false;
@@ -107,9 +108,6 @@ namespace Enemy
         
         Bone bones[64];
         bool hasBone[64];
-        
-        ImVec2 screenPositions[64];
-        bool screenPositionsValid[64];
 
         Bone damageableBones[MAX_DAMAGEABLE_BONES];
         int  damageableBoneCount;
@@ -125,7 +123,6 @@ namespace Enemy
                       bodyCenter(0.0f, 0.0f, 0.0f), distance(0), useFallback(false), damageableBoneCount(0)
         {
             memset(hasBone, 0, sizeof(hasBone));
-            memset(screenPositionsValid, 0, sizeof(screenPositionsValid));
         }
 
         void reset()
@@ -142,8 +139,7 @@ namespace Enemy
             damageableBoneCount = 0;
             enemyObjectName.clear();
             memset(hasBone, 0, sizeof(hasBone));
-            memset(screenPositionsValid, 0, sizeof(screenPositionsValid));
-            // bones[] / damageableBones[] / fallbackBone / screenPositions[]
+            // bones[] / damageableBones[] / fallbackBone
             // are written before being read again, so no reset needed here.
         }
 
@@ -159,6 +155,26 @@ namespace Enemy
     using EnemyVec = std::vector<std::shared_ptr<EnemyInfo>>;
     extern std::atomic<std::shared_ptr<EnemyVec>> enemies;      // pending: background thread (positions only)
     extern std::atomic<std::shared_ptr<EnemyVec>> enemiesReady; // ready: game thread visibility-annotated
+
+    // Where everything is in one frame of the game. The refresh thread reads the bones while the game animates them, so
+    // they are read again here, at the same moment as the camera. With anything else, boxes stretch and trail behind.
+    struct RenderFrame
+    {
+        struct Pose
+        {
+            app::Vector3 bones[64]; // the ones that hasBone is set for
+            app::Vector3 fallback;
+        };
+
+        app::Matrix4x4 viewMatrix;
+        std::shared_ptr<EnemyVec> enemies; // may be null
+        std::vector<Pose> poses;           // one for each enemy
+    };
+    extern std::atomic<std::shared_ptr<const RenderFrame>> renderFrame;
+
+    // On the main thread, after the game has animated the enemies and moved the camera
+    void CaptureRenderFrame(const app::Matrix4x4& viewMatrix);
+
     extern std::map<std::string, int> enemyIDs;
     extern std::vector<std::string> enemyNames;
     

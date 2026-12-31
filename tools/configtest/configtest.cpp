@@ -100,16 +100,16 @@ static std::map<std::string, std::function<void()>> tests = {
 { "declutter", [] {
     WriteText(DEFAULT, Fixture()); // the new features are off, so everything looks like it did before
     Config::Load();
-    CHECK(!ESP::declutter.itemDots && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
+    CHECK(!ESP::declutter.itemDots && !ESP::declutter.aimDetails && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
     CHECK(ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
-    ESP::declutter = { true, 80, ESP::Overlap::MoveApart, ESP::OutOfReach::Hidden };
+    ESP::declutter = { true, 80, ESP::Overlap::MoveApart, ESP::OutOfReach::Hidden, true };
     ESP::espItemsMap["KEYCARD"]->importance = ESP::Importance::Low;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 60);
+    CHECK(Config::Switch("") && !ESP::declutter.itemDots && !ESP::declutter.aimDetails && ESP::declutter.itemDotDistance == 60);
     CHECK(ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(Config::Switch("New look") && ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 80);
+    CHECK(Config::Switch("New look") && ESP::declutter.itemDots && ESP::declutter.aimDetails && ESP::declutter.itemDotDistance == 80);
     CHECK(ESP::declutter.overlap == ESP::Overlap::MoveApart && ESP::declutter.outOfReach == ESP::OutOfReach::Hidden);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low);
     // Values that don't exist
@@ -186,7 +186,7 @@ static std::map<std::string, std::function<void()>> tests = {
 } },
 { "new_install", [] {
     Config::Load();
-    CHECK(ESP::declutter.itemDots && ESP::declutter.overlap == ESP::Overlap::Combine && ESP::declutter.outOfReach == ESP::OutOfReach::Dimmed && !Config::HasUnsavedChanges());
+    CHECK(ESP::declutter.itemDots && ESP::declutter.aimDetails && ESP::declutter.overlap == ESP::Overlap::Combine && ESP::declutter.outOfReach == ESP::OutOfReach::Dimmed && !Config::HasUnsavedChanges());
     CHECK(ESP::enemyESP.visibleSec.box.maxDistance == 25 && ESP::enemyESP.nonVisibleSec.skeleton.maxDistance == 60 && ESP::enemyESP.visibleSec.name.maxDistance == ESP::EnemyPart::NO_LIMIT);
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look

@@ -444,6 +444,7 @@ namespace ESP
         int itemDotDistance = 60;
         Overlap overlap = Overlap::Normal;
         OutOfReach outOfReach = OutOfReach::Normal;
+        bool aimDetails = false; // what is aimed at shows everything that is turned on, at any distance
     };
 
     extern std::map<std::string, std::string> espItemsReverse;

@@ -25,7 +25,6 @@ namespace G {
     std::mutex worldBulkheadMtx;
     std::mutex imguiMtx;
     std::mutex enemyAimMtx;
-    std::mutex matrixMtx;
     std::shared_mutex levelMtx;
 
     std::atomic<bool> initialized{ false };

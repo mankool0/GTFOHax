@@ -521,6 +521,7 @@ static void RenderDeclutter(ESP::Declutter& settings)
         { "esp_out_of_reach_dimmed", ESP::OutOfReach::Dimmed }, { "esp_out_of_reach_hidden", ESP::OutOfReach::Hidden } });
     FeatureSwitch("esp_item_dots", settings.itemDots);
     FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", settings.itemDotDistance, 10, 250, settings.itemDots);
+    FeatureSwitch("esp_aim_details", settings.aimDetails);
 }
 
 void RenderTabESP()

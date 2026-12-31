@@ -51,7 +51,6 @@ namespace G {
     extern std::mutex worldBulkheadMtx;
     extern std::mutex imguiMtx;
     extern std::mutex enemyAimMtx;
-    extern std::mutex matrixMtx;
 
     // Held shared by RenderESP and the enemy refresh thread while they read level objects (only if inLevel),
     // and exclusively to clear inLevel. See hkGameStateManager_ChangeState.
