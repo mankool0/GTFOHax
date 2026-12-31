@@ -3,20 +3,23 @@
 #include "hacks/aimbot.h"
 #include "hacks/enemy.h"
 #include "hacks/esp.h"
+#include "hacks/grouping.h"
 #include "hacks/label_layout.h"
 #include "i18n/i18n.h"
 #include "utils/math.h"
 #include <helpers.h>
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <string>
 #include <vector>
 
 // Everything the ESP shows goes through one list. Collect* add what is in range and in front of the camera, in the
-// order it is drawn in. FindFocus, ApplyDetail and ArrangeLabels decide how much of it is shown and where, and Draw
-// draws it.
+// order it is drawn in. FindFocus, GroupEntries, ApplyDetail and ArrangeLabels decide how much of it is shown and where,
+// and Draw draws it.
 namespace
 {
     struct EnemyDetails
@@ -52,13 +55,20 @@ namespace
         std::string shortName;
         std::string note; // shown below the name
         float distance = 0.0f;
+        app::Vector3 position;
+        bool inFront = true; // of the camera. What isn't only counts for its group.
         ImVec2 screenPos;
         ImU32 color = 0;
         ImU32 outlineColor = 0;
         int priority = 0;
+        int importance = 0;   // the part of the priority that doesn't change while playing
         bool aimedAt = false; // closest to the crosshair
         bool locked = false;  // the aimbot's target
         EnemyDetails enemy;   // only for enemies
+
+        bool isGroup = false;   // the label of a group, its members are in the list too
+        bool grouped = false;   // a member of a group that is shown as one
+        bool ungrouped = false; // a member of a group that is aimed at, so all of them are shown again
 
         bool dot = false;
         float opacity = 1.0f;
@@ -85,24 +95,35 @@ namespace
         return settings.enabled && distance <= settings.renderDistance;
     }
 
-    // Objects without a position are at the origin
-    bool GetScreenPosition(const app::Vector3& position, ImVec2& screenPos)
+    struct Place
+    {
+        app::Vector3 position;
+        bool inFront;
+        ImVec2 screenPos;
+    };
+
+    // Returns false if nothing can be shown there. Objects without a position are at the origin.
+    bool GetPlace(const app::Vector3& position, Place& place)
     {
         if (position.x == 0.0f && position.y == 0.0f && position.z == 0.0f)
             return false;
-        return Math::WorldToScreen(position, screenPos);
+        place.position = position;
+        place.inFront = Math::WorldToScreen(position, place.screenPos);
+        return place.inFront || ESP::declutter.itemGroups.enabled;
     }
 
-    Entry& AddItem(Entries& entries, const void* id, const ESP::WorldESPItem& settings, const ImVec2& screenPos, float distance, std::string name)
+    Entry& AddItem(Entries& entries, const void* id, const ESP::WorldESPItem& settings, const Place& place, float distance, std::string name)
     {
         Entry& entry = entries.emplace_back();
         entry.id = id;
         entry.name = std::move(name);
         entry.distance = distance;
-        entry.screenPos = screenPos;
+        entry.position = place.position;
+        entry.inFront = place.inFront;
+        entry.screenPos = place.screenPos;
         entry.color = ImGui::GetColorU32(settings.renderColor);
         entry.outlineColor = ImGui::GetColorU32(settings.outlineColor);
-        entry.priority = settings.priority;
+        entry.priority = entry.importance = settings.priority;
         return entry;
     }
 
@@ -114,8 +135,8 @@ namespace
         if (!item.pickupItem || item.state.status != app::ePickupItemStatus__Enum::PlacedInLevel)
             return;
 
-        ImVec2 screenPos;
-        if (!GetScreenPosition(item.state.placement.position, screenPos))
+        Place place;
+        if (!GetPlace(item.state.placement.position, place))
             return;
 
         std::string name = il2cppi_to_string(item.pickupItem->fields.item->fields._PublicName_k__BackingField);
@@ -136,7 +157,7 @@ namespace
             if (reported.insert(name).second)
                 il2cppi_log_write("ERROR: " + name + " does not exist in espItemsMap. Please report this.");
 #ifdef _DEBUG
-            AddItem(entries, item.pickupItem, ESP::WorldESPItem(), screenPos, item.distance, name);
+            AddItem(entries, item.pickupItem, ESP::WorldESPItem(), place, item.distance, name);
 #endif
             return;
         }
@@ -148,7 +169,7 @@ namespace
             name = code;
         else if (!terminalKey.empty())
             name = terminalKey;
-        Entry& entry = AddItem(entries, item.pickupItem, *settings->second, screenPos, item.distance, std::move(name));
+        Entry& entry = AddItem(entries, item.pickupItem, *settings->second, place, item.distance, std::move(name));
         // The number on a key says which door it's for; for all others, what it is matters more
         if (code != "KEYCARD" && code != "BULKHEAD_KEY")
             if (const auto known = ESP::espItems.find(code); known != ESP::espItems.end())
@@ -159,10 +180,10 @@ namespace
     template <typename F>
     Entry* AddObject(Entries& entries, const void* id, const ESP::WorldESPItem& settings, const app::Vector3& position, float distance, F getName)
     {
-        ImVec2 screenPos;
-        if (!IsInRange(settings, distance) || !GetScreenPosition(position, screenPos))
+        Place place;
+        if (!IsInRange(settings, distance) || !GetPlace(position, place))
             return nullptr;
-        return &AddItem(entries, id, settings, screenPos, distance, getName());
+        return &AddItem(entries, id, settings, place, distance, getName());
     }
 
     const char* GetArtifactCode(app::ArtifactCategory__Enum category)
@@ -301,16 +322,16 @@ namespace
         return name;
     }
 
-    int GetEnemyPriority(const app::EnemyAgent__Fields& agent, app::eEnemyType__Enum type)
+    int GetEnemyImportance(const app::EnemyAgent__Fields& agent, app::eEnemyType__Enum type)
     {
         const size_t index = (size_t)type;
-        int priority = index < ESP::declutter.enemyPriorities.size() ? ESP::declutter.enemyPriorities[index] : 0;
-        const app::AgentMode__Enum mode = agent.AI ? agent.AI->fields._.m_mode : app::AgentMode__Enum::Off;
-        if (agent._IsScout_k__BackingField)
-            priority += ESP::declutter.scoutBoost;
-        if (mode == app::AgentMode__Enum::Agressive)
-            priority += ESP::declutter.awakeBoost;
-        return priority;
+        const int priority = index < ESP::declutter.enemyPriorities.size() ? ESP::declutter.enemyPriorities[index] : 0;
+        return priority + (agent._IsScout_k__BackingField ? ESP::declutter.scoutBoost : 0);
+    }
+
+    bool IsAwake(const app::EnemyAgent__Fields& agent)
+    {
+        return agent.AI && agent.AI->fields._.m_mode == app::AgentMode__Enum::Agressive;
     }
 
     void AddEnemy(Entries& entries, Enemy::EnemyInfo& info)
@@ -320,8 +341,11 @@ namespace
             return;
 
         const Enemy::Bone* head = info.useFallback ? &info.fallbackBone : info.getBone(app::HumanBodyBones__Enum::Head);
+        if (!head)
+            return;
         ImVec2 headPos;
-        if (!head || !Math::WorldToScreen(head->position, headPos))
+        const bool inFront = Math::WorldToScreen(head->position, headPos);
+        if (!inFront && !ESP::declutter.enemyGroups.enabled)
             return;
 
         Entry& entry = entries.emplace_back();
@@ -330,6 +354,8 @@ namespace
         entry.name = GetEnemyName(info);
         entry.shortName = GetShortEnemyName(entry.name);
         entry.distance = info.distance;
+        entry.position = head->position;
+        entry.inFront = inFront;
         entry.screenPos = headPos;
         entry.color = ImGui::GetColorU32(section.textColor);
         entry.outlineColor = ImGui::GetColorU32(section.textOutlineColor);
@@ -342,8 +368,9 @@ namespace
         enemy.health = damage->fields._Health_k__BackingField;
         enemy.healthMax = damage->fields._HealthMax_k__BackingField;
         enemy.boxMin = enemy.boxMax = headPos;
-        enemy.hasBox = !info.useFallback && GetBox(info, enemy.boxMin, enemy.boxMax);
-        entry.priority = GetEnemyPriority(info.enemyAgent->fields, enemy.type);
+        enemy.hasBox = inFront && !info.useFallback && GetBox(info, enemy.boxMin, enemy.boxMax);
+        entry.importance = GetEnemyImportance(info.enemyAgent->fields, enemy.type);
+        entry.priority = entry.importance + (IsAwake(info.enemyAgent->fields) ? ESP::declutter.awakeBoost : 0);
         entry.locked = Aimbot::settings.toggleKey.isToggled() && Aimbot::IsLockedTarget(info.enemyAgent);
         enemy.highlighted = entry.locked && Aimbot::settings.targetHighlight;
     }
@@ -388,6 +415,8 @@ namespace
         Entry* best = nullptr;
         for (Entry& entry : entries)
         {
+            if (!entry.inFront)
+                continue;
             const bool isEnemy = entry.kind == Entry::Kind::Enemy;
             const ImVec2& min = isEnemy ? entry.enemy.boxMin : entry.screenPos;
             const ImVec2& max = isEnemy ? entry.enemy.boxMax : entry.screenPos;
@@ -431,6 +460,13 @@ namespace
         return std::to_string(llround(distance)) + "m";
     }
 
+    // Whether an enemy can be seen without its label
+    bool ShowsBody(const Entry& entry)
+    {
+        const ESP::EnemyParts& parts = entry.enemy.parts;
+        return entry.kind == Entry::Kind::Enemy && entry.enemy.hasBox && (parts.box || parts.healthBar || parts.skeleton);
+    }
+
     void AddItemLines(Entry& entry)
     {
         const bool useShortName = ESP::declutter.shortItemLabels && !IsRevealed(entry) && !entry.shortName.empty();
@@ -470,6 +506,196 @@ namespace
         addLine(parts.type ? GetEnemyTypeText(enemy.type) : "", parts.health ? health + " " + I18N::T("ingame_hp") : "");
     }
 
+    // ---- Groups
+
+    const std::string& GetGroupName(const Entry& entry)
+    {
+        return entry.shortName.empty() ? entry.name : entry.shortName;
+    }
+
+    bool CanBeGrouped(const Entry& entry, const ESP::GroupSettings& settings)
+    {
+        if (entry.importance >= settings.separatePriority || !entry.note.empty())
+            return false;
+        if (entry.kind == Entry::Kind::Item)
+            return true;
+        const ESP::EnemyParts& parts = entry.enemy.section->PartsAt(entry.distance);
+        return entry.enemy.section->showInfo && (parts.name || parts.distance);
+    }
+
+    // "6x Striker, Shooter [70m]" or "Ammo Pack x2, MediPack [18m]". The most important ones are first.
+    std::vector<std::string> GetGroupText(const std::vector<const Entry*>& members, float distance)
+    {
+        struct Type
+        {
+            const std::string* name;
+            int count;
+            int importance;
+        };
+        const bool isEnemy = members.front()->kind == Entry::Kind::Enemy;
+        bool showName = !isEnemy, showDistance = !isEnemy;
+        std::vector<Type> types;
+        for (const Entry* member : members)
+        {
+            const std::string& name = GetGroupName(*member);
+            auto type = std::find_if(types.begin(), types.end(), [&](const Type& type) { return *type.name == name; });
+            if (type == types.end())
+                type = types.insert(type, { &name, 0, member->importance });
+            type->count++;
+            type->importance = (std::max)(type->importance, member->importance);
+            if (isEnemy)
+            {
+                const ESP::EnemyParts& parts = member->enemy.section->PartsAt(member->distance);
+                showName |= parts.name;
+                showDistance |= parts.distance;
+            }
+        }
+        std::sort(types.begin(), types.end(), [](const Type& lhs, const Type& rhs) {
+            return lhs.importance != rhs.importance ? lhs.importance > rhs.importance : lhs.count != rhs.count ? lhs.count > rhs.count : *lhs.name < *rhs.name;
+        });
+
+        std::vector<std::string> lines(1);
+        if (!showName)
+            lines.back() = std::to_string(members.size()) + "x";
+        else
+        {
+            constexpr size_t MAX_LINE = 36;
+            for (const Type& type : types)
+            {
+                std::string part = *type.name;
+                if (type.count > 1)
+                    part = isEnemy ? std::to_string(type.count) + "x " + part : part + " x" + std::to_string(type.count);
+                if (!lines.back().empty())
+                {
+                    lines.back() += ",";
+                    if (lines.back().size() + part.size() > MAX_LINE)
+                        lines.emplace_back();
+                    else
+                        lines.back() += " ";
+                }
+                lines.back() += part;
+            }
+        }
+        if (showDistance)
+        {
+            const bool isShort = isEnemy ? ESP::declutter.shortEnemyLabels : ESP::declutter.shortItemLabels;
+            lines.back() += isShort ? " " + DistanceText(distance) : " [" + DistanceText(distance) + "]";
+        }
+        return lines;
+    }
+
+    // Decides whether the group is shown as one
+    void UpdateGroup(Grouping::Group& group, const ESP::GroupSettings& settings, float distance, bool aimedAt)
+    {
+        // It's shown separately again a bit closer than where it was put together
+        const float startDistance = settings.startDistance * (group.collapsed ? 0.9f : 1.0f);
+        group.collapsed = (int)group.members.size() >= settings.minSize && distance > startDistance;
+
+        // Looking around shouldn't expand everything on the way, and what is expanded can be left for a moment
+        constexpr float EXPAND_TIME = 0.15f;
+        const float deltaTime = ImGui::GetIO().DeltaTime;
+        group.aimTime = std::clamp(group.aimTime + (aimedAt ? deltaTime : -deltaTime / 2.0f), 0.0f, EXPAND_TIME);
+        if (!group.collapsed || !settings.expandAimedAt || group.aimTime <= 0.0f)
+            group.expanded = false;
+        else if (group.aimTime >= EXPAND_TIME)
+            group.expanded = true;
+    }
+
+    // Adds the label of a group to the list. Its text is above its enemies or below its items.
+    void AddGroup(Entries& labels, const Grouping::Group& group, const std::vector<Entry*>& members, float distance)
+    {
+        Entry label;
+        label.id = &group;
+        label.isGroup = true;
+        label.kind = members.front()->kind;
+        label.distance = distance;
+        label.position = app::Vector3(group.center.x, group.center.y, group.center.z);
+        if (!Math::WorldToScreen(label.position, label.screenPos))
+            return; // they are next to the camera, so there is nothing to see
+
+        const bool isEnemy = label.kind == Entry::Kind::Enemy;
+        const Entry* leader = nullptr; // whose colors are used
+        std::vector<const Entry*> all;
+        for (const Entry* member : members)
+        {
+            const bool isVisible = isEnemy && member->enemy.info->visible;
+            const bool isLeaderVisible = leader && isEnemy && leader->enemy.info->visible;
+            if (!leader || (isVisible != isLeaderVisible ? isVisible : member->importance > leader->importance))
+                leader = member;
+            all.push_back(member);
+            label.priority = (std::max)(label.priority, member->priority);
+            label.importance = (std::max)(label.importance, member->importance);
+            label.aimedAt |= member->aimedAt;
+            if (member->inFront)
+                label.screenPos.y = isEnemy ? (std::min)(label.screenPos.y, member->enemy.boxMin.y) : (std::max)(label.screenPos.y, member->screenPos.y);
+        }
+        const ESP::Declutter& settings = ESP::declutter;
+        if (!isEnemy && settings.itemDots && distance > settings.itemDotDistance && label.importance < settings.itemNamePriority)
+            return; // all of them are only dots
+
+        label.color = leader->color;
+        label.outlineColor = leader->outlineColor;
+        label.enemy.boxMin = label.enemy.boxMax = label.screenPos;
+        for (std::string& line : GetGroupText(all, distance))
+            (isEnemy ? label.upperLines : label.lowerLines).push_back({ std::move(line), label.color });
+        for (Entry* member : members)
+            member->grouped = true;
+        labels.push_back(std::move(label));
+    }
+
+    void GroupEntries(Entries& entries, Entry::Kind kind, const ESP::GroupSettings& settings, Grouping& grouping)
+    {
+        if (!settings.enabled)
+            return;
+
+        static std::vector<Grouping::Thing> things;
+        static std::vector<Entry*> owners;
+        things.clear();
+        owners.clear();
+        for (Entry& entry : entries)
+        {
+            if (entry.kind != kind || !CanBeGrouped(entry, settings))
+                continue;
+            const size_t type = settings.sameType ? std::hash<std::string>()(GetGroupName(entry)) : 0;
+            things.push_back({ entry.id, type, { entry.position.x, entry.position.y, entry.position.z } });
+            owners.push_back(&entry);
+        }
+
+        static Entries labels;
+        static std::vector<Entry*> members;
+        labels.clear();
+        for (Grouping::Group* group : grouping.Update(things, settings.radius))
+        {
+            members.clear();
+            float distance = (std::numeric_limits<float>::max)();
+            bool aimedAt = false;
+            for (size_t member : group->members)
+            {
+                members.push_back(owners[member]);
+                distance = (std::min)(distance, owners[member]->distance);
+                aimedAt |= owners[member]->aimedAt;
+            }
+            UpdateGroup(*group, settings, distance, aimedAt);
+            if (group->expanded)
+                for (Entry* member : members)
+                    member->ungrouped = true;
+            else if (group->collapsed)
+                AddGroup(labels, *group, members, distance);
+        }
+
+        std::erase_if(entries, [&](const Entry& entry) { return entry.kind == kind && !entry.inFront; });
+        std::move(labels.begin(), labels.end(), std::back_inserter(entries));
+    }
+
+    void GroupEntries(Entries& entries)
+    {
+        static Grouping enemies, items;
+        GroupEntries(entries, Entry::Kind::Enemy, ESP::declutter.enemyGroups, enemies);
+        GroupEntries(entries, Entry::Kind::Item, ESP::declutter.itemGroups, items);
+    }
+
+    // ---- Details
+
     void ApplyDetail(Entries& entries)
     {
         const ESP::Declutter& settings = ESP::declutter;
@@ -489,20 +715,27 @@ namespace
             entry.priority += (int)std::lround(settings.closeBoost * std::clamp(1.0f - entry.distance / CLOSE, 0.0f, 1.0f));
             if (entry.aimedAt)
                 entry.priority += settings.aimedAtBoost;
+            else if (entry.ungrouped)
+                entry.priority += settings.aimedAtBoost / 2;
             if (entry.locked)
                 entry.priority += settings.lockedBoost;
 
+            if (entry.isGroup)
+                continue; // it already has its text
+            const bool hasLabel = !entry.grouped || revealed || entry.locked;
             if (entry.kind == Entry::Kind::Enemy)
             {
                 entry.enemy.parts = revealed ? settings.focusParts : entry.enemy.section->PartsAt(entry.distance);
-                entry.dot = entry.enemy.parts.dot;
-                if (entry.enemy.section->showInfo)
+                entry.dot = entry.enemy.parts.dot || (!hasLabel && settings.hiddenDots && !ShowsBody(entry));
+                if (entry.enemy.section->showInfo && hasLabel)
                     AddEnemyLines(entry);
             }
             else
             {
                 entry.dot = settings.itemDots && !revealed && entry.distance > settings.itemDotDistance && !important;
-                if (!entry.dot)
+                if (!hasLabel)
+                    entry.dot |= settings.hiddenDots;
+                else if (!entry.dot)
                     AddItemLines(entry);
             }
         }
@@ -550,7 +783,7 @@ namespace
     // Where the texts are if nothing is in the way: the upper ones end at the first point, the lower ones start at the second
     void GetLabelAnchors(const Entry& entry, ImVec2& upper, ImVec2& lower)
     {
-        const float gap = entry.dot ? DOT_RADIUS + 1.0f : 0.0f;
+        const float gap = entry.dot || entry.isGroup ? DOT_RADIUS + 1.0f : 0.0f;
         if (entry.kind == Entry::Kind::Enemy)
         {
             const float center = (entry.enemy.boxMin.x + entry.enemy.boxMax.x) / 2.0f;
@@ -617,9 +850,7 @@ namespace
             entry.labelVisible = labels[i].visible;
             entry.labelOffset = labels[i].offset;
 
-            const ESP::EnemyParts& parts = entry.enemy.parts;
-            const bool showsMore = entry.kind == Entry::Kind::Enemy && entry.enemy.hasBox && (parts.box || parts.healthBar || parts.skeleton);
-            if (!entry.labelVisible && settings.hiddenDots && !showsMore)
+            if (!entry.labelVisible && settings.hiddenDots && !entry.isGroup && !ShowsBody(entry))
                 entry.dot = true;
         }
     }
@@ -743,7 +974,7 @@ namespace
 
     void DrawEntry(const Entry& entry)
     {
-        const bool isEnemy = entry.kind == Entry::Kind::Enemy;
+        const bool isEnemy = entry.kind == Entry::Kind::Enemy && !entry.isGroup;
         const EnemyDetails& enemy = entry.enemy;
         if (isEnemy && enemy.parts.box && enemy.hasBox)
             DrawBox(entry);
@@ -848,6 +1079,7 @@ void RenderESP()
         CollectItems(entries);
     ImGui::PushFont(G::espFont);
     FindFocus(entries);
+    GroupEntries(entries);
     ApplyDetail(entries);
     ArrangeLabels(entries);
     Draw(entries);

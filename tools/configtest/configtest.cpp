@@ -159,11 +159,18 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(!ESP::enemyESP.visibleSec.PartsAt(200.0f).skeleton && ESP::enemyESP.visibleSec.PartsAt(200.0f).box);
     ESP::UseSuggestedDeclutter();
     ESP::declutter.enemyPriorities[4] = 77;
+    CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.itemGroups.enabled);
+    ESP::declutter.enemyGroups.radius = 12.5f;
+    ESP::declutter.itemGroups.minSize = 5;
+    ESP::declutter.itemGroups.sameType = true;
     ESP::enemyESP.nonVisibleSec.farParts.dot = false;
     ESP::espItemsMap["Terminal"]->priority = 99;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.fade && !ESP::enemyESP.visibleSec.detailByDistance && ESP::espItemsMap["Terminal"]->priority == 40);
+    CHECK(Config::Switch("") && !ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 8.0f && !ESP::declutter.itemGroups.sameType);
+    CHECK(!ESP::declutter.fade && !ESP::enemyESP.visibleSec.detailByDistance && ESP::espItemsMap["Terminal"]->priority == 40);
     CHECK(Config::Switch("New look") && ESP::declutter.fade && ESP::declutter.overlap == LabelLayout::Overlap::Move);
+    CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 12.5f && ESP::declutter.itemGroups.minSize == 5);
+    CHECK(ESP::declutter.itemGroups.sameType && ESP::declutter.itemGroups.enabled);
     CHECK(ESP::declutter.enemyPriorities[4] == 77 && !ESP::enemyESP.nonVisibleSec.farParts.dot && ESP::espItemsMap["Terminal"]->priority == 99);
 } },
 { "backup_not_overwritten", [] {

@@ -64,6 +64,7 @@
     <ClCompile Include="hacks\enemy.cpp" />
     <ClCompile Include="hacks\esp.cpp" />
     <ClCompile Include="hacks\esp_render.cpp" />
+    <ClCompile Include="hacks\grouping.cpp" />
     <ClCompile Include="hacks\label_layout.cpp" />
     <ClCompile Include="hacks\player.cpp" />
     <ClCompile Include="hooks.cpp" />
@@ -112,6 +113,7 @@
     <ClInclude Include="hacks\enemy.h" />
     <ClInclude Include="hacks\esp.h" />
     <ClInclude Include="hacks\esp_render.h" />
+    <ClInclude Include="hacks\grouping.h" />
     <ClInclude Include="hacks\label_layout.h" />
     <ClInclude Include="hacks\player.h" />
     <ClInclude Include="hooks.h" />

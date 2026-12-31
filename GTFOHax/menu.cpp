@@ -408,6 +408,17 @@ void RenderAgentESPSection(ESP::AgentESPSection& section)
     ImGui::PopID();
 }
 
+static void RenderGroupSettings(ESP::GroupSettings& settings)
+{
+    ImGui::Checkbox(I18N::T("esp_group_enabled"), &settings.enabled);
+    NamedSlider("esp_group_radius", &settings.radius, 1.0f, 30.0f, "%.0f m");
+    NamedSlider("esp_group_min_size", &settings.minSize, 2, 20);
+    NamedSlider("esp_group_start_distance", &settings.startDistance, 0, 500, "%d m");
+    ImGui::Checkbox(I18N::T("esp_group_same_type"), &settings.sameType);
+    ImGui::Checkbox(I18N::T("esp_group_expand"), &settings.expandAimedAt);
+    NamedSlider("esp_group_separate_priority", &settings.separatePriority, 0, 101);
+}
+
 static void RenderDeclutter(ESP::Declutter& settings)
 {
     if (ImGui::Button(I18N::T("esp_use_suggested")))
@@ -452,6 +463,13 @@ static void RenderDeclutter(ESP::Declutter& settings)
         NamedSlider("esp_fade_end", &settings.fadeEnd, 0, 500, "%d m");
         ImGui::TreePop();
     }
+
+    for (const auto& [key, groups] : { std::pair("esp_enemy_groups", &settings.enemyGroups), std::pair("esp_item_groups", &settings.itemGroups) })
+        if (ImGui::TreeNode(I18N::T(key)))
+        {
+            RenderGroupSettings(*groups);
+            ImGui::TreePop();
+        }
 
     if (ImGui::TreeNode(I18N::T("esp_overlap")))
     {
@@ -867,7 +885,7 @@ static std::vector<std::string> WrapText(const std::string& text, float width)
     size_t start = 0;
     while (start < text.size())
     {
-        const size_t end = std::min(text.find(' ', start + 1), text.size()); // the word includes the space before it
+        const size_t end = (std::min)(text.find(' ', start + 1), text.size()); // the word includes the space before it
         std::string word = text.substr(start, end - start);
         start = end;
         if (TextWidth(line + word) <= width)
@@ -878,7 +896,7 @@ static std::vector<std::string> WrapText(const std::string& text, float width)
         if (!line.empty() && TextWidth(word) <= width)
         {
             lines.push_back(line);
-            line = word.substr(std::min(word.find_first_not_of(' '), word.size()));
+            line = word.substr((std::min)(word.find_first_not_of(' '), word.size()));
             continue;
         }
         line += word;
@@ -904,7 +922,7 @@ static void Gap(float height)
 static void PopupText(const std::string& text, ImU32 color = TEXT_MAIN)
 {
     const float fontSize = ImGui::GetFontSize();
-    const float lineGap = std::max(0.0f, std::round(PopupUnit() * 1.45f - fontSize));
+    const float lineGap = (std::max)(0.0f, std::round(PopupUnit() * 1.45f - fontSize));
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     bool first = true;
     for (const std::string& line : WrapText(text, ImGui::GetContentRegionAvail().x))
@@ -939,12 +957,12 @@ static int PopupButtons(std::initializer_list<PopupButton> buttons)
     const float available = ImGui::GetContentRegionAvail().x;
     float total = gap * (buttons.size() - 1);
     for (const PopupButton& button : buttons)
-        total += std::round(std::max(unit * 5.5f, TextWidth(button.label) + unit * 1.8f));
+        total += std::round((std::max)(unit * 5.5f, TextWidth(button.label) + unit * 1.8f));
     // Long labels can get narrower paddings
-    const float shrink = std::max(0.0f, std::ceil((total - available) / buttons.size()));
+    const float shrink = (std::max)(0.0f, std::ceil((total - available) / buttons.size()));
 
     Gap(unit * 1.25f);
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, available - total));
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(0.0f, available - total));
 
     int clicked = -1;
     int index = 0;
@@ -971,7 +989,7 @@ static int PopupButtons(std::initializer_list<PopupButton> buttons)
             break;
         }
         ImGui::BeginDisabled(!button.enabled);
-        const float width = std::round(std::max(unit * 5.5f, TextWidth(button.label) + unit * 1.8f)) - shrink;
+        const float width = std::round((std::max)(unit * 5.5f, TextWidth(button.label) + unit * 1.8f)) - shrink;
         if (ImGui::Button(button.label, ImVec2(width, std::round(unit * 2.1f))))
             clicked = index;
         ImGui::EndDisabled();
@@ -1015,7 +1033,7 @@ static bool BeginMenuPopup(const char* title, const char* id)
     const float unit = PopupUnit();
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
     ImGui::PushFont(G::espFont, PopupFontSize(unit));
-    const float frameHeightPadding = std::max(0.0f, std::round((unit * 2.1f - ImGui::GetFontSize()) / 2));
+    const float frameHeightPadding = (std::max)(0.0f, std::round((unit * 2.1f - ImGui::GetFontSize()) / 2));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(15, 15, 15, 250));
     ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(110, 110, 128, 128));
     ImGui::PushStyleColor(ImGuiCol_TitleBg, ImGui::GetColorU32(ImGuiCol_TitleBgActive));
@@ -1026,7 +1044,7 @@ static bool BeginMenuPopup(const char* title, const char* id)
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(std::round(unit * 0.5f), 0.0f));
 
     // The top edge stays where it is when a line of text appears
-    const float width = std::round(std::min(unit * 32.0f, screen.x * 0.9f));
+    const float width = std::round((std::min)(unit * 32.0f, screen.x * 0.9f));
     ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
     ImGui::SetNextWindowPos(ImVec2(std::round((screen.x - width) / 2), std::round(screen.y * 0.34f)));
     if (!ImGui::BeginPopupModal(name.c_str(), NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings))
@@ -1096,7 +1114,7 @@ static bool RenderNameDialog()
 
     if (configDialog == ConfigDialog::New)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, std::max(0.0f, std::round((unit * 1.35f - ImGui::GetFontSize()) / 2))));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, (std::max)(0.0f, std::round((unit * 1.35f - ImGui::GetFontSize()) / 2))));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(std::round(unit * 0.6f), 0.0f));
         const float indent = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         Gap(unit);
@@ -1363,8 +1381,8 @@ void RenderToast()
 
     const auto now = std::chrono::steady_clock::now();
     const float age = std::chrono::duration<float>(now - toast->start).count();
-    const float left = std::max(0.0f, std::chrono::duration<float>(toast->end - now).count());
-    const float alpha = std::min({ toast->replaced ? 1.0f : age / 0.1f, left / 0.2f, 1.0f });
+    const float left = (std::max)(0.0f, std::chrono::duration<float>(toast->end - now).count());
+    const float alpha = (std::min)({ toast->replaced ? 1.0f : age / 0.1f, left / 0.2f, 1.0f });
     auto fade = [alpha](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * alpha)); };
     const ImU32 white = fade(255, 255, 255, 255);
     const ImU32 gray = fade(200, 200, 200, 255);
@@ -1374,8 +1392,8 @@ void RenderToast()
     ImGui::PushFont(G::espFont, PopupFontSize(unit));
     const float fontSize = ImGui::GetFontSize();
     const ImVec2 padding(std::round(unit * 1.1f), std::round(unit * 0.6f - (fontSize - unit * 1.2f) / 2));
-    const float lineHeight = std::max(fontSize, std::round(unit * 1.45f));
-    const float maxTextWidth = std::min(unit * 34.0f, screen.x * 0.9f) - 2 * padding.x;
+    const float lineHeight = (std::max)(fontSize, std::round(unit * 1.45f));
+    const float maxTextWidth = (std::min)(unit * 34.0f, screen.x * 0.9f) - 2 * padding.x;
 
     // Only the name gets shortened, so find out how much space the rest of its line leaves
     constexpr char NAME = '\x01';
@@ -1404,11 +1422,11 @@ void RenderToast()
             parts.name = Ellipsize(name, maxTextWidth - TextWidth(parts.before) - TextWidth(parts.after));
         }
         parts.width = TextWidth(parts.before) + TextWidth(parts.name) + TextWidth(parts.after);
-        textWidth = std::max(textWidth, parts.width);
+        textWidth = (std::max)(textWidth, parts.width);
         lines.push_back(std::move(parts));
     }
 
-    const float accent = std::max(2.0f, std::round(screen.y / 540.0f));
+    const float accent = (std::max)(2.0f, std::round(screen.y / 540.0f));
     const float boxWidth = std::ceil(textWidth) + 2 * padding.x;
     const float textHeight = fontSize + lineHeight * (lines.size() - 1);
     const ImVec2 boxMin(std::round((screen.x - boxWidth) / 2), std::round(screen.y * 0.12f));

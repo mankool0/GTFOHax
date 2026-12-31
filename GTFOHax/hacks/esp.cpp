@@ -71,6 +71,7 @@ namespace ESP
         declutter.itemDots = true;
         declutter.focus = true;
         declutter.fade = declutter.scaleText = true;
+        declutter.enemyGroups.enabled = declutter.itemGroups.enabled = true;
         declutter.overlap = LabelLayout::Overlap::Move;
         declutter.limitLabels = true;
 
@@ -93,6 +94,7 @@ namespace ESP
         declutter.itemDots = false;
         declutter.focus = false;
         declutter.fade = declutter.scaleText = false;
+        declutter.enemyGroups.enabled = declutter.itemGroups.enabled = false;
         declutter.overlap = LabelLayout::Overlap::Allow;
         declutter.limitLabels = false;
         enemyESP.visibleSec.detailByDistance = enemyESP.nonVisibleSec.detailByDistance = false;

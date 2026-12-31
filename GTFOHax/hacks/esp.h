@@ -401,6 +401,18 @@ namespace ESP
         AgentESPSection nonVisibleSec = AgentESPSection("NonVisible");
     };
 
+    // One label for several things that are close together
+    struct GroupSettings
+    {
+        bool enabled = false;
+        float radius = 0.0f;   // how far they can be from the middle, in meters
+        int minSize = 0;
+        int startDistance = 0; // closer ones aren't grouped
+        bool sameType = false; // only things with the same name
+        bool expandAimedAt = true;
+        int separatePriority = 70; // what is this important isn't grouped
+    };
+
     // Everything that makes a crowded screen readable. All of it is off by default.
     struct Declutter
     {
@@ -424,10 +436,13 @@ namespace ESP
         int fadeStart = 25; // full opacity and size up to here
         int fadeEnd = 120;
 
+        GroupSettings enemyGroups = { .radius = 8.0f, .minSize = 2, .startDistance = 30 };
+        GroupSettings itemGroups = { .radius = 4.0f, .minSize = 2, .startDistance = 10 };
+
         LabelLayout::Overlap overlap = LabelLayout::Overlap::Allow;
         float maxLabelMove = 25.0f; // in percent of the screen height
         bool labelLines = true;     // from moved labels to what they belong to
-        bool hiddenDots = true;     // where a label is hidden and nothing else is shown
+        bool hiddenDots = true;     // where a label is hidden or part of a group, and nothing else is shown
         bool limitLabels = false;
         int maxLabels = 30;
 

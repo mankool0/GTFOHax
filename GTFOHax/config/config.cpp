@@ -243,6 +243,18 @@ namespace
     }
 
     template <typename V>
+    void DescribeGroups(V& v, ESP::GroupSettings& settings)
+    {
+        v("Enabled", settings.enabled);
+        v("Radius", settings.radius);
+        v("MinSize", settings.minSize);
+        v("StartDistance", settings.startDistance);
+        v("SameType", settings.sameType);
+        v("ExpandAimedAt", settings.expandAimedAt);
+        v("SeparatePriority", settings.separatePriority);
+    }
+
+    template <typename V>
     void DescribeDeclutter(V& v, ESP::Declutter& settings)
     {
         v("ShortEnemyLabels", settings.shortEnemyLabels);
@@ -260,6 +272,8 @@ namespace
         v("MaxTextSize", settings.maxTextSize);
         v("FadeStart", settings.fadeStart);
         v("FadeEnd", settings.fadeEnd);
+        v.Object("EnemyGroups", [&](V& v) { DescribeGroups(v, settings.enemyGroups); });
+        v.Object("ItemGroups", [&](V& v) { DescribeGroups(v, settings.itemGroups); });
         v("Overlap", settings.overlap);
         v("MaxLabelMove", settings.maxLabelMove);
         v("LabelLines", settings.labelLines);
