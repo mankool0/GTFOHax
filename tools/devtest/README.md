@@ -51,6 +51,31 @@ The games are silent unless you pass `--sound`. They run in Direct3D 11 unless y
 `send` also takes `key CODE` to press a key (a Windows virtual key code, `0x2D` is Insert), `resize WIDTH HEIGHT`
 to resize the window, and `frametimes SECONDS` to measure frame times without a frame rate cap.
 
+### Combat
+
+These `send` commands test the aimbot and anything else that needs enemies and guns. Use them in a level, on a
+`run LEVEL --solo --god` game:
+
+- `scout` finds the direction with the most free space. `spawn` and `look` are relative to it, so send it first.
+- `spawn ID DISTANCE MODE [YAW]` puts an enemy that many metres away, facing the player. ID is an enemy data
+  block (24 is a Striker, 26 a Shooter, 28 a big Striker), MODE an `AgentMode` (4 is asleep).
+- `look YAW PITCH` aims, in degrees.
+- `gear SLOT INDEX` equips a weapon, and prints how many there are to choose from. Slot 1 is the main weapon,
+  2 the special one. `wield SLOT` takes it in hand.
+- `fire` shoots once. Every bullet that hits an enemy prints a `HIT` line with where it hit and which damage type
+  the limb has.
+- `mouse X Y [down|up]` moves the mouse in the window and presses or releases the left button.
+- `poke OFFSET BYTES` overwrites memory in the mod's DLL, to change a setting without clicking through the menu.
+- `offsets SHOWN POSITION LIMBTYPE` tells it where the mod keeps the hit point marker. `marker` then prints it,
+  and so do `fire` and `HIT`. It stays `none` while the aimbot is off, waits for its hold
+  key, or has no enemy inside its FOV. The game copies come with the mod settings of your GTFO folder, in
+  `GTFOHax.json`, so check those first. Sleeping enemies crouch, so `look 0 -4` at 6 metres needs a wide FOV.
+
+Offsets are hexadecimal and change with every build. They are the address `x86_64-w64-mingw32-nm GTFOHax.dll`
+prints minus the DLL's image base, for example for `_ZN6AimbotL19hasExpectedHitPointE`,
+`_ZN6AimbotL16expectedHitPointE` and `_ZN6AimbotL19expectedHitLimbTypeE`. Use a Debug build for this, Release
+builds have no symbols.
+
 `--headless` runs the games without a window, so you can keep using the PC. It is Linux only and needs
 [gamescope](https://github.com/ValveSoftware/gamescope). `devtest.py screenshot client out.png` shows what
 such a game looks like. With `--d3d12`, set `ENABLE_GAMESCOPE_WSI=0`, or gamescope makes the game recreate its
