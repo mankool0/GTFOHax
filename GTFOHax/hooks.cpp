@@ -1804,8 +1804,10 @@ void Hooks::hkLG_HSU_Setup(app::LG_HSU* __this, MethodInfo* method)
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_HSU*, MethodInfo*)>(hooks["LG_HSU_Setup"]);
     fpOFunc(__this, method);
 
+    // The game sets up the one that is the objective twice
     G::worldHSUMtx.lock();
-    ESP::worldHSUItems.push_back(ESP::WorldHSUItem(__this));
+    if (std::none_of(ESP::worldHSUItems.begin(), ESP::worldHSUItems.end(), [__this](const ESP::WorldHSUItem& item) { return item.hsuItem == __this; }))
+        ESP::worldHSUItems.push_back(ESP::WorldHSUItem(__this));
     G::worldHSUMtx.unlock();
     return;
 }
