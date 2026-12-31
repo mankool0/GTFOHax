@@ -16,6 +16,8 @@
 // their own section, so init_il2cpp() can relocate them in a loop. Assigning them one by one instead makes
 // a function with over 200k statements, which takes GCC up to half an hour to optimize.
 // The linker sorts the parts of the section by the name after the '$'.
+// This file must be built without link-time optimization (/GL, -flto). It would see that nothing assigns the
+// pointers by name and use the offsets as constants, so calls would miss the module base and crash.
 #ifdef _MSC_VER
 #pragma section(".il2cpp$a", read, write)
 #pragma section(".il2cpp$m", read, write)
