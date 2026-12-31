@@ -419,6 +419,32 @@ static void RenderGroupSettings(ESP::GroupSettings& settings)
     NamedSlider("esp_group_separate_priority", &settings.separatePriority, 0, 101);
 }
 
+static void RenderZoneFilter(ESP::ZoneFilter& settings)
+{
+    using Area = ESP::ZoneFilter::Area;
+    using Outside = ESP::ZoneFilter::Outside;
+    for (const auto& [key, value] : { std::pair("esp_zone_off", Area::Off), std::pair("esp_zone_current", Area::Zone), std::pair("esp_zone_doors", Area::Doors) })
+        if (ImGui::RadioButton(I18N::T(key), settings.area == value))
+            settings.area = value;
+    if (settings.area == Area::Doors)
+        NamedSlider("esp_zone_max_doors", &settings.maxDoors, 0, 10);
+    if (settings.area == Area::Off)
+        return;
+
+    ImGui::SeparatorText(I18N::T("esp_zone_outside"));
+    for (const auto& [key, value] : { std::pair("esp_zone_dim", Outside::Dim), std::pair("esp_zone_dots", Outside::Dots), std::pair("esp_zone_hide", Outside::Hide) })
+        if (ImGui::RadioButton(I18N::T(key), settings.outside == value))
+            settings.outside = value;
+    if (settings.outside == Outside::Dim)
+    {
+        float opacity = settings.opacity * 100.0f;
+        NamedSlider("esp_zone_opacity", &opacity, 5.0f, 100.0f, "%.0f%%");
+        settings.opacity = opacity / 100.0f;
+    }
+}
+
+static constexpr const char* ENEMY_TYPE_KEYS[] = { "ingame_weakling", "ingame_standard", "ingame_special", "ingame_miniboss", "ingame_boss" };
+
 static void RenderDeclutter(ESP::Declutter& settings)
 {
     if (ImGui::Button(I18N::T("esp_use_suggested")))
@@ -471,6 +497,32 @@ static void RenderDeclutter(ESP::Declutter& settings)
             ImGui::TreePop();
         }
 
+    if (ImGui::TreeNode(I18N::T("esp_enemy_zones")))
+    {
+        RenderZoneFilter(settings.enemyZones);
+        if (settings.enemyZones.area != ESP::ZoneFilter::Area::Off)
+        {
+            ImGui::SeparatorText(I18N::T("esp_zone_always"));
+            for (size_t i = 0; i < settings.enemyAnyZone.size(); i++)
+                ImGui::Checkbox(I18N::T(ENEMY_TYPE_KEYS[i]), &settings.enemyAnyZone[i]);
+            ImGui::Checkbox(I18N::T("esp_scouts"), &settings.scoutAnyZone);
+            ImGui::Checkbox(I18N::T("esp_awake_enemies"), &settings.awakeAnyZone);
+        }
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNode(I18N::T("esp_item_zones")))
+    {
+        RenderZoneFilter(settings.itemZones);
+        if (settings.itemZones.area != ESP::ZoneFilter::Area::Off)
+        {
+            ImGui::SeparatorText(I18N::T("esp_zone_always"));
+            for (const auto& [name, code] : ESP::espItemsReverse)
+                ImGui::Checkbox((name + "##AnyZone").c_str(), &ESP::espItemsMap[code]->anyZone);
+        }
+        ImGui::TreePop();
+    }
+
     if (ImGui::TreeNode(I18N::T("esp_overlap")))
     {
         for (const auto& [key, value] : { std::pair("esp_overlap_allow", LabelLayout::Overlap::Allow), std::pair("esp_overlap_hide", LabelLayout::Overlap::Hide),
@@ -490,9 +542,8 @@ static void RenderDeclutter(ESP::Declutter& settings)
 
     if (ImGui::TreeNode(I18N::T("esp_enemy_priorities")))
     {
-        static constexpr const char* types[] = { "ingame_weakling", "ingame_standard", "ingame_special", "ingame_miniboss", "ingame_boss" };
         for (size_t i = 0; i < settings.enemyPriorities.size(); i++)
-            NamedSlider(types[i], &settings.enemyPriorities[i], 0, 100);
+            NamedSlider(ENEMY_TYPE_KEYS[i], &settings.enemyPriorities[i], 0, 100);
         ImGui::SeparatorText(I18N::T("esp_boosts"));
         NamedSlider("esp_boost_locked", &settings.lockedBoost, 0, 100, "+%d");
         NamedSlider("esp_boost_aimed_at", &settings.aimedAtBoost, 0, 100, "+%d");

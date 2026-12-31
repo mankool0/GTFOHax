@@ -2,6 +2,7 @@
 #include "InputUtil.h"
 #include "globals.h"
 #include "label_layout.h"
+#include "rooms.h"
 #include <map>
 #include <array>
 
@@ -56,6 +57,7 @@ namespace ESP
         ImVec4 renderColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 outlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
         int priority = 50; // 0 to 100, for when there isn't enough space for all labels
+        bool anyZone = false; // the zone filter ignores it
     };
 
     // True while the wrapped Unity object is still alive (op_Implicit also catches
@@ -71,6 +73,7 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
+        Rooms::Location location;
 
         WorldPickupItem(app::LG_PickupItem_Sync* pickupItem, float distance = -1.0f)
         {
@@ -82,6 +85,7 @@ namespace ESP
         {
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -101,6 +105,9 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
+        Rooms::Location location;
+        int room = -1;
+        bool isRoomSearched = false;
 
         WorldArtifactItem(app::ArtifactPickup_Core* artifactItem, float distance = -1.0f)
         {
@@ -113,6 +120,13 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(artifactItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            // The game doesn't tell the artifact its room
+            if (!this->isRoomSearched && Rooms::IsReady())
+            {
+                this->room = Rooms::FindRoom(this->state.placement.position);
+                this->isRoomSearched = true;
+            }
+            this->location = Rooms::GetLocation(this->room);
         }
 
         bool alive() const
@@ -132,6 +146,7 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
+        Rooms::Location location;
 
         WorldCarryItem(app::CarryItemPickup_Core* carryItem, float distance = -1.0f)
         {
@@ -144,6 +159,7 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(carryItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -163,6 +179,7 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
+        Rooms::Location location;
 
         WorldKeyItem(app::KeyItemPickup_Core* keyItem, float distance = -1.0f)
         {
@@ -175,6 +192,7 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(keyItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -194,6 +212,7 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
+        Rooms::Location location;
 
         WorldGenericItem(app::GenericSmallPickupItem_Core* genericItem, float distance = -1.0f)
         {
@@ -206,6 +225,7 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(genericItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -225,6 +245,7 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
+        Rooms::Location location;
         
         WorldResourceItem(app::ResourcePackPickup* resourceItem, float distance = -1.0f)
         {
@@ -237,6 +258,7 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(resourceItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -254,6 +276,7 @@ namespace ESP
     {
         app::LG_ComputerTerminal* terminalItem;
         float distance;
+        Rooms::Location location;
 
         WorldTerminalItem(app::LG_ComputerTerminal* terminalItem, float distance = -1.0f)
         {
@@ -264,6 +287,7 @@ namespace ESP
         void update()
         {
             this->distance = app::Vector3_Distance(terminalItem->fields.m_position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(reinterpret_cast<app::LG_GenericTerminalItem*>(terminalItem->fields.m_terminalItem));
         }
 
         bool alive() const
@@ -283,6 +307,7 @@ namespace ESP
         app::LG_GenericTerminalItem* terminalItem;
         app::Vector3 position;
         float distance;
+        Rooms::Location location;
 
         WorldHSUItem(app::LG_HSU* hsuItem)
         {
@@ -294,6 +319,7 @@ namespace ESP
             this->terminalItem = reinterpret_cast<app::LG_GenericTerminalItem*>(hsuItem->fields.m_terminalItem);
             this->position = app::LG_GenericTerminalItem_get_LocatorBeaconPosition(this->terminalItem, NULL);
             this->distance = app::Vector3_Distance(this->position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->terminalItem);
         }
 
         bool alive() const
@@ -313,6 +339,7 @@ namespace ESP
         app::LG_GenericTerminalItem* terminalItem;
         app::Vector3 position;
         float distance;
+        Rooms::Location location;
 
         WorldBulkheadDC(app::LG_BulkheadDoorController_Core* bulkheadDC)
         {
@@ -324,6 +351,7 @@ namespace ESP
             this->terminalItem = reinterpret_cast<app::LG_GenericTerminalItem*>(bulkheadDC->fields.m_terminalItem);
             this->position = app::LG_GenericTerminalItem_get_LocatorBeaconPosition(this->terminalItem, NULL);
             this->distance = app::Vector3_Distance(this->position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->location = Rooms::GetLocation(this->terminalItem);
         }
 
         bool alive() const
@@ -413,6 +441,35 @@ namespace ESP
         int separatePriority = 70; // what is this important isn't grouped
     };
 
+    // Shows less of what is in other parts of the level
+    struct ZoneFilter
+    {
+        enum class Area
+        {
+            Off,
+            Zone,  // the player's one
+            Doors, // everything that is at most maxDoors away
+        };
+        enum class Outside // what happens to everything else
+        {
+            Dim,
+            Dots,
+            Hide,
+        };
+
+        Area area = Area::Off;
+        int maxDoors = 1;
+        Outside outside = Outside::Dim;
+        float opacity = 0.35f;
+
+        bool IsOutside(const Rooms::Location& location) const
+        {
+            if (!location.known)
+                return false;
+            return (area == Area::Zone && !location.sameZone) || (area == Area::Doors && location.doors > maxDoors);
+        }
+    };
+
     // Everything that makes a crowded screen readable. All of it is off by default.
     struct Declutter
     {
@@ -438,6 +495,12 @@ namespace ESP
 
         GroupSettings enemyGroups = { .radius = 8.0f, .minSize = 2, .startDistance = 30 };
         GroupSettings itemGroups = { .radius = 4.0f, .minSize = 2, .startDistance = 10 };
+
+        ZoneFilter enemyZones;
+        std::array<bool, 5> enemyAnyZone = { false, false, false, false, true }; // the types that the filter ignores
+        bool scoutAnyZone = true;
+        bool awakeAnyZone = true;
+        ZoneFilter itemZones;
 
         LabelLayout::Overlap overlap = LabelLayout::Overlap::Allow;
         float maxLabelMove = 25.0f; // in percent of the screen height
@@ -474,6 +537,7 @@ namespace ESP
 
     void Init();
     int GetDefaultPriority(const std::string& itemCode);
+    bool IsObjectiveItem(const std::string& itemCode); // needed to finish the level
     // Turns the declutter features on, with settings that work well in crowded levels. What is shown of near enemies
     // stays the same, so turning them off again brings back the old look.
     void UseSuggestedDeclutter();

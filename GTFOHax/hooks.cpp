@@ -2117,6 +2117,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
         fullBrightLight = nullptr;
     }
 
+    Rooms::Update();
     RefreshWorldVec(ESP::worldItems, G::worldItemsMtx);
     RefreshWorldVec(ESP::worldArtifacts, G::worldArtifMtx);
     RefreshWorldVec(ESP::worldCarryItems, G::worldCarryMtx);

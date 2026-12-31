@@ -1,5 +1,6 @@
 #pragma once
 #include "globals.h"
+#include "rooms.h"
 #include <vector>
 #include <map>
 #include <unordered_map>
@@ -99,6 +100,7 @@ namespace Enemy
     {
         bool visible;
         bool isImmortal;
+        bool isScout = false;
         bool aimbotLimbsValid;
         uint32_t enemyDataID;
         app::EnemyAgent* enemyAgent;
@@ -115,6 +117,7 @@ namespace Enemy
         app::Vector3 bodyCenter;
         std::string enemyObjectName;
         float distance;
+        Rooms::Location location; // set by UpdateEnemyVisibility
         bool useFallback;
 
         // Efficient constructor
@@ -134,6 +137,7 @@ namespace Enemy
             enemyAgent = nullptr;
             bodyCenter = app::Vector3(0.0f, 0.0f, 0.0f);
             distance = 0;
+            location = Rooms::Location();
             useFallback = false;
             damageableBoneCount = 0;
             enemyObjectName.clear();

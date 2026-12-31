@@ -25,6 +25,8 @@ namespace
     json Encode(Aimbot::MagicBulletDirection value) { return (int)value; }
     json Encode(Aimbot::EnemyPriority value) { return (int)value; }
     json Encode(LabelLayout::Overlap value) { return (int)value; }
+    json Encode(ESP::ZoneFilter::Area value) { return (int)value; }
+    json Encode(ESP::ZoneFilter::Outside value) { return (int)value; }
     json Encode(const KeyBind& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()} }); }
     json Encode(const KeyBindToggle& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()}, {"ToggledOn", value.isToggled()} }); }
     json Encode(const ImVec4& value) { return json::object({ {"X", value.x}, {"Y", value.y}, {"Z", value.z}, {"W", value.w} }); }
@@ -76,6 +78,8 @@ namespace
     bool Decode(const json& j, Aimbot::MagicBulletDirection& value) { return DecodeEnum(j, value, Aimbot::FromPlayer); }
     bool Decode(const json& j, Aimbot::EnemyPriority& value) { return DecodeEnum(j, value, Aimbot::FOV); }
     bool Decode(const json& j, LabelLayout::Overlap& value) { return DecodeEnum(j, value, (int)LabelLayout::Overlap::Move); }
+    bool Decode(const json& j, ESP::ZoneFilter::Area& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Area::Doors); }
+    bool Decode(const json& j, ESP::ZoneFilter::Outside& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Outside::Hide); }
 
     template <typename T>
     bool DecodeMember(const json& j, const char* key, T& value)
@@ -185,6 +189,7 @@ namespace
         v("RenderDistance", item.renderDistance);
         v("RenderColor", item.renderColor);
         v("Priority", item.priority);
+        v("AnyZone", item.anyZone);
     }
 
     void DescribeWorldItems(Writer& v)
@@ -217,6 +222,7 @@ namespace
 
         auto describe = [&](const std::string& code, ESP::WorldESPItem& item) {
             defaults["Priority"] = ESP::GetDefaultPriority(code);
+            defaults["AnyZone"] = ESP::IsObjectiveItem(code);
             v.Object(code, defaults, [&item](Reader& v) { DescribeWorldItem(v, item); });
             if (v.apply)
                 item.outlineColor = defaultItem.outlineColor;
@@ -255,6 +261,15 @@ namespace
     }
 
     template <typename V>
+    void DescribeZoneFilter(V& v, ESP::ZoneFilter& settings)
+    {
+        v("Area", settings.area);
+        v("MaxDoors", settings.maxDoors);
+        v("Outside", settings.outside);
+        v("Opacity", settings.opacity);
+    }
+
+    template <typename V>
     void DescribeDeclutter(V& v, ESP::Declutter& settings)
     {
         v("ShortEnemyLabels", settings.shortEnemyLabels);
@@ -274,6 +289,15 @@ namespace
         v("FadeEnd", settings.fadeEnd);
         v.Object("EnemyGroups", [&](V& v) { DescribeGroups(v, settings.enemyGroups); });
         v.Object("ItemGroups", [&](V& v) { DescribeGroups(v, settings.itemGroups); });
+        v.Object("EnemyZones", [&](V& v) { DescribeZoneFilter(v, settings.enemyZones); });
+        v.Object("ItemZones", [&](V& v) { DescribeZoneFilter(v, settings.itemZones); });
+        v("WeaklingAnyZone", settings.enemyAnyZone[0]);
+        v("StandardAnyZone", settings.enemyAnyZone[1]);
+        v("SpecialAnyZone", settings.enemyAnyZone[2]);
+        v("MiniBossAnyZone", settings.enemyAnyZone[3]);
+        v("BossAnyZone", settings.enemyAnyZone[4]);
+        v("ScoutAnyZone", settings.scoutAnyZone);
+        v("AwakeAnyZone", settings.awakeAnyZone);
         v("Overlap", settings.overlap);
         v("MaxLabelMove", settings.maxLabelMove);
         v("LabelLines", settings.labelLines);

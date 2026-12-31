@@ -88,6 +88,9 @@
     <ClCompile Include="hacks\label_layout.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\rooms.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="config\config.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
@@ -229,6 +232,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\label_layout.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\rooms.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="config\config.h">

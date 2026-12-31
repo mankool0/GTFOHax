@@ -339,6 +339,8 @@ namespace Enemy
                 enemyInfo->enemyDataID = enemyAgent->fields.EnemyDataID;
                 enemyInfo->isImmortal = (enemyAgent->fields.Damage != nullptr) ? enemyAgent->fields.Damage->fields.IsImortal : false;
                 enemyInfo->enemyObjectName = cacheEntry.enemyName;
+                // Only the host's game marks them
+                enemyInfo->isScout = enemyAgent->fields._IsScout_k__BackingField || cacheEntry.enemyName.find("Scout") != std::string::npos;
                 enemyInfo->distance = distance;
                 enemyInfo->bodyCenter = enemyPos;
 
@@ -534,6 +536,8 @@ namespace Enemy
                 enemyInfo->damageableBoneCount = 0;
                 continue;
             }
+
+            enemyInfo->location = Rooms::GetLocation(agent->fields.m_courseNode);
 
             // Refresh live immortality flag on main thread (catches screaming Scouts immediately)
             enemyInfo->isImmortal = (agent->fields.Damage != nullptr) ? agent->fields.Damage->fields.IsImortal : false;

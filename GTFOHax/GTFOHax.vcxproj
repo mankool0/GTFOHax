@@ -66,6 +66,7 @@
     <ClCompile Include="hacks\esp_render.cpp" />
     <ClCompile Include="hacks\grouping.cpp" />
     <ClCompile Include="hacks\label_layout.cpp" />
+    <ClCompile Include="hacks\rooms.cpp" />
     <ClCompile Include="hacks\player.cpp" />
     <ClCompile Include="hooks.cpp" />
     <ClCompile Include="i18n\i18n.cpp" />
@@ -115,6 +116,7 @@
     <ClInclude Include="hacks\esp_render.h" />
     <ClInclude Include="hacks\grouping.h" />
     <ClInclude Include="hacks\label_layout.h" />
+    <ClInclude Include="hacks\rooms.h" />
     <ClInclude Include="hacks\player.h" />
     <ClInclude Include="hooks.h" />
     <ClInclude Include="i18n\i18n.h" />

@@ -50,6 +50,7 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/hacks/esp_render.cpp
     ${SRC_DIR}/hacks/grouping.cpp
     ${SRC_DIR}/hacks/label_layout.cpp
+    ${SRC_DIR}/hacks/rooms.cpp
     ${SRC_DIR}/hacks/aimbot.cpp
     ${SRC_DIR}/hacks/enemy.cpp
     ${SRC_DIR}/hacks/player.cpp

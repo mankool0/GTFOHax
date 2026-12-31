@@ -27,20 +27,27 @@ namespace ESP
         {
             WorldESPItem* temp = new WorldESPItem();
             temp->priority = GetDefaultPriority((*it).first);
+            temp->anyZone = IsObjectiveItem((*it).first);
             espItemsMap.insert(std::pair<std::string, WorldESPItem*>((*it).first, temp));
 
             espItemsReverse.insert(std::pair<std::string, std::string>((*it).second, (*it).first));
         }
     }
 
-    int GetDefaultPriority(const std::string& itemCode)
+    bool IsObjectiveItem(const std::string& itemCode)
     {
-        // Needed to finish the level
         for (const char* code : { "BULKHEAD_KEY", "KEYCARD", "HSU", "Personnel ID", "Partial Decoder", "Cryo Hardcase", "Power Cell", "Cargo Crate",
                  "Cargo Crate High Security", "Collection Case", "DATA_CUBE", "DATA SPHERE", "Hard drive", "Micro Drive", "GLP Hormone", "OSIP Hormone",
                  "Plant Sample", "NEONATE_HSU", "IMPRINTED NEONATE HSU", "MATTER_WAVE_PROJECTOR", "Bulkhead" })
             if (itemCode == code)
-                return 80;
+                return true;
+        return false;
+    }
+
+    int GetDefaultPriority(const std::string& itemCode)
+    {
+        if (IsObjectiveItem(itemCode))
+            return 80;
         for (const char* code : { "Ammo Pack", "MediPack", "Tool Refill Pack", "Disinfection Pack" })
             if (itemCode == code)
                 return 60;
@@ -72,6 +79,7 @@ namespace ESP
         declutter.focus = true;
         declutter.fade = declutter.scaleText = true;
         declutter.enemyGroups.enabled = declutter.itemGroups.enabled = true;
+        declutter.enemyZones.area = declutter.itemZones.area = ZoneFilter::Area::Doors;
         declutter.overlap = LabelLayout::Overlap::Move;
         declutter.limitLabels = true;
 
@@ -95,6 +103,7 @@ namespace ESP
         declutter.focus = false;
         declutter.fade = declutter.scaleText = false;
         declutter.enemyGroups.enabled = declutter.itemGroups.enabled = false;
+        declutter.enemyZones.area = declutter.itemZones.area = ZoneFilter::Area::Off;
         declutter.overlap = LabelLayout::Overlap::Allow;
         declutter.limitLabels = false;
         enemyESP.visibleSec.detailByDistance = enemyESP.nonVisibleSec.detailByDistance = false;

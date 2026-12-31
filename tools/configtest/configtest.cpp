@@ -163,15 +163,41 @@ static std::map<std::string, std::function<void()>> tests = {
     ESP::declutter.enemyGroups.radius = 12.5f;
     ESP::declutter.itemGroups.minSize = 5;
     ESP::declutter.itemGroups.sameType = true;
+    CHECK(ESP::declutter.enemyZones.area == ESP::ZoneFilter::Area::Doors && ESP::espItemsMap["KEYCARD"]->anyZone && !ESP::espItemsMap["Ammo Pack"]->anyZone);
+    ESP::declutter.itemZones = { ESP::ZoneFilter::Area::Zone, 3, ESP::ZoneFilter::Outside::Hide, 0.5f };
+    ESP::declutter.enemyAnyZone[4] = false;
+    ESP::espItemsMap["KEYCARD"]->anyZone = false;
     ESP::enemyESP.nonVisibleSec.farParts.dot = false;
     ESP::espItemsMap["Terminal"]->priority = 99;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 8.0f && !ESP::declutter.itemGroups.sameType);
+    CHECK(Config::Switch("") && ESP::declutter.itemZones.area == ESP::ZoneFilter::Area::Off);
+    CHECK(ESP::declutter.enemyAnyZone[4] && ESP::espItemsMap["KEYCARD"]->anyZone && !ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 8.0f && !ESP::declutter.itemGroups.sameType);
     CHECK(!ESP::declutter.fade && !ESP::enemyESP.visibleSec.detailByDistance && ESP::espItemsMap["Terminal"]->priority == 40);
     CHECK(Config::Switch("New look") && ESP::declutter.fade && ESP::declutter.overlap == LabelLayout::Overlap::Move);
     CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 12.5f && ESP::declutter.itemGroups.minSize == 5);
     CHECK(ESP::declutter.itemGroups.sameType && ESP::declutter.itemGroups.enabled);
+    const ESP::ZoneFilter& zones = ESP::declutter.itemZones;
+    CHECK(zones.area == ESP::ZoneFilter::Area::Zone && zones.maxDoors == 3 && zones.outside == ESP::ZoneFilter::Outside::Hide && zones.opacity == 0.5f);
+    CHECK(!ESP::declutter.enemyAnyZone[4] && !ESP::espItemsMap["KEYCARD"]->anyZone && ESP::espItemsMap["BULKHEAD_KEY"]->anyZone);
     CHECK(ESP::declutter.enemyPriorities[4] == 77 && !ESP::enemyESP.nonVisibleSec.farParts.dot && ESP::espItemsMap["Terminal"]->priority == 99);
+} },
+{ "rooms", [] {
+    // 0 and 1 are in one zone, 0 -door- 1 -door- 2 -open- 3, and 0 has another way to 3. Nothing leads to 4.
+    int zoneA = 0, zoneB = 0;
+    const std::vector<Rooms::Room> rooms = { { &zoneA, { { 1, true }, { 3, true } } }, { &zoneA, { { 0, true }, { 2, true } } },
+        { &zoneB, { { 1, true }, { 3, false } } }, { &zoneB, { { 2, false }, { 0, true }, { 99, false } } }, { &zoneB, {} } };
+    const std::vector<Rooms::Location> from0 = Rooms::FindLocations(rooms, 0);
+    CHECK(from0[0].doors == 0 && from0[1].doors == 1 && from0[2].doors == 1 && from0[3].doors == 1 && from0[4].doors == Rooms::Location::UNREACHABLE);
+    CHECK(from0[1].known && from0[1].sameZone && !from0[2].sameZone);
+    CHECK(Rooms::FindLocations(rooms, 1)[3].doors == 1 && !Rooms::FindLocations(rooms, 5)[0].known && Rooms::FindLocations({}, 0).empty());
+    ESP::ZoneFilter filter;
+    CHECK(!filter.IsOutside(from0[2]));
+    filter.area = ESP::ZoneFilter::Area::Zone;
+    CHECK(filter.IsOutside(from0[2]) && !filter.IsOutside(from0[1]) && !filter.IsOutside(Rooms::Location()));
+    filter.area = ESP::ZoneFilter::Area::Doors;
+    CHECK(!filter.IsOutside(from0[2]) && filter.IsOutside(from0[4]));
+    filter.maxDoors = 0;
+    CHECK(filter.IsOutside(from0[1]) && !filter.IsOutside(from0[0]));
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());
