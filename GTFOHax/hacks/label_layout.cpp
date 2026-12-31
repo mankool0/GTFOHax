@@ -12,33 +12,44 @@ namespace
 
     struct Rect
     {
-        ImVec2 min, max;
+        float x, halfWidth; // the middle
+        float top, bottom;
     };
 
     Rect GetRect(const LabelLayout::Label& label, float offset)
     {
-        return { ImVec2(label.pos.x, label.pos.y + offset), ImVec2(label.pos.x + label.size.x, label.pos.y + label.size.y + offset) };
+        return { label.pos.x + label.size.x / 2.0f, label.size.x / 2.0f, label.pos.y + offset, label.pos.y + label.size.y + offset };
     }
 
-    bool Overlaps(const Rect& a, const Rect& b)
+    bool SharesColumn(const Rect& a, const Rect& b, float fullTurn)
     {
-        return a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
+        float distance = std::abs(a.x - b.x);
+        if (distance > fullTurn / 2.0f)
+            distance = std::abs(fullTurn - distance);
+        return distance < a.halfWidth + b.halfWidth;
     }
 
-    bool OverlapsAny(const Rect& rect, const std::vector<Rect>& others)
+    bool Overlaps(const Rect& a, const Rect& b, float fullTurn)
     {
-        return std::any_of(others.begin(), others.end(), [&](const Rect& other) { return Overlaps(rect, other); });
+        return a.top < b.bottom && b.top < a.bottom && SharesColumn(a, b, fullTurn);
+    }
+
+    bool OverlapsAny(const Rect& rect, const std::vector<Rect>& others, float fullTurn)
+    {
+        return std::any_of(others.begin(), others.end(), [&](const Rect& other) { return Overlaps(rect, other, fullTurn); });
     }
 
     // Whether it can stay there. It may cover a bit of the others: they move all the time, and then it would too.
     bool CanStay(const LabelLayout::Label& label, float offset, const std::vector<Rect>& placed, const LabelLayout::Options& options)
     {
         const float tolerance = label.size.y * 0.3f;
-        Rect rect = GetRect(label, offset);
-        if (std::abs(offset) > options.maxMove || (offset != 0.0f && (rect.min.y < -tolerance || rect.max.y > options.screen.y + tolerance)))
+        if (std::abs(offset) > label.maxMove)
             return false;
-        rect = { ImVec2(rect.min.x + tolerance, rect.min.y + tolerance), ImVec2(rect.max.x - tolerance, rect.max.y - tolerance) };
-        return !OverlapsAny(rect, placed);
+        Rect rect = GetRect(label, offset);
+        rect.halfWidth -= tolerance;
+        rect.top += tolerance;
+        rect.bottom -= tolerance;
+        return !OverlapsAny(rect, placed, options.fullTurn);
     }
 
     // The closest free position above or below
@@ -49,7 +60,7 @@ namespace
         column.clear();
         const Rect rect = GetRect(label, 0.0f);
         for (const Rect& other : placed)
-            if (rect.min.x < other.max.x && other.min.x < rect.max.x)
+            if (SharesColumn(rect, other, options.fullTurn))
                 column.push_back(other);
 
         std::optional<float> best;
@@ -57,13 +68,9 @@ namespace
         auto consider = [&](float offset)
         {
             const float cost = std::abs(offset);
-            if (std::abs(offset) > options.maxMove || (best && cost >= bestCost))
+            if (std::abs(offset) > label.maxMove || (best && cost >= bestCost))
                 return;
-            const Rect moved = GetRect(label, offset);
-            // Labels at the edge may be cut off, but they aren't moved there
-            if (offset != 0.0f && (moved.min.y < 0.0f || moved.max.y > options.screen.y))
-                return;
-            if (OverlapsAny(moved, column))
+            if (OverlapsAny(GetRect(label, offset), column, options.fullTurn))
                 return;
             best = offset;
             bestCost = cost;
@@ -72,11 +79,20 @@ namespace
         consider(0.0f);
         for (const Rect& other : column)
         {
-            consider(other.min.y - GAP - rect.max.y);
-            consider(other.max.y + GAP - rect.min.y);
+            consider(other.top - GAP - rect.bottom);
+            consider(other.bottom + GAP - rect.top);
         }
         return best;
     }
+}
+
+bool LabelLayout::Overlaps(const Label& a, const Label& b, float fullTurn, float margin)
+{
+    Rect rect = GetRect(a, 0.0f);
+    rect.halfWidth += margin;
+    rect.top -= margin;
+    rect.bottom += margin;
+    return ::Overlaps(rect, GetRect(b, 0.0f), fullTurn);
 }
 
 void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
@@ -119,16 +135,11 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
         Label& label = *candidate.label;
         State& state = *candidate.state;
         std::optional<float> offset = 0.0f;
-        // What is off screen doesn't take anything away from the others. At the edge, the others would appear and
-        // disappear all the time, so it has to be clearly off screen.
-        const float margin = candidate.wasKnown && state.onScreen ? 40.0f : 0.0f;
-        const Rect screen = { ImVec2(-margin, -margin), ImVec2(options.screen.x + margin, options.screen.y + margin) };
-        const bool onScreen = state.onScreen = Overlaps(GetRect(label, 0.0f), screen);
         if (candidate.onTop)
         {
             offset = candidate.wasVisible ? state.target : 0.0f;
         }
-        else if (onScreen)
+        else
         {
             offset = FindOffset(label, reserved, options);
             if (candidate.wasVisible && CanStay(label, state.target, placed, options))
@@ -151,12 +162,9 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
             continue;
         if (state.target != *offset || !candidate.wasVisible)
             state.waited = 0.0f;
-        if (onScreen)
-        {
-            reserved.push_back(GetRect(label, *offset));
-            if (!candidate.onTop)
-                placed.push_back(reserved.back());
-        }
+        reserved.push_back(GetRect(label, *offset));
+        if (!candidate.onTop)
+            placed.push_back(reserved.back());
         state.target = *offset;
         if (candidate.wasVisible)
             state.shown += (state.target - state.shown) * (1.0f - std::exp(-options.deltaTime / MOVE_TIME));
@@ -169,7 +177,7 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
 
     for (const Candidate& top : order)
         for (const Candidate& other : order)
-            if (top.onTop && !other.onTop && Overlaps(GetRect(*top.label, top.label->offset), GetRect(*other.label, other.label->offset)))
+            if (top.onTop && !other.onTop && ::Overlaps(GetRect(*top.label, top.label->offset), GetRect(*other.label, other.label->offset), options.fullTurn))
                 other.label->visible = false; // it still has its place
 
     std::erase_if(states, [this](const auto& entry) { return entry.second.lastFrame != frame; });

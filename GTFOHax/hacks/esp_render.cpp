@@ -10,14 +10,17 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-// Everything the ESP shows goes through one list. Collect* add what is in range and in front of the camera, in the
-// order it is drawn in, without what is hidden because it's out of reach. FindFocus, ApplyDetail, CombineLabels and
-// ArrangeLabels decide how much of it is shown and where, and Draw draws it.
+// Everything the ESP shows goes through one list. Collect* add what is in range, in the order it is drawn in, without
+// what is hidden because it's out of reach. FindFocus, ApplyDetail, CombineLabels and ArrangeLabels decide how much of it
+// is shown and where, and Draw draws it.
+// What is behind the camera is in there too if labels are combined or moved. They would change whenever the player turns
+// if that depended on what is on the screen.
 namespace
 {
     // What is shown of an enemy
@@ -52,6 +55,20 @@ namespace
         ImU32 color;
     };
 
+    // Texts that are shown together, if labels are combined or moved
+    struct EntryLabel
+    {
+        ImVec2 anchor; // the middle of the edge that is next to what it belongs to
+        ImVec2 pos;
+        ImVec2 size;
+        bool visible = false;
+        float offset = 0.0f; // how far it was moved down
+
+        // The same in LabelLayout's coordinates
+        ImVec2 layoutAnchor;
+        LabelLayout::Label layout;
+    };
+
     struct Entry
     {
         enum class Kind
@@ -66,7 +83,9 @@ namespace
         std::string shortName; // for labels that stand for several things
         std::string note; // shown below the name
         float distance = 0.0f;
+        app::Vector3 position;
         ImVec2 screenPos;
+        bool behind = false; // the camera. Nothing on the screen is valid then.
         ImU32 color = 0;
         ImU32 outlineColor = 0;
         ESP::Importance importance = ESP::Importance::Normal;
@@ -86,13 +105,9 @@ namespace
         // bottom. Items only have lower ones.
         std::vector<Line> upperLines;
         std::vector<Line> lowerLines;
-        // With arranged labels, all of them are at labelPos instead
-        bool arranged = false;
-        ImVec2 labelAnchor; // the middle of its lower edge for enemies, of its upper edge for items
-        bool labelVisible = true;
-        ImVec2 labelPos;
-        ImVec2 labelSize;
-        float labelOffset = 0.0f; // how far it was moved down
+        bool arranged = false; // whether they are where the labels are
+        EntryLabel upperLabel;
+        EntryLabel lowerLabel;
     };
 
     using Entries = std::vector<Entry>;
@@ -101,6 +116,34 @@ namespace
     constexpr float FOCUS_RADIUS = 0.08f; // what counts as aimed at, as a part of the screen height
     constexpr float DIMMED_OPACITY = 0.65f;
     constexpr float MAX_LABEL_MOVE = 0.25f; // as a part of the screen height
+    // How far apart things can be for one label, as a part of the distance to the closer one, but at least in meters
+    constexpr float COMBINE_DISTANCE = 0.25f, MIN_COMBINE_DISTANCE = 5.0f;
+
+    // ---- The camera
+
+    struct Camera
+    {
+        app::Vector3 position;
+        float focalLength = 1.0f; // in pixels
+        float fullTurn = 0.0f;    // 360 degrees in LabelLayout's coordinates
+    };
+    Camera camera;
+
+    // Something right next to the camera would be far outside of the screen, and stretch the box and the skeleton
+    constexpr float MIN_DEPTH = 0.3f;
+
+    // Labels that depend on each other
+    bool AreLabelsArranged()
+    {
+        return ESP::declutter.overlap != ESP::Overlap::Normal;
+    }
+
+    // Returns false if it isn't needed because it's behind the camera
+    bool GetScreenPosition(const app::Vector3& position, ImVec2& screenPos, bool& behind)
+    {
+        behind = !Math::WorldToScreen(position, screenPos, AreLabelsArranged() ? MIN_DEPTH : 0.0f);
+        return !behind || AreLabelsArranged();
+    }
 
     // ---- Items
 
@@ -122,7 +165,9 @@ namespace
 
     struct Place
     {
+        app::Vector3 position;
         ImVec2 screenPos;
+        bool behind = false;
         bool dimmed = false;
     };
 
@@ -131,7 +176,8 @@ namespace
     {
         if (position.x == 0.0f && position.y == 0.0f && position.z == 0.0f)
             return false;
-        return Math::WorldToScreen(position, place.screenPos);
+        place.position = position;
+        return GetScreenPosition(position, place.screenPos, place.behind);
     }
 
     // Whether it's shown with these settings
@@ -147,7 +193,9 @@ namespace
         entry.id = id;
         entry.name = std::move(name);
         entry.distance = distance;
+        entry.position = place.position;
         entry.screenPos = place.screenPos;
+        entry.behind = place.behind;
         entry.color = ImGui::GetColorU32(settings.renderColor);
         entry.outlineColor = ImGui::GetColorU32(settings.outlineColor);
         entry.dimmed = place.dimmed;
@@ -297,10 +345,8 @@ namespace
 
     // ---- Enemies
 
-    // Something right next to the camera would be far outside of the screen, and stretch the box and the skeleton
     bool GetBoneScreenPosition(const Enemy::RenderFrame::Pose& pose, int bone, ImVec2& screenPos)
     {
-        constexpr float MIN_DEPTH = 0.3f;
         return Math::WorldToScreen(pose.bones[bone], screenPos, MIN_DEPTH);
     }
 
@@ -360,8 +406,10 @@ namespace
         constexpr auto HEAD = app::HumanBodyBones__Enum::Head;
         if (!info.useFallback && !info.getBone(HEAD))
             return;
+        const app::Vector3& position = info.useFallback ? pose.fallback : pose.bones[(int)HEAD];
         ImVec2 headPos;
-        if (!Math::WorldToScreen(info.useFallback ? pose.fallback : pose.bones[(int)HEAD], headPos))
+        bool behind;
+        if (!GetScreenPosition(position, headPos, behind))
             return;
 
         const app::eEnemyType__Enum type = info.enemyAgent->fields.EnemyData->fields._EnemyType_k__BackingField;
@@ -378,7 +426,9 @@ namespace
         entry.name = GetEnemyName(info);
         entry.shortName = GetShortEnemyName(entry.name);
         entry.distance = info.distance;
+        entry.position = position;
         entry.screenPos = headPos;
+        entry.behind = behind;
         entry.color = ImGui::GetColorU32(section.textColor);
         entry.outlineColor = ImGui::GetColorU32(section.textOutlineColor);
 
@@ -456,6 +506,21 @@ namespace
         if (std::abs(G::viewSize.x - window.x) < 4.0f && std::abs(G::viewSize.y - window.y) < 4.0f)
             G::viewSize = window;
         G::viewPos = ImVec2((window.x - G::viewSize.x) / 2.0f, (window.y - G::viewSize.y) / 2.0f);
+
+        // The camera is where the planes through the middle of the screen and the one without any depth meet
+        const app::Matrix4x4& m = G::renderViewMatrix;
+        const app::Vector3 right(m.m00, m.m01, m.m02), up(m.m10, m.m11, m.m12), forward(m.m30, m.m31, m.m32);
+        auto cross = [](const app::Vector3& a, const app::Vector3& b) {
+            return app::Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+        };
+        const app::Vector3 a = cross(up, forward), b = cross(forward, right), c = cross(right, up);
+        const float determinant = Math::DotProduct(right, a);
+        if (determinant == 0.0f)
+            return;
+        auto solve = [&](float a, float b, float c) { return -(m.m03 * a + m.m13 * b + m.m33 * c) / determinant; };
+        camera.position = app::Vector3(solve(a.x, b.x, c.x), solve(a.y, b.y, c.y), solve(a.z, b.z, c.z));
+        camera.focalLength = std::sqrt(Math::DotProduct(up, up) / Math::DotProduct(forward, forward)) * G::viewSize.y / 2.0f;
+        camera.fullTurn = 2.0f * std::numbers::pi_v<float> * camera.focalLength;
     }
 
     // Finds what is closest to the crosshair. What it passes on the way to something else doesn't count, and what was
@@ -473,6 +538,8 @@ namespace
         Entry* best = nullptr;
         for (Entry& entry : entries)
         {
+            if (entry.behind)
+                continue;
             const bool isEnemy = entry.kind == Entry::Kind::Enemy;
             const ImVec2& min = isEnemy ? entry.enemy.boxMin : entry.screenPos;
             const ImVec2& max = isEnemy ? entry.enemy.boxMax : entry.screenPos;
@@ -555,11 +622,16 @@ namespace
         return std::to_string(llround(distance)) + "m";
     }
 
-    // Whether an enemy can be seen without its label
-    bool ShowsBody(const Entry& entry)
+    // Whether an enemy can be seen without its label, if it's in front of the camera
+    bool HasBody(const Entry& entry)
     {
         const EnemyParts& parts = entry.enemy.parts;
-        return entry.kind == Entry::Kind::Enemy && entry.enemy.hasBox && (parts.box || parts.healthBar || parts.skeleton);
+        return entry.kind == Entry::Kind::Enemy && !entry.enemy.info->useFallback && (parts.box || parts.healthBar || parts.skeleton);
+    }
+
+    bool ShowsBody(const Entry& entry)
+    {
+        return HasBody(entry) && entry.enemy.hasBox;
     }
 
     void AddItemLines(Entry& entry)
@@ -577,27 +649,27 @@ namespace
         if (enemy.highlighted && Aimbot::settings.targetHighlightMarker)
             entry.upperLines.push_back({ std::string("[") + I18N::T("esp_locked") + "]", ImGui::GetColorU32(Aimbot::settings.targetHighlightColor) });
 
-        const std::string health = std::to_string(llround(enemy.health));
-        if (ESP::declutter.overlap == ESP::Overlap::Normal)
+        const std::string health = std::string(I18N::T("ingame_hp")) + ": " + std::to_string(llround(enemy.health));
+        // Nothing is between the texts above and below a dot, so fewer lines are enough
+        if (AreLabelsArranged() && !HasBody(entry))
         {
-            if (parts.name)
-                entry.upperLines.push_back({ entry.name, entry.color });
-            if (parts.type)
-                entry.upperLines.push_back({ GetEnemyTypeText(enemy.type), entry.color });
-            if (parts.distance)
-                entry.lowerLines.push_back({ "[" + DistanceText(entry.distance) + "]", entry.color });
-            if (parts.health)
-                entry.lowerLines.push_back({ std::string(I18N::T("ingame_hp")) + ": " + health, entry.color });
+            auto addLine = [&entry](const std::string& first, const std::string& second) {
+                if (!first.empty() || !second.empty())
+                    entry.upperLines.push_back({ first + (first.empty() || second.empty() ? "" : " ") + second, entry.color });
+            };
+            addLine(parts.name ? entry.name : "", parts.distance ? "[" + DistanceText(entry.distance) + "]" : "");
+            addLine(parts.type ? GetEnemyTypeText(enemy.type) : "", parts.health ? health : "");
             return;
         }
 
-        // All of it is in one place then, so fewer lines are enough
-        auto addLine = [&entry](const std::string& first, const std::string& second) {
-            if (!first.empty() || !second.empty())
-                entry.upperLines.push_back({ first + (first.empty() || second.empty() ? "" : " ") + second, entry.color });
-        };
-        addLine(parts.name ? entry.name : "", parts.distance ? "[" + DistanceText(entry.distance) + "]" : "");
-        addLine(parts.type ? GetEnemyTypeText(enemy.type) : "", parts.health ? std::string(I18N::T("ingame_hp")) + ": " + health : "");
+        if (parts.name)
+            entry.upperLines.push_back({ entry.name, entry.color });
+        if (parts.type)
+            entry.upperLines.push_back({ GetEnemyTypeText(enemy.type), entry.color });
+        if (parts.distance)
+            entry.lowerLines.push_back({ "[" + DistanceText(entry.distance) + "]", entry.color });
+        if (parts.health)
+            entry.lowerLines.push_back({ health, entry.color });
     }
 
     // ---- Details
@@ -707,18 +779,42 @@ namespace
         }
     }
 
-    // The box is around everything an enemy moves, so its middle and its top are never still. The labels only follow the
-    // head exactly, and the rest slowly.
+    // The one with its name
+    EntryLabel& GetMainLabel(Entry& entry)
+    {
+        return entry.kind == Entry::Kind::Enemy ? entry.upperLabel : entry.lowerLabel;
+    }
+
+    const EntryLabel& GetMainLabel(const Entry& entry)
+    {
+        return entry.kind == Entry::Kind::Enemy ? entry.upperLabel : entry.lowerLabel;
+    }
+
+    void SetAnchor(EntryLabel& label, const Entry& entry, const app::Vector3& position, float gap)
+    {
+        bool behind;
+        if (!GetScreenPosition(position, label.anchor, behind) || behind)
+            label.anchor = entry.screenPos;
+        label.anchor.y += gap;
+
+        const app::Vector3 direction = Math::Vector3Sub(position, camera.position);
+        const float level = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+        label.layoutAnchor = ImVec2(std::atan2(direction.x, direction.z) * camera.focalLength, -std::atan2(direction.y, level) * camera.focalLength + gap);
+    }
+
+    // An enemy never stands still, so its middle, its top and its bottom don't either. The labels only follow the head
+    // exactly, and the rest slowly. All of it is in the level and not on the screen: at the side of the camera, a pixel
+    // can be anything, and what is behind it has a place too.
     void FindLabelAnchors(Entries& entries)
     {
         struct State
         {
-            ImVec2 offset; // from the head
+            float side, top, bottom; // from the head, in meters
             unsigned lastFrame;
         };
         static std::unordered_map<const void*, State> states;
         static unsigned frame = 0;
-        if (ESP::declutter.overlap == ESP::Overlap::Normal)
+        if (!AreLabelsArranged())
         {
             states.clear();
             return;
@@ -728,42 +824,75 @@ namespace
         const float part = 1.0f - std::exp(-ImGui::GetIO().DeltaTime / 0.25f);
         for (Entry& entry : entries)
         {
-            ImVec2 upper, lower;
-            GetLabelAnchors(entry, upper, lower);
+            const float gap = entry.dot ? DOT_RADIUS + 1.0f : 0.0f;
             if (entry.kind == Entry::Kind::Item)
             {
-                entry.labelAnchor = lower;
+                SetAnchor(entry.lowerLabel, entry, entry.position, gap);
                 continue;
             }
-            const ImVec2 offset(upper.x - entry.screenPos.x, upper.y - entry.screenPos.y);
-            const auto [state, isNew] = states.try_emplace(entry.id, State{ offset, frame });
-            ImVec2& shown = state->second.offset;
-            shown = ImVec2(shown.x + (offset.x - shown.x) * part, shown.y + (offset.y - shown.y) * part);
-            state->second.lastFrame = frame;
-            entry.labelAnchor = ImVec2(entry.screenPos.x + shown.x, entry.screenPos.y + shown.y);
+
+            const app::Vector3 toEntry = Math::Vector3Sub(entry.position, camera.position);
+            const float level = (std::max)(std::sqrt(toEntry.x * toEntry.x + toEntry.z * toEntry.z), 0.01f);
+            const app::Vector3 right(toEntry.z / level, 0.0f, -toEntry.x / level);
+            float left = 0.0f, farRight = 0.0f, top = 0.0f, bottom = 0.0f;
+            for (int i = 0; i < 64; i++)
+            {
+                if (entry.enemy.info->useFallback || !entry.enemy.info->hasBone[i])
+                    continue;
+                const app::Vector3 fromHead = Math::Vector3Sub(entry.enemy.pose->bones[i], entry.position);
+                const float side = Math::DotProduct(fromHead, right);
+                left = (std::min)(left, side);
+                farRight = (std::max)(farRight, side);
+                top = (std::max)(top, fromHead.y);
+                bottom = (std::min)(bottom, fromHead.y);
+            }
+
+            const float side = (left + farRight) / 2.0f;
+            State& state = states.try_emplace(entry.id, State{ side, top, bottom, frame }).first->second;
+            state.side += (side - state.side) * part;
+            state.top += (top - state.top) * part;
+            state.bottom += (bottom - state.bottom) * part;
+            state.lastFrame = frame;
+
+            const app::Vector3 middle(entry.position.x + right.x * state.side, entry.position.y, entry.position.z + right.z * state.side);
+            SetAnchor(entry.upperLabel, entry, app::Vector3(middle.x, middle.y + state.top, middle.z), -gap);
+            SetAnchor(entry.lowerLabel, entry, app::Vector3(middle.x, middle.y + state.bottom, middle.z), gap);
         }
         std::erase_if(states, [](const auto& state) { return state.second.lastFrame != frame; });
     }
 
-    void PlaceLabel(Entry& entry, const ImVec2& size)
+    ImVec2 GetSize(const std::vector<Line>& lines)
     {
-        const ImVec2& anchor = entry.labelAnchor;
-        entry.labelSize = size;
-        entry.labelPos = ImVec2(anchor.x - size.x / 2.0f, entry.kind == Entry::Kind::Enemy ? anchor.y - size.y : anchor.y);
+        ImVec2 size;
+        for (const Line& line : lines)
+        {
+            const ImVec2 lineSize = ImGui::CalcTextSize(line.text.c_str());
+            size = ImVec2((std::max)(size.x, lineSize.x), size.y + lineSize.y);
+        }
+        return size;
     }
 
-    // Where the label is if all of its lines are in one place and nothing is in the way
-    void PlaceLabel(Entry& entry)
+    // Where the label is if nothing is in the way
+    void PlaceLabel(EntryLabel& label, const ImVec2& size, Align align)
     {
-        entry.labelSize = ImVec2();
-        for (const std::vector<Line>* lines : { &entry.upperLines, &entry.lowerLines })
-            for (const Line& line : *lines)
-            {
-                const ImVec2 size = ImGui::CalcTextSize(line.text.c_str());
-                entry.labelSize = ImVec2((std::max)(entry.labelSize.x, size.x), entry.labelSize.y + size.y);
-            }
+        const float top = align == Align::Above ? -size.y : 0.0f;
+        label.size = size;
+        label.pos = ImVec2(label.anchor.x - size.x / 2.0f, label.anchor.y + top);
 
-        PlaceLabel(entry, entry.labelSize);
+        // Far up or down, it takes a bigger turn to get from one side of the label to the other
+        const float width = size.x / (std::max)(std::cos(label.layoutAnchor.y / camera.focalLength), 0.2f);
+        label.layout.pos = ImVec2(label.layoutAnchor.x - width / 2.0f, label.layoutAnchor.y + top);
+        label.layout.size = ImVec2(width, size.y);
+    }
+
+    void PlaceMainLabel(Entry& entry, const ImVec2& size)
+    {
+        PlaceLabel(GetMainLabel(entry), size, entry.kind == Entry::Kind::Enemy ? Align::Above : Align::Below);
+    }
+
+    std::vector<Line>& GetMainLines(Entry& entry)
+    {
+        return entry.kind == Entry::Kind::Enemy ? entry.upperLines : entry.lowerLines;
     }
 
     // ---- Combined labels
@@ -831,8 +960,10 @@ namespace
         return lines;
     }
 
-    // Enemies whose labels would cover each other get one label together, and so do items. It's the one of the closest
-    // of them. What is aimed at has its own label on top of that, and nothing else changes.
+    // Enemies whose labels would cover each other get one label together, and so do items, if they are also about equally
+    // far away: nobody could tell what "Striker, Shooter [11-32m]" belongs to. It's the label of the closest of them.
+    // Important enemies are only combined with others of the same name, and important items never are.
+    // What is aimed at has its own label on top of that, and nothing else changes.
     void CombineLabels(Entries& entries)
     {
         struct State
@@ -856,35 +987,30 @@ namespace
         candidates.clear();
         for (Entry& entry : entries)
         {
-            if (entry.importance == ESP::Importance::High || entry.locked || !entry.note.empty() || (entry.upperLines.empty() && entry.lowerLines.empty()))
+            const bool isImportantItem = entry.kind == Entry::Kind::Item && entry.importance == ESP::Importance::High;
+            if (isImportantItem || entry.locked || !entry.note.empty() || GetMainLines(entry).empty())
                 continue;
-            PlaceLabel(entry);
+            ImVec2 size = GetSize(GetMainLines(entry));
             // Aiming at something doesn't change the groups
             if (entry.aimedAt)
             {
                 const auto known = states.find(entry.id);
                 if (known == states.end())
                     continue;
-                PlaceLabel(entry, known->second.size);
+                size = known->second.size;
             }
-            const ImVec2 end(entry.labelPos.x + entry.labelSize.x, entry.labelPos.y + entry.labelSize.y);
-            const ImVec2& screen = ImGui::GetIO().DisplaySize;
-            if (end.x < 0.0f || end.y < 0.0f || entry.labelPos.x > screen.x || entry.labelPos.y > screen.y)
-                continue;
+            PlaceMainLabel(entry, size);
             // Two that are almost equally far away shouldn't take turns as the leader
             State& state = states[entry.id];
             candidates.push_back({ entry.distance * (state.leader == entry.id ? 0.8f : 1.0f), &entry });
-            state.size = entry.labelSize;
+            state.size = size;
             state.lastFrame = frame;
         }
         std::erase_if(states, [](const auto& state) { return state.second.lastFrame != frame; });
         std::stable_sort(candidates.begin(), candidates.end(), [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
 
         // Labels are only separated again when there is some space between them, or they would do both all the time
-        auto overlaps = [](const Entry& a, const Entry& b, float margin) {
-            return a.labelPos.x < b.labelPos.x + b.labelSize.x + margin && b.labelPos.x < a.labelPos.x + a.labelSize.x + margin
-                && a.labelPos.y < b.labelPos.y + b.labelSize.y + margin && b.labelPos.y < a.labelPos.y + a.labelSize.y + margin;
-        };
+        auto overlaps = [](const Entry& a, const Entry& b, float margin) { return LabelLayout::Overlaps(GetMainLabel(a).layout, GetMainLabel(b).layout, camera.fullTurn, margin); };
         const float leaveMargin = ImGui::GetFontSize();
         constexpr float LEAVE_TIME = 0.5f;
         const float deltaTime = ImGui::GetIO().DeltaTime;
@@ -898,7 +1024,13 @@ namespace
                 const Entry& leader = *group.front();
                 if (leader.kind != entry->kind || leader.dimmed != entry->dimmed)
                     continue;
+                const bool isImportant = leader.importance == ESP::Importance::High || entry->importance == ESP::Importance::High;
+                if (isImportant && leader.shortName != entry->shortName)
+                    continue;
                 const bool wasThere = state.leader == leader.id;
+                const float maxApart = (std::max)(leader.distance * COMBINE_DISTANCE, MIN_COMBINE_DISTANCE) * (wasThere ? 1.4f : 1.0f);
+                if (std::abs(entry->distance - leader.distance) > maxApart)
+                    continue;
                 bool belongs = overlaps(leader, *entry, wasThere ? leaveMargin : 0.0f);
                 if (wasThere)
                 {
@@ -923,10 +1055,11 @@ namespace
             Entry& leader = *group.front();
             if (!leader.aimedAt)
             {
-                std::vector<Line>& lines = leader.kind == Entry::Kind::Enemy ? leader.upperLines : leader.lowerLines;
-                lines.clear();
-                for (std::string& text : GetCombinedText(group))
-                    lines.push_back({ std::move(text), leader.color });
+                const std::vector<std::string> texts = GetCombinedText(group);
+                leader.upperLines.clear();
+                leader.lowerLines.clear();
+                for (const std::string& text : texts)
+                    GetMainLines(leader).push_back({ text, leader.color });
             }
             for (Entry* member : group)
             {
@@ -943,65 +1076,80 @@ namespace
 
     void ArrangeLabels(Entries& entries)
     {
-        if (ESP::declutter.overlap == ESP::Overlap::Normal)
+        if (!AreLabelsArranged())
             return;
 
         static LabelLayout layout;
         static std::vector<LabelLayout::Label> labels;
-        static std::vector<Entry*> owners;
+        static std::vector<EntryLabel*> owners;
         labels.clear();
         owners.clear();
-        for (Entry& entry : entries)
-        {
-            if (entry.upperLines.empty() && entry.lowerLines.empty())
-                continue;
-            PlaceLabel(entry);
-
-            LabelLayout::Label& label = labels.emplace_back();
-            label.id = entry.id;
-            label.pos = entry.labelPos;
-            label.size = entry.labelSize;
+        auto add = [](const Entry& entry, EntryLabel& entryLabel, const void* id, float maxMove) {
+            LabelLayout::Label& label = labels.emplace_back(entryLabel.layout);
+            label.id = id;
+            label.maxMove = maxMove;
             label.priority = entry.rank;
             label.onTop = entry.aimedAt;
             label.distance = entry.distance;
-            owners.push_back(&entry);
+            owners.push_back(&entryLabel);
+        };
+        for (Entry& entry : entries)
+        {
+            entry.arranged = true;
+            if (!GetMainLines(entry).empty())
+            {
+                PlaceMainLabel(entry, GetSize(GetMainLines(entry)));
+                add(entry, GetMainLabel(entry), entry.id, MAX_LABEL_MOVE * G::viewSize.y);
+            }
+            // Below an enemy. Without a name, nobody could tell what it belongs to if it was further away.
+            if (entry.kind == Entry::Kind::Enemy && !entry.lowerLines.empty())
+            {
+                PlaceLabel(entry.lowerLabel, GetSize(entry.lowerLines), Align::Below);
+                add(entry, entry.lowerLabel, static_cast<const char*>(entry.id) + 1, ImGui::GetFontSize());
+            }
         }
 
         LabelLayout::Options options;
-        options.maxMove = MAX_LABEL_MOVE * G::viewSize.y;
-        options.screen = ImGui::GetIO().DisplaySize;
+        options.fullTurn = camera.fullTurn;
         options.deltaTime = ImGui::GetIO().DeltaTime;
         layout.Arrange(labels, options);
 
         for (size_t i = 0; i < labels.size(); i++)
         {
-            Entry& entry = *owners[i];
-            entry.arranged = true;
-            entry.labelVisible = labels[i].visible;
-            entry.labelOffset = labels[i].offset;
-
-            if (!entry.labelVisible && !ShowsBody(entry))
-                entry.dot = true;
+            owners[i]->visible = labels[i].visible;
+            owners[i]->offset = labels[i].offset;
+        }
+        for (Entry& entry : entries)
+        {
+            if (!GetMainLines(entry).empty() && !GetMainLabel(entry).visible)
+            {
+                entry.lowerLabel.visible = false;
+                entry.dot |= !ShowsBody(entry);
+            }
         }
     }
 
     // ---- Drawing
 
+    void DrawLines(const std::vector<Line>& lines, const EntryLabel& label, const Entry& entry)
+    {
+        if (!label.visible)
+            return;
+        ImVec2 pos(label.pos.x + label.size.x / 2.0f, label.pos.y + label.offset);
+        for (const Line& line : lines)
+            pos.y += DrawLabel(pos, Fade(line.color, entry.opacity), FadeOutline(entry.outlineColor, entry.opacity), line.text);
+    }
+
     void DrawTexts(const Entry& entry)
     {
-        if (!entry.labelVisible)
-            return;
-        const ImU32 outlineColor = FadeOutline(entry.outlineColor, entry.opacity);
-
         if (entry.arranged)
         {
-            ImVec2 pos(entry.labelPos.x + entry.labelSize.x / 2.0f, entry.labelPos.y + entry.labelOffset);
-            for (const std::vector<Line>* lines : { &entry.upperLines, &entry.lowerLines })
-                for (const Line& line : *lines)
-                    pos.y += DrawLabel(pos, Fade(line.color, entry.opacity), outlineColor, line.text);
+            DrawLines(entry.upperLines, entry.upperLabel, entry);
+            DrawLines(entry.lowerLines, entry.lowerLabel, entry);
             return;
         }
 
+        const ImU32 outlineColor = FadeOutline(entry.outlineColor, entry.opacity);
         ImVec2 upper, lower;
         GetLabelAnchors(entry, upper, lower);
         for (auto line = entry.upperLines.rbegin(); line != entry.upperLines.rend(); ++line)
@@ -1010,17 +1158,29 @@ namespace
             lower.y += DrawLabel(lower, Fade(line.color, entry.opacity), outlineColor, line.text);
     }
 
-    // From a label that was moved away to what it belongs to
-    void DrawLabelLine(const Entry& entry)
+    // From a label that was moved away to what it belongs to, if there is no other label in between
+    void DrawLabelLine(const Entries& entries, const Entry& entry)
     {
-        if (!entry.arranged || !entry.labelVisible || entry.labelSize.y <= 0.0f)
+        const EntryLabel& label = GetMainLabel(entry);
+        if (!entry.arranged || !label.visible)
             return;
-        const ImVec2 target = entry.kind == Entry::Kind::Item ? entry.screenPos : entry.labelAnchor;
-        const float top = entry.labelPos.y + entry.labelOffset;
-        const float bottom = top + entry.labelSize.y;
+        const ImVec2 target = entry.kind == Entry::Kind::Item ? entry.screenPos : label.anchor;
+        const float top = label.pos.y + label.offset;
+        const float bottom = top + label.size.y;
         const float start = bottom < target.y ? bottom : top;
-        if (std::abs(entry.labelOffset) < entry.labelSize.y * 0.5f || (top <= target.y && target.y <= bottom))
+        if (std::abs(label.offset) < label.size.y * 0.5f || (top <= target.y && target.y <= bottom))
             return;
+        const float lineTop = (std::min)(start, target.y), lineBottom = (std::max)(start, target.y);
+        for (const Entry& other : entries)
+        {
+            for (const EntryLabel* inTheWay : { &other.upperLabel, &other.lowerLabel })
+            {
+                const float otherTop = inTheWay->pos.y + inTheWay->offset;
+                if (inTheWay != &label && inTheWay->visible && inTheWay->pos.x < target.x && target.x < inTheWay->pos.x + inTheWay->size.x
+                    && otherTop < lineBottom && lineTop < otherTop + inTheWay->size.y)
+                    return;
+            }
+        }
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
         drawList->AddLine(ImVec2(target.x, start), target, Fade(entry.outlineColor, entry.opacity * entry.opacity * 0.5f), 3.0f);
         drawList->AddLine(ImVec2(target.x, start), target, Fade(entry.color, entry.opacity * 0.8f));
@@ -1121,7 +1281,7 @@ namespace
     void Draw(const Entries& entries)
     {
         for (const Entry& entry : entries)
-            DrawLabelLine(entry);
+            DrawLabelLine(entries, entry);
         for (const Entry& entry : entries)
             DrawEntry(entry);
         // Nothing covers arranged labels
@@ -1216,6 +1376,7 @@ void RenderESP()
     FindLabelAnchors(entries);
     CombineLabels(entries);
     ArrangeLabels(entries);
+    std::erase_if(entries, [](const Entry& entry) { return entry.behind; });
     Draw(entries);
     ImGui::PopFont();
 
