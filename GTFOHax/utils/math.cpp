@@ -58,15 +58,12 @@ namespace Math
         screenPosTemp.x *= num;
         screenPosTemp.y *= num;
 
-        screenPosTemp.x = ((screenPosTemp.x + 1.0f) * 0.5f) * G::screenWidth;
-        screenPosTemp.y = ((screenPosTemp.y + 1.0f) * 0.5f) * G::screenHeight;
+        screenPosTemp.x = ((screenPosTemp.x + 1.0f) * 0.5f) * G::viewSize.x;
+        screenPosTemp.y = ((screenPosTemp.y + 1.0f) * 0.5f) * G::viewSize.y;
 
 
-        screenPos.x = screenPosTemp.x;
-        screenPos.y = (float)G::screenHeight - screenPosTemp.y;
-
-        //if (screenPos.x < 0 || screenPos.y < 0 || screenPos.x > G::screenWidth || screenPos.y > G::screenHeight)
-        //    return false;
+        screenPos.x = G::viewPos.x + screenPosTemp.x;
+        screenPos.y = G::viewPos.y + G::viewSize.y - screenPosTemp.y;
 
         return true;
     }

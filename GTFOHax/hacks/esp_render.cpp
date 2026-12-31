@@ -439,6 +439,25 @@ namespace
         return Fade(color, opacity * opacity);
     }
 
+    ImVec2 GetViewCenter()
+    {
+        return ImVec2(G::viewPos.x + G::viewSize.x / 2.0f, G::viewPos.y + G::viewSize.y / 2.0f);
+    }
+
+    // In borderless fullscreen, the game scales its picture up to the size of the monitor, with black bars if it has
+    // another shape. We draw on top of the result.
+    void FindView()
+    {
+        const ImVec2& window = ImGui::GetIO().DisplaySize;
+        const ImVec2 game((float)G::screenWidth, (float)G::screenHeight);
+        const float scale = (std::min)(window.x / game.x, window.y / game.y);
+        G::viewSize = ImVec2(game.x * scale, game.y * scale);
+        // Resolutions are rounded, that isn't another shape
+        if (std::abs(G::viewSize.x - window.x) < 4.0f && std::abs(G::viewSize.y - window.y) < 4.0f)
+            G::viewSize = window;
+        G::viewPos = ImVec2((window.x - G::viewSize.x) / 2.0f, (window.y - G::viewSize.y) / 2.0f);
+    }
+
     // Finds what is closest to the crosshair. What it passes on the way to something else doesn't count, and what was
     // aimed at stays for a moment.
     void FindFocus(Entries& entries)
@@ -448,8 +467,8 @@ namespace
         static const void* current = nullptr;
         static float aimTime = 0.0f, lostTime = 0.0f;
 
-        const ImVec2 center(G::screenWidth / 2.0f, G::screenHeight / 2.0f);
-        const float radius = FOCUS_RADIUS * G::screenHeight;
+        const ImVec2 center = GetViewCenter();
+        const float radius = FOCUS_RADIUS * G::viewSize.y;
         float bestDistance = radius;
         Entry* best = nullptr;
         for (Entry& entry : entries)
@@ -849,7 +868,8 @@ namespace
                 PlaceLabel(entry, known->second.size);
             }
             const ImVec2 end(entry.labelPos.x + entry.labelSize.x, entry.labelPos.y + entry.labelSize.y);
-            if (end.x < 0.0f || end.y < 0.0f || entry.labelPos.x > G::screenWidth || entry.labelPos.y > G::screenHeight)
+            const ImVec2& screen = ImGui::GetIO().DisplaySize;
+            if (end.x < 0.0f || end.y < 0.0f || entry.labelPos.x > screen.x || entry.labelPos.y > screen.y)
                 continue;
             // Two that are almost equally far away shouldn't take turns as the leader
             State& state = states[entry.id];
@@ -948,8 +968,8 @@ namespace
         }
 
         LabelLayout::Options options;
-        options.maxMove = MAX_LABEL_MOVE * G::screenHeight;
-        options.screen = ImVec2((float)G::screenWidth, (float)G::screenHeight);
+        options.maxMove = MAX_LABEL_MOVE * G::viewSize.y;
+        options.screen = ImGui::GetIO().DisplaySize;
         options.deltaTime = ImGui::GetIO().DeltaTime;
         layout.Arrange(labels, options);
 
@@ -1123,8 +1143,8 @@ namespace
             float hFOVRad = atanf(camHeight * camAspect) * 2.0f;
 
             float radAimbotFOV = (float)ANG_RAD(Aimbot::settings.aimFov);
-            float circleRadius = (tanf(radAimbotFOV / 2.0f) / tanf(hFOVRad / 2.0f)) * (G::screenWidth / 2.0f);
-            ImGui::GetBackgroundDrawList()->AddCircle({ G::screenWidth / 2.0f, G::screenHeight / 2.0f }, circleRadius, ImGui::GetColorU32(Aimbot::settings.aimFovColor));
+            float circleRadius = (tanf(radAimbotFOV / 2.0f) / tanf(hFOVRad / 2.0f)) * (G::viewSize.x / 2.0f);
+            ImGui::GetBackgroundDrawList()->AddCircle(GetViewCenter(), circleRadius, ImGui::GetColorU32(Aimbot::settings.aimFovColor));
         }
 
         if (Aimbot::settings.hitPointMarker)
@@ -1179,6 +1199,7 @@ void RenderESP()
     if (!frame)
         return;
     G::renderViewMatrix = frame->viewMatrix;
+    FindView();
 
     static Entries entries;
     entries.clear();
@@ -1186,6 +1207,8 @@ void RenderESP()
         CollectEnemies(entries, *frame);
     if (ESP::worldESPToggleKey.isToggled())
         CollectItems(entries);
+    // Nothing in the black bars
+    ImGui::GetBackgroundDrawList()->PushClipRect(G::viewPos, ImVec2(G::viewPos.x + G::viewSize.x, G::viewPos.y + G::viewSize.y));
     ImGui::PushFont(G::espFont);
     FindFocus(entries);
     ApplyDetail(entries);
@@ -1202,4 +1225,5 @@ void RenderESP()
         Aimbot::RenderHitGhosts();   // Render magic bullet hit ghost effects
         Aimbot::RenderBulletRays();  // Render magic bullet trajectory rays
     }
+    ImGui::GetBackgroundDrawList()->PopClipRect();
 }
