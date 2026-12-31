@@ -47,6 +47,19 @@ static json Converted()
     SaveFile::Convert(doc, 1);
     return doc;
 }
+// Everything in the first one is also in the second one, which can have more
+static bool Includes(const json& part, const json& whole)
+{
+    if (!part.is_object())
+        return part == whole;
+    for (const auto& [key, value] : part.items())
+        if (!whole.contains(key) || !Includes(value, whole[key]))
+        {
+            std::cout << "  different: " << key << std::endl;
+            return false;
+        }
+    return true;
+}
 // Without the parts only old versions wrote
 static json Settings(json doc)
 {
@@ -76,13 +89,82 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(!Config::HasUnsavedChanges());
     // Saving without changes keeps every value
     CHECK(Config::Save());
-    CHECK(ReadJson(DEFAULT) == Settings(Converted()));
+    CHECK(Includes(Settings(Converted()), ReadJson(DEFAULT)));
 
     // Restoring puts the exact file back, and converting it again uses the same backup
     Config::RestoreBackup(Config::notices.back());
     CHECK(Noticed("notice_restored") && ReadText(DEFAULT) == Fixture());
     CHECK(Config::Switch("") && Noticed("notice_updated"));
     CHECK(!fs::exists("GTFOHax.backup-v1-2.json") && ReadJson(DEFAULT) == Converted());
+} },
+{ "convert_v2", [] {
+    // Every combination of choices has to show the same as before, at every distance
+    static const char* const keys[][2] = { {"ShowBoxes", "Box"}, {"ShowHealthBar", "HealthBar"}, {"ShowSkeleton", "Skeleton"}, {"ShowName", "Name"},
+        {"ShowType", "Type"}, {"ShowHealth", "Health"}, {"ShowDistance", "Distance"} };
+    for (int choices = 0; choices < 128; choices++)
+        for (int limit : { 0, 30, 80, 250, 500 })
+            for (int range : { 50, 250, 500 })
+            {
+                json section = { {"RenderDistance", range}, {"SkeletonRenderDistance", limit}, {"Show", true} };
+                for (int i = 0; i < 7; i++)
+                    section[keys[i][0]] = (choices >> i & 1) != 0;
+                json other = section;
+                other["RenderDistance"] = 100;
+                json doc = { {"Version", 2}, {"EnemyESP", { {"VisibleSection", section}, {"NonVisibleSection", other} }} };
+                SaveFile::Convert(doc, 2);
+                const json& converted = doc["EnemyESP"]["VisibleSection"];
+                CHECK(doc["Version"] == SaveFile::CURRENT_VERSION && !converted.contains("ShowBoxes") && !converted.contains("SkeletonRenderDistance"));
+                for (int distance = 0; distance <= (std::max)(range, 100); distance += 10)
+                {
+                    const bool detail = converted["DetailByDistance"];
+                    const char* part = !detail || distance <= converted["NearDistance"] ? "Near" : distance <= converted["MidDistance"] ? "Mid" : "Far";
+                    bool same = converted[part]["Dot"] == false;
+                    for (int i = 0; i < 7; i++)
+                        same &= converted[part][keys[i][1]] == ((choices >> i & 1) != 0 && (i != 2 || distance <= limit));
+                    CHECK(same);
+                }
+            }
+} },
+{ "convert_v2_file", [] {
+    json doc = Converted();
+    const json near_ = doc["EnemyESP"]["VisibleSection"]["Near"];
+    json old = FixtureJson();
+    old.erase("MenuKey");
+    old.erase("UnloadKey");
+    old["Version"] = 2;
+    WriteText(DEFAULT, old.dump());
+    Config::Load();
+    CHECK(Noticed("notice_updated") && ReadJson("GTFOHax.backup-v2.json") == old && ReadJson(DEFAULT) == doc);
+    CHECK(ESP::enemyESP.visibleSec.nearParts.box == near_["Box"].get<bool>() && !ESP::enemyESP.visibleSec.nearParts.dot);
+    // The new features are off, and the priorities are the ones of a new save
+    CHECK(!ESP::declutter.fade && !ESP::declutter.focus && !ESP::declutter.limitLabels && ESP::declutter.overlap == LabelLayout::Overlap::Allow);
+    CHECK(ESP::espItemsMap["KEYCARD"]->priority == 80 && ESP::espItemsMap["Glow Stick"]->priority == 10);
+} },
+{ "convert_v2_damaged", [] {
+    json old = Converted();
+    old["Version"] = 2;
+    old["EnemyESP"]["VisibleSection"] = { {"ShowBoxes", "yes"}, {"ShowSkeleton", true}, {"SkeletonRenderDistance", "far"}, {"RenderDistance", 123} };
+    old["EnemyESP"]["NonVisibleSection"] = 5;
+    WriteText(DEFAULT, old.dump());
+    Config::Load();
+    CHECK(Noticed("notice_update_failed") && ReadJson(DEFAULT) == old && ESP::enemyESP.visibleSec.renderDistance == 123);
+} },
+{ "declutter", [] {
+    Config::Load();
+    ESP::enemyESP.visibleSec.nearParts.skeleton = false;
+    ESP::UseSuggestedDeclutter();
+    CHECK(ESP::enemyESP.visibleSec.detailByDistance && !ESP::enemyESP.visibleSec.nearParts.skeleton && !ESP::enemyESP.visibleSec.midParts.skeleton);
+    CHECK(!ESP::declutter.focusParts.skeleton && ESP::enemyESP.nonVisibleSec.midParts.skeleton && ESP::enemyESP.nonVisibleSec.farParts.dot);
+    ESP::TurnOffDeclutter();
+    CHECK(!ESP::enemyESP.visibleSec.PartsAt(200.0f).skeleton && ESP::enemyESP.visibleSec.PartsAt(200.0f).box);
+    ESP::UseSuggestedDeclutter();
+    ESP::declutter.enemyPriorities[4] = 77;
+    ESP::enemyESP.nonVisibleSec.farParts.dot = false;
+    ESP::espItemsMap["Terminal"]->priority = 99;
+    CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
+    CHECK(Config::Switch("") && !ESP::declutter.fade && !ESP::enemyESP.visibleSec.detailByDistance && ESP::espItemsMap["Terminal"]->priority == 40);
+    CHECK(Config::Switch("New look") && ESP::declutter.fade && ESP::declutter.overlap == LabelLayout::Overlap::Move);
+    CHECK(ESP::declutter.enemyPriorities[4] == 77 && !ESP::enemyESP.nonVisibleSec.farParts.dot && ESP::espItemsMap["Terminal"]->priority == 99);
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());
@@ -108,7 +190,7 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(Player::speedMulti == FixtureJson()["SpeedMulti"].get<float>());
     CHECK(!Config::Save() && ReadText(DEFAULT) == Fixture());
     SetReadOnly(DEFAULT, false);
-    CHECK(Config::Save() && ReadJson(DEFAULT) == Settings(Converted()));
+    CHECK(Config::Save() && Includes(Settings(Converted()), ReadJson(DEFAULT)));
     CHECK(ReadText("GTFOHax.backup-v1.json") == Fixture());
 } },
 { "damaged", [] {

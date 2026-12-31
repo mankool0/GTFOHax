@@ -82,6 +82,9 @@
     <ClCompile Include="hacks\esp_render.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\label_layout.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="config\config.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
@@ -217,6 +220,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\esp_render.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\label_layout.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="config\config.h">

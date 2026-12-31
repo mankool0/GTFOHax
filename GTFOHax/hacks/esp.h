@@ -1,6 +1,7 @@
 #pragma once
 #include "InputUtil.h"
 #include "globals.h"
+#include "label_layout.h"
 #include <map>
 #include <array>
 
@@ -54,6 +55,7 @@ namespace ESP
         int renderDistance = 250;
         ImVec4 renderColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 outlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
+        int priority = 50; // 0 to 100, for when there isn't enough space for all labels
     };
 
     // True while the wrapped Unity object is still alive (op_Implicit also catches
@@ -335,36 +337,56 @@ namespace ESP
         }
     };
 
+    // What is shown of an enemy
+    struct EnemyParts
+    {
+        bool box = true;
+        bool healthBar = true;
+        bool skeleton = true;
+        bool name = true;
+        bool type = true;
+        bool health = true;
+        bool distance = true;
+        bool dot = false;
+    };
+
     struct AgentESPSection
     {
         std::string type;
         bool show = true;
         
-        bool showBoxes = true;
         ImVec4 boxesColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 boxesOutlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
 
-        bool showHealthBar = true;
         int healthBarThickness = 3;
         bool healthBarText = true;
         bool healthBarTextFull = true;
         ImVec4 healthBarTextColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 healthBarTextOutlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
         
-        bool showInfo = true;
-        bool showName = true;
-        bool showType = true;
-        bool showHealth = true;
-        bool showDistance = true;
+        bool showInfo = true; // all texts except the one at the health bar
         ImVec4 textColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 textOutlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
         
         int renderDistance = 250;
 
-        bool showSkeleton = true;
         ImVec4 skeletonColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-        int skeletonRenderDistance = 250;
         float skeletonThickness = 1.0f;
+
+        // If this is off, the near parts are shown at any distance
+        bool detailByDistance = false;
+        int nearDistance = 25; // up to here it's near
+        int midDistance = 60;
+        EnemyParts nearParts;
+        EnemyParts midParts = { .box = false, .type = false, .health = false };
+        EnemyParts farParts = { .box = false, .healthBar = false, .skeleton = false, .type = false, .health = false, .dot = true };
+
+        const EnemyParts& PartsAt(float distance) const
+        {
+            if (!detailByDistance || distance <= nearDistance)
+                return nearParts;
+            return distance <= midDistance ? midParts : farParts;
+        }
 
         AgentESPSection(std::string type)
         {
@@ -379,11 +401,50 @@ namespace ESP
         AgentESPSection nonVisibleSec = AgentESPSection("NonVisible");
     };
 
+    // Everything that makes a crowded screen readable. All of it is off by default.
+    struct Declutter
+    {
+        bool shortEnemyLabels = false; // "Striker 111m"
+        bool shortItemLabels = false;
+
+        bool itemDots = false; // far items are only dots
+        int itemDotDistance = 60;
+        int itemNamePriority = 70; // items this important keep their label
+
+        // What is closest to the crosshair, and the aimbot's target, are shown in full detail at any distance
+        bool focus = false;
+        float focusRadius = 8.0f; // in percent of the screen height
+        EnemyParts focusParts;
+
+        bool fade = false;
+        float minOpacity = 0.75f;
+        bool scaleText = false;
+        int minTextSize = 14;
+        int maxTextSize = 16;
+        int fadeStart = 25; // full opacity and size up to here
+        int fadeEnd = 120;
+
+        LabelLayout::Overlap overlap = LabelLayout::Overlap::Allow;
+        float maxLabelMove = 25.0f; // in percent of the screen height
+        bool labelLines = true;     // from moved labels to what they belong to
+        bool hiddenDots = true;     // where a label is hidden and nothing else is shown
+        bool limitLabels = false;
+        int maxLabels = 30;
+
+        std::array<int, 5> enemyPriorities = { 30, 50, 60, 75, 90 }; // for each eEnemyType
+        int lockedBoost = 100;
+        int aimedAtBoost = 50;
+        int awakeBoost = 20;
+        int scoutBoost = 30;
+        int closeBoost = 50; // right next to the player, and less the farther away it is
+    };
+
     extern std::map<std::string, std::string> espItemsReverse;
     extern std::map<std::string, WorldESPItem*> espItemsMap;
 
     extern KeyBindToggle worldESPToggleKey;
     extern AgentESP enemyESP;
+    extern Declutter declutter;
 
     extern std::vector<WorldPickupItem> worldItems;
     extern std::vector<WorldArtifactItem> worldArtifacts;
@@ -397,5 +458,11 @@ namespace ESP
     extern std::vector<WorldTerminalItem> worldTerminals;
 
     void Init();
+    int GetDefaultPriority(const std::string& itemCode);
+    // Turns the declutter features on, with settings that work well in crowded levels. What is shown of near enemies
+    // stays the same, so turning them off again brings back the old look.
+    void UseSuggestedDeclutter();
+    // Turns them off, but keeps their settings
+    void TurnOffDeclutter();
     void UpdateInput();
 }

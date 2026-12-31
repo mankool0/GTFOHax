@@ -48,6 +48,7 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/fonts/fonts.cpp
     ${SRC_DIR}/hacks/esp.cpp
     ${SRC_DIR}/hacks/esp_render.cpp
+    ${SRC_DIR}/hacks/label_layout.cpp
     ${SRC_DIR}/hacks/aimbot.cpp
     ${SRC_DIR}/hacks/enemy.cpp
     ${SRC_DIR}/hacks/player.cpp
