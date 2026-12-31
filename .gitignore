@@ -373,3 +373,6 @@ FodyWeavers.xsd
 
 # Project specific
 *.exe
+
+# Written by the Injector project before it builds
+/GTFOHax_embed.dll

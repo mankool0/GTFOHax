@@ -61,6 +61,8 @@ Output locations:
 - **Debug**: `build/GTFOHax.dll`
 - **Release**: `build/GTFOHax-v{version}.dll`
 
+To build with Microsoft's compiler on Linux, see [tools/msvc](tools/msvc/README.md).
+
 ## Build With Visual Studio (Windows)
 
 ### Prerequisites
