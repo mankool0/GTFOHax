@@ -246,9 +246,7 @@ struct LocalWeaponFireState
     app::Dam_EnemyDamageLimb* cachedMagicLimb = nullptr;
     int32_t cachedMagicColliderId = 0;
     int32_t cachedMagicMask = 0;
-    app::Vector3 cachedMagicOrigin = { 0.0f, 0.0f, 0.0f };
-    app::Vector3 cachedMagicDir = { 0.0f, 0.0f, 0.0f };
-    float cachedMagicOffset = 0.0f;
+    Aimbot::MagicBulletShot cachedMagicShot;
 };
 
 static thread_local LocalWeaponFireState s_localFire;
@@ -993,6 +991,7 @@ void Hooks::InitHooks()
 
     HOOKATTACH(LocalPlayerAgent_Update);
     HOOKATTACH(LocalPlayerAgent_LateUpdate);
+    HOOKATTACH(FPSCamera_OnPreCull);
 
     HOOKATTACH(Dam_EnemyDamageBase_ProcessReceivedDamage);
     HOOKATTACH(ArchetypeDataBlock_GetSentryDamage);
@@ -1264,9 +1263,7 @@ bool Hooks::hkWeapon_CastWeaponRay_1(app::Transform* alignTransform, app::Weapon
                     ? altRayCastMask
                     : (*app::LayerManager__TypeInfo)->static_fields->MASK_BULLETWEAPON_RAY;
 
-                app::Vector3 chosenOrigin{};
-                app::Vector3 chosenFireDir{};
-                float chosenOffset = 0.0f;
+                Aimbot::MagicBulletShot shot;
 
                 if (s_localFire.hasCachedMagic
                     && snap.limb != nullptr
@@ -1274,168 +1271,11 @@ bool Hooks::hkWeapon_CastWeaponRay_1(app::Transform* alignTransform, app::Weapon
                     && s_localFire.cachedMagicColliderId == snap.colliderInstanceId
                     && s_localFire.cachedMagicMask == maskBulletRay)
                 {
-                    chosenOrigin = s_localFire.cachedMagicOrigin;
-                    chosenFireDir = s_localFire.cachedMagicDir;
-                    chosenOffset = s_localFire.cachedMagicOffset;
+                    shot = s_localFire.cachedMagicShot;
                 }
                 else
                 {
-                    // Ensure origin stays strictly outside the target collider (e.g. Kraken weakspots
-                    // have ~0.54m world radius; starting inside a collider misses it in PhysX).
-                    const float tightOffset = snap.boundsRadius + 0.08f;
-                    const float userSafeOffset = (std::max)(Aimbot::settings.magicBulletOffset, tightOffset);
-
-                    auto getEnemyHorizDir = [&](app::Vector3& outDir) -> bool {
-                        if (!snap.enemy)
-                            return false;
-                        app::Vector3 dir = Enemy::GetEnemyMovementDirection(snap.enemy);
-                        if (dir.x != 0.0f || dir.z != 0.0f)
-                        {
-                            outDir = { dir.x, 0.0f, dir.z };
-                            return true;
-                        }
-                        app::Transform* enemyTransform = app::Component_1_get_transform(
-                            reinterpret_cast<app::Component_1*>(snap.enemy), NULL);
-                        if (enemyTransform != nullptr)
-                        {
-                            dir = app::Transform_get_forward(enemyTransform, NULL);
-                            float len = sqrtf(dir.x * dir.x + dir.z * dir.z);
-                            if (len > 0.001f)
-                            {
-                                outDir = { dir.x / len, 0.0f, dir.z / len };
-                                return true;
-                            }
-                        }
-                        return false;
-                    };
-
-                    // Unit vector pointing FROM target center TOWARD the user-preferred shot origin
-                    app::Vector3 preferredFromDir = { 0.0f, 1.0f, 0.0f };
-                    switch (Aimbot::settings.magicBulletDirection)
-                    {
-                        case Aimbot::MagicBulletDirection::FromAbove:
-                        default:
-                            preferredFromDir = { 0.0f, 1.0f, 0.0f };
-                            break;
-                        case Aimbot::MagicBulletDirection::FromFront:
-                        {
-                            app::Vector3 enemyDir{};
-                            if (getEnemyHorizDir(enemyDir))
-                                preferredFromDir = enemyDir;
-                            break;
-                        }
-                        case Aimbot::MagicBulletDirection::FromBehind:
-                        {
-                            app::Vector3 enemyDir{};
-                            if (getEnemyHorizDir(enemyDir))
-                                preferredFromDir = { -enemyDir.x, 0.0f, -enemyDir.z };
-                            break;
-                        }
-                        case Aimbot::MagicBulletDirection::FromPlayer:
-                        {
-                            if (G::localPlayer != nullptr)
-                            {
-                                app::Vector3 toPlayer = Math::Vector3Sub(G::localPlayer->fields.m_eyePosition, snap.colliderCenter);
-                                float len = sqrtf(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y + toPlayer.z * toPlayer.z);
-                                if (len > 0.001f)
-                                    preferredFromDir = { toPlayer.x / len, toPlayer.y / len, toPlayer.z / len };
-                            }
-                            break;
-                        }
-                    }
-
-                    // Outward radial normal from enemy body center through the target limb/tumor
-                    app::Vector3 outwardDir = { 0.0f, 0.0f, 0.0f };
-                    bool hasOutwardDir = false;
-                    {
-                        app::Vector3 radial = Math::Vector3Sub(snap.colliderCenter, snap.bodyCenter);
-                        float rLen = sqrtf(radial.x * radial.x + radial.y * radial.y + radial.z * radial.z);
-                        if (rLen > 0.01f)
-                        {
-                            outwardDir = { radial.x / rLen, radial.y / rLen, radial.z / rLen };
-                            hasOutwardDir = true;
-                        }
-                    }
-
-                    chosenOrigin = {
-                        snap.colliderCenter.x + preferredFromDir.x * userSafeOffset,
-                        snap.colliderCenter.y + preferredFromDir.y * userSafeOffset,
-                        snap.colliderCenter.z + preferredFromDir.z * userSafeOffset
-                    };
-                    chosenFireDir = { -preferredFromDir.x, -preferredFromDir.y, -preferredFromDir.z };
-                    chosenOffset = userSafeOffset;
-
-                    auto tryMagicOrigin = [&](const app::Vector3& fromDir, float distOffset, const app::Vector3& aimPt) -> bool {
-                        float dirLen = sqrtf(fromDir.x * fromDir.x + fromDir.y * fromDir.y + fromDir.z * fromDir.z);
-                        if (dirLen < 1e-4f)
-                            return false;
-                        app::Vector3 unitFrom = { fromDir.x / dirLen, fromDir.y / dirLen, fromDir.z / dirLen };
-                        app::Vector3 candOrigin = {
-                            aimPt.x + unitFrom.x * distOffset,
-                            aimPt.y + unitFrom.y * distOffset,
-                            aimPt.z + unitFrom.z * distOffset
-                        };
-                        app::Vector3 candDir = { -unitFrom.x, -unitFrom.y, -unitFrom.z };
-
-                        if (snap.colliderInstanceId != 0)
-                        {
-                            app::RaycastHit hit{};
-                            if (!app::Physics_Raycast_5(candOrigin, candDir, &hit, distOffset + snap.boundsRadius + 0.5f, maskBulletRay, NULL))
-                                return false;
-                            if (hit.m_Collider != snap.colliderInstanceId)
-                                return false;
-                        }
-
-                        chosenOrigin = candOrigin;
-                        chosenFireDir = candDir;
-                        chosenOffset = distOffset;
-                        return true;
-                    };
-
-                    bool foundCleanShot = tryMagicOrigin(preferredFromDir, userSafeOffset, snap.colliderCenter);
-                    if (!foundCleanShot && userSafeOffset > tightOffset + 0.02f)
-                        foundCleanShot = tryMagicOrigin(preferredFromDir, tightOffset, snap.colliderCenter);
-
-                    // If the chosen direction was blocked by the enemy's own Armor or a wall,
-                    // try shooting inward along the tumor's outward normal, then cardinal fallbacks.
-                    if (!foundCleanShot && hasOutwardDir)
-                    {
-                        foundCleanShot = tryMagicOrigin(outwardDir, tightOffset, snap.colliderCenter);
-                        if (!foundCleanShot)
-                            foundCleanShot = tryMagicOrigin(outwardDir, tightOffset + 0.25f, snap.colliderCenter);
-                    }
-
-                    if (!foundCleanShot)
-                    {
-                        static const app::Vector3 kFallbackDirs[6] = {
-                            { 0.0f,  1.0f,  0.0f },
-                            { 0.0f, -1.0f,  0.0f },
-                            { 1.0f,  0.0f,  0.0f },
-                            {-1.0f,  0.0f,  0.0f },
-                            { 0.0f,  0.0f,  1.0f },
-                            { 0.0f,  0.0f, -1.0f }
-                        };
-                        for (const auto& fd : kFallbackDirs)
-                        {
-                            if (tryMagicOrigin(fd, tightOffset, snap.colliderCenter))
-                            {
-                                foundCleanShot = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    // Last resort for deeply embedded tumors: aim at outer-surface point along outward normal
-                    if (!foundCleanShot && hasOutwardDir && snap.boundsRadius > 0.02f)
-                    {
-                        float shift = snap.boundsRadius * 0.45f;
-                        app::Vector3 surfacePt = {
-                            snap.colliderCenter.x + outwardDir.x * shift,
-                            snap.colliderCenter.y + outwardDir.y * shift,
-                            snap.colliderCenter.z + outwardDir.z * shift
-                        };
-                        tryMagicOrigin(outwardDir, snap.boundsRadius * 0.65f + 0.08f, surfacePt);
-                    }
+                    shot = Aimbot::FindMagicBulletShot(snap, maskBulletRay);
 
                     if (snap.limb != nullptr)
                     {
@@ -1443,14 +1283,12 @@ bool Hooks::hkWeapon_CastWeaponRay_1(app::Transform* alignTransform, app::Weapon
                         s_localFire.cachedMagicLimb = snap.limb;
                         s_localFire.cachedMagicColliderId = snap.colliderInstanceId;
                         s_localFire.cachedMagicMask = maskBulletRay;
-                        s_localFire.cachedMagicOrigin = chosenOrigin;
-                        s_localFire.cachedMagicDir = chosenFireDir;
-                        s_localFire.cachedMagicOffset = chosenOffset;
+                        s_localFire.cachedMagicShot = shot;
                     }
                 }
 
-                originPos = chosenOrigin;
-                (*weaponRayData)->fields.fireDir = chosenFireDir;
+                originPos = shot.origin;
+                (*weaponRayData)->fields.fireDir = shot.dir;
 
                 if (!s_localFire.recordedVisuals)
                 {
@@ -1459,11 +1297,11 @@ bool Hooks::hkWeapon_CastWeaponRay_1(app::Transform* alignTransform, app::Weapon
                     // Record bullet ray using actual shooting parameters (once per shot)
                     if (Aimbot::settings.bulletRayEnabled)
                     {
-                        float rayLength = chosenOffset * 2.0f;
+                        float rayLength = shot.offset * 2.0f;
                         app::Vector3 rayEnd = {
-                            originPos.x + chosenFireDir.x * rayLength,
-                            originPos.y + chosenFireDir.y * rayLength,
-                            originPos.z + chosenFireDir.z * rayLength
+                            originPos.x + shot.dir.x * rayLength,
+                            originPos.y + shot.dir.y * rayLength,
+                            originPos.z + shot.dir.z * rayLength
                         };
                         Aimbot::AddBulletRay(originPos, rayEnd);
                     }
@@ -1997,6 +1835,36 @@ static void RefreshWorldVec(std::vector<T>& vec, std::mutex& mtx)
     std::sort(vec.begin(), vec.end(), std::greater<T>());
 }
 
+// Set when hkFPSCamera_OnPreCull captured the camera since the last hkLocalPlayerAgent_Update
+static bool s_cameraCaptured = false;
+
+static void CaptureCamera()
+{
+    G::cameraFov = app::Camera_get_fieldOfView(G::mainCamera, NULL);
+    G::cameraAspect = app::Camera_get_aspect(G::mainCamera, NULL);
+
+    std::lock_guard<std::mutex> lock(G::matrixMtx);
+    G::w2CamMatrix = app::Camera_get_worldToCameraMatrix(G::mainCamera, NULL);
+    G::projMatrix = app::Camera_get_projectionMatrix(G::mainCamera, NULL);
+    G::viewMatrix = Math::MatrixMult(G::projMatrix, G::w2CamMatrix);
+}
+
+void Hooks::hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_OnPreCull"]);
+    fpOFunc(__this, method);
+
+    // The game moves the camera in here, right before rendering. Any earlier and the ESP is drawn with the
+    // previous frame's camera, so it trails behind when turning.
+    // A checkpoint reload replaces the camera, so mainCamera may be gone until the next Update.
+    if (G::inLevel && G::mainCamera != NULL
+        && app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(G::mainCamera), NULL))
+    {
+        CaptureCamera();
+        s_cameraCaptured = true;
+    }
+}
+
 void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::LocalPlayerAgent*, MethodInfo*)>(hooks["LocalPlayerAgent_Update"]);
@@ -2024,16 +1892,10 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
         G::screenHeight = app::Screen_get_height(NULL);
         G::screenWidth = app::Screen_get_width(NULL);
 
-        if (G::mainCamera != NULL)
-        {
-            G::cameraFov = app::Camera_get_fieldOfView(G::mainCamera, NULL);
-            G::cameraAspect = app::Camera_get_aspect(G::mainCamera, NULL);
-
-            std::lock_guard<std::mutex> lock(G::matrixMtx);
-            G::w2CamMatrix = app::Camera_get_worldToCameraMatrix(G::mainCamera, NULL);
-            G::projMatrix = app::Camera_get_projectionMatrix(G::mainCamera, NULL);
-            G::viewMatrix = Math::MatrixMult(G::projMatrix, G::w2CamMatrix);
-        }
+        // Normally hkFPSCamera_OnPreCull does this. Only step in when the player's camera isn't rendering.
+        if (!s_cameraCaptured && G::mainCamera != NULL)
+            CaptureCamera();
+        s_cameraCaptured = false;
     }
 
     // Handle custom fullbright light
