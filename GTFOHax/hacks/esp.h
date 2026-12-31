@@ -369,21 +369,22 @@ namespace ESP
         }
     };
 
-    // What is shown of an enemy
-    struct EnemyParts
+    // Something that is shown of an enemy
+    struct EnemyPart
     {
-        bool box = true;
-        bool healthBar = true;
-        bool skeleton = true;
-        bool name = true;
-        bool type = true;
-        bool health = true;
-        bool distance = true;
+        static constexpr int NO_LIMIT = 500; // it's shown as far away as the enemy is
+
+        bool enabled = true;
+        int maxDistance = NO_LIMIT;
+
+        bool IsShownAt(float enemyDistance) const
+        {
+            return enabled && (maxDistance >= NO_LIMIT || enemyDistance <= maxDistance);
+        }
     };
 
     struct AgentESPSection
     {
-        std::string type;
         bool show = true;
         
         ImVec4 boxesColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
@@ -402,22 +403,22 @@ namespace ESP
         int renderDistance = 250;
 
         ImVec4 skeletonColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-        int skeletonRenderDistance = 250;
         float skeletonThickness = 1.0f;
 
-        EnemyParts parts;
-
-        AgentESPSection(std::string type)
-        {
-            this->type = type;
-        }
+        EnemyPart box;
+        EnemyPart healthBar;
+        EnemyPart skeleton = { .maxDistance = 250 };
+        EnemyPart name;
+        EnemyPart type;
+        EnemyPart health;
+        EnemyPart distance;
     };
 
     struct AgentESP
     {
         KeyBindToggle toggleKey;
-        AgentESPSection visibleSec = AgentESPSection("Visible");
-        AgentESPSection nonVisibleSec = AgentESPSection("NonVisible");
+        AgentESPSection visibleSec;
+        AgentESPSection nonVisibleSec;
     };
 
     // What happens to things that are more than one door away
@@ -434,8 +435,8 @@ namespace ESP
     {
         bool shortLabels = false; // "Striker 111m"
         bool groups = false;      // one label for several things that are close together
-        bool lessDetail = false;  // far away
-        int lessDetailDistance = 60;
+        bool itemDots = false;    // far items are only dots
+        int itemDotDistance = 60;
         bool avoidOverlap = false; // labels are moved up or down, or hidden if there is no space
         int maxLabels = 30;        // only while avoidOverlap is on
         FarRooms farRooms = FarRooms::Normal;

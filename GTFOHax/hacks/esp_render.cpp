@@ -22,11 +22,23 @@
 // ArrangeLabels decide how much of it is shown and where, and Draw draws it.
 namespace
 {
+    // What is shown of an enemy
+    struct EnemyParts
+    {
+        bool box = false;
+        bool healthBar = false;
+        bool skeleton = false;
+        bool name = false;
+        bool type = false;
+        bool health = false;
+        bool distance = false;
+    };
+
     struct EnemyDetails
     {
         Enemy::EnemyInfo* info = nullptr;
         const ESP::AgentESPSection* section = nullptr;
-        ESP::EnemyParts parts;
+        EnemyParts parts;
         app::eEnemyType__Enum type = app::eEnemyType__Enum::Standard;
         float health = 0.0f;
         float healthMax = 0.0f;
@@ -94,8 +106,6 @@ namespace
     constexpr int NEAR_DOORS = 1;         // rooms with more doors on the way are far rooms
     constexpr float FAR_ROOM_OPACITY = 0.65f;
     constexpr float MAX_LABEL_MOVE = 0.25f; // as a part of the screen height
-    // Up to this part of the distance where enemies have the least detail, they have all of it
-    constexpr float NEAR_ENEMIES = 25.0f / 60.0f;
 
     struct GroupRules
     {
@@ -489,30 +499,32 @@ namespace
         previous = best ? best->id : nullptr;
     }
 
-    // Shown in full detail at any distance
+    // Never dimmed, only a dot or part of a group, and with its full name
     bool IsRevealed(const Entry& entry)
     {
         return entry.aimedAt || entry.locked;
     }
 
-    bool HasLeastDetail(const Entry& entry)
+    // With the settings of this section
+    EnemyParts GetParts(const Entry& entry, const ESP::AgentESPSection& section)
     {
-        return ESP::declutter.lessDetail && !IsRevealed(entry) && (entry.inFarRoom || entry.distance > ESP::declutter.lessDetailDistance);
+        EnemyParts parts;
+        parts.box = section.box.IsShownAt(entry.distance);
+        parts.healthBar = section.healthBar.IsShownAt(entry.distance);
+        parts.skeleton = section.skeleton.IsShownAt(entry.distance);
+        parts.name = ESP::revealAll ? section.name.enabled : section.name.IsShownAt(entry.distance);
+        parts.type = section.type.IsShownAt(entry.distance);
+        parts.health = section.health.IsShownAt(entry.distance);
+        parts.distance = ESP::revealAll ? section.distance.enabled : section.distance.IsShownAt(entry.distance);
+        return parts;
     }
 
-    // What is shown of an enemy with the settings of this section
-    ESP::EnemyParts GetParts(const Entry& entry, const ESP::AgentESPSection& section)
+    // Whether its box or health bar is missing because of the distance. The skeleton doesn't count: it always had a
+    // distance, and there never was a dot beyond it.
+    bool IsBodyTooFar(const Entry& entry)
     {
-        ESP::EnemyParts parts = section.parts;
-        parts.skeleton &= entry.distance <= section.skeletonRenderDistance;
-        if (!ESP::declutter.lessDetail || IsRevealed(entry))
-            return parts;
-        const bool isFar = HasLeastDetail(entry);
-        if (isFar || entry.distance > ESP::declutter.lessDetailDistance * NEAR_ENEMIES)
-            parts.box = parts.type = parts.health = false;
-        if (isFar)
-            parts.healthBar = parts.skeleton = false;
-        return parts;
+        const ESP::AgentESPSection& section = *entry.enemy.section;
+        return (section.box.enabled && !entry.enemy.parts.box) || (section.healthBar.enabled && !entry.enemy.parts.healthBar);
     }
 
     const char* GetEnemyTypeText(app::eEnemyType__Enum type)
@@ -536,7 +548,7 @@ namespace
     // Whether an enemy can be seen without its label
     bool ShowsBody(const Entry& entry)
     {
-        const ESP::EnemyParts& parts = entry.enemy.parts;
+        const EnemyParts& parts = entry.enemy.parts;
         return entry.kind == Entry::Kind::Enemy && entry.enemy.hasBox && (parts.box || parts.healthBar || parts.skeleton);
     }
 
@@ -553,7 +565,7 @@ namespace
     void AddEnemyLines(Entry& entry)
     {
         const EnemyDetails& enemy = entry.enemy;
-        const ESP::EnemyParts& parts = enemy.parts;
+        const EnemyParts& parts = enemy.parts;
         if (enemy.highlighted && Aimbot::settings.targetHighlightMarker)
             entry.upperLines.push_back({ std::string("[") + I18N::T("esp_locked") + "]", ImGui::GetColorU32(Aimbot::settings.targetHighlightColor) });
 
@@ -592,7 +604,7 @@ namespace
             return false;
         if (entry.kind == Entry::Kind::Item)
             return true;
-        const ESP::EnemyParts parts = GetParts(entry, *entry.enemy.section);
+        const EnemyParts parts = GetParts(entry, *entry.enemy.section);
         return entry.enemy.section->showInfo && (parts.name || parts.distance);
     }
 
@@ -618,7 +630,7 @@ namespace
             type->importance = (std::max)(type->importance, member->importance);
             if (isEnemy)
             {
-                const ESP::EnemyParts parts = GetParts(*member, *member->enemy.section);
+                const EnemyParts parts = GetParts(*member, *member->enemy.section);
                 showName |= parts.name;
                 showDistance |= parts.distance;
             }
@@ -702,7 +714,7 @@ namespace
             if (member->inFront)
                 label.screenPos.y = isEnemy ? (std::min)(label.screenPos.y, member->enemy.boxMin.y) : (std::max)(label.screenPos.y, member->screenPos.y);
         }
-        if (!isEnemy && ESP::declutter.lessDetail && !ESP::revealAll && distance > ESP::declutter.lessDetailDistance)
+        if (!isEnemy && ESP::declutter.itemDots && !ESP::revealAll && distance > ESP::declutter.itemDotDistance)
             return; // all of them are only dots
 
         label.color = leader->color;
@@ -828,13 +840,13 @@ namespace
             if (entry.kind == Entry::Kind::Enemy)
             {
                 entry.enemy.parts = GetParts(entry, *entry.enemy.section);
-                entry.dot = HasLeastDetail(entry) || (!hasLabel && !ShowsBody(entry));
+                entry.dot = (!hasLabel || IsBodyTooFar(entry)) && !ShowsBody(entry);
                 if (entry.enemy.section->showInfo && hasLabel)
                     AddEnemyLines(entry);
             }
             else
             {
-                const bool isFar = ESP::declutter.lessDetail && !ESP::revealAll && entry.distance > ESP::declutter.lessDetailDistance;
+                const bool isFar = ESP::declutter.itemDots && !ESP::revealAll && entry.distance > ESP::declutter.itemDotDistance;
                 entry.dot = !hasLabel || (isFar && !revealed && entry.importance != ESP::Importance::High);
                 if (!entry.dot)
                     AddItemLines(entry);

@@ -323,14 +323,14 @@ static void HelpMarker(const char* key)
     ImGui::EndTooltip();
 }
 
-static constexpr std::pair<const char*, bool ESP::EnemyParts::*> ENEMY_PARTS[] = {
-    { "esp_2d_boxes", &ESP::EnemyParts::box },
-    { "esp_healthbar", &ESP::EnemyParts::healthBar },
-    { "esp_skeleton", &ESP::EnemyParts::skeleton },
-    { "esp_name", &ESP::EnemyParts::name },
-    { "esp_type", &ESP::EnemyParts::type },
-    { "esp_health", &ESP::EnemyParts::health },
-    { "esp_distance", &ESP::EnemyParts::distance },
+static constexpr std::pair<const char*, ESP::EnemyPart ESP::AgentESPSection::*> ENEMY_PARTS[] = {
+    { "esp_2d_boxes", &ESP::AgentESPSection::box },
+    { "esp_healthbar", &ESP::AgentESPSection::healthBar },
+    { "esp_skeleton", &ESP::AgentESPSection::skeleton },
+    { "esp_name", &ESP::AgentESPSection::name },
+    { "esp_type", &ESP::AgentESPSection::type },
+    { "esp_health", &ESP::AgentESPSection::health },
+    { "esp_distance", &ESP::AgentESPSection::distance },
 };
 
 // A table with the settings of visible enemies next to those of the others
@@ -377,19 +377,19 @@ static void RenderEnemySettings()
         SectionRow("esp_show", [](Section& section) { ImGui::Checkbox("##Show", &section.show); });
         SectionRow("esp_texts", [](Section& section) { ImGui::Checkbox("##Texts", &section.showInfo); });
         SectionRow("esp_render_distance", [](Section& section) { ImGui::SliderInt("##Distance", &section.renderDistance, 0, 500, "%d m"); });
-        SectionRow("esp_skeleton_distance", [](Section& section) { ImGui::SliderInt("##Distance", &section.skeletonRenderDistance, 0, 500, "%d m"); });
+        // Each of them with how far away it's shown
+        for (const auto& [key, part] : ENEMY_PARTS)
+            SectionRow(key, [part = part](Section& section) {
+                ESP::EnemyPart& settings = section.*part;
+                ImGui::Checkbox("##Shown", &settings.enabled);
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::BeginDisabled(!settings.enabled);
+                ImGui::SliderInt("##Distance", &settings.maxDistance, 0, ESP::EnemyPart::NO_LIMIT,
+                    settings.maxDistance >= ESP::EnemyPart::NO_LIMIT ? I18N::T("esp_no_limit") : "%d m");
+                ImGui::EndDisabled();
+            });
         ImGui::EndTable();
-    }
-
-    if (ImGui::TreeNode(I18N::T("esp_parts")))
-    {
-        if (BeginSectionTable("Parts"))
-        {
-            for (const auto& [key, part] : ENEMY_PARTS)
-                SectionRow(key, [part = part](Section& section) { ImGui::Checkbox("##Shown", &(section.parts.*part)); });
-            ImGui::EndTable();
-        }
-        ImGui::TreePop();
     }
 
     if (ImGui::TreeNode(I18N::T("esp_colors_and_lines")))
@@ -502,8 +502,8 @@ static void RenderDeclutter(ESP::Declutter& settings)
 {
     FeatureSwitch("esp_short_labels", settings.shortLabels);
     FeatureSwitch("esp_groups", settings.groups);
-    FeatureSwitch("esp_less_detail", settings.lessDetail);
-    FeatureSlider("##LessDetailDistance", "esp_less_detail_distance", settings.lessDetailDistance, 10, 250, settings.lessDetail);
+    FeatureSwitch("esp_item_dots", settings.itemDots);
+    FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", settings.itemDotDistance, 10, 250, settings.itemDots);
     FeatureSwitch("esp_overlap", settings.avoidOverlap);
     FeatureSlider("##MaxLabels", "esp_max_labels", settings.maxLabels, 5, 100, settings.avoidOverlap);
 

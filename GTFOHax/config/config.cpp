@@ -236,8 +236,8 @@ namespace
     {
         v("ShortLabels", settings.shortLabels);
         v("Groups", settings.groups);
-        v("LessDetail", settings.lessDetail);
-        v("LessDetailDistance", settings.lessDetailDistance);
+        v("ItemDots", settings.itemDots);
+        v("ItemDotDistance", settings.itemDotDistance);
         v("AvoidOverlap", settings.avoidOverlap);
         v("MaxLabels", settings.maxLabels);
         v("FarRooms", settings.farRooms);
@@ -247,26 +247,32 @@ namespace
     void DescribeAgentSection(V& v, ESP::AgentESPSection& section)
     {
         v("Show", section.show);
-        v("ShowBoxes", section.parts.box);
+        v("ShowBoxes", section.box.enabled);
+        v("BoxesRenderDistance", section.box.maxDistance);
         v("BoxesColor", section.boxesColor);
         v("BoxesOutlineColor", section.boxesOutlineColor);
-        v("ShowHealthBar", section.parts.healthBar);
+        v("ShowHealthBar", section.healthBar.enabled);
+        v("HealthBarRenderDistance", section.healthBar.maxDistance);
         v("HealthBarThickness", section.healthBarThickness);
         v("HealthBarText", section.healthBarText);
         v("HealthBarTextFull", section.healthBarTextFull);
         v("HealthBarTextColor", section.healthBarTextColor);
         v("HealthBarTextOutlineColor", section.healthBarTextOutlineColor);
         v("ShowInfo", section.showInfo);
-        v("ShowName", section.parts.name);
-        v("ShowType", section.parts.type);
-        v("ShowHealth", section.parts.health);
-        v("ShowDistance", section.parts.distance);
+        v("ShowName", section.name.enabled);
+        v("NameRenderDistance", section.name.maxDistance);
+        v("ShowType", section.type.enabled);
+        v("TypeRenderDistance", section.type.maxDistance);
+        v("ShowHealth", section.health.enabled);
+        v("HealthRenderDistance", section.health.maxDistance);
+        v("ShowDistance", section.distance.enabled);
+        v("DistanceRenderDistance", section.distance.maxDistance);
         v("TextColor", section.textColor);
         v("TextOutlineColor", section.textOutlineColor);
         v("RenderDistance", section.renderDistance);
-        v("ShowSkeleton", section.parts.skeleton);
+        v("ShowSkeleton", section.skeleton.enabled);
         v("SkeletonColor", section.skeletonColor);
-        v("SkeletonRenderDistance", section.skeletonRenderDistance);
+        v("SkeletonRenderDistance", section.skeleton.maxDistance);
         v("SkeletonThickness", section.skeletonThickness);
     }
 
@@ -659,7 +665,12 @@ namespace Config
         {
             baseDir = fs::current_path();
             defaults = Snapshot();
-            ESP::declutter = { .shortLabels = true, .groups = true, .lessDetail = true, .avoidOverlap = true, .farRooms = ESP::FarRooms::Dimmed };
+            ESP::declutter = { .shortLabels = true, .groups = true, .itemDots = true, .avoidOverlap = true, .farRooms = ESP::FarRooms::Dimmed };
+            for (ESP::AgentESPSection* section : { &ESP::enemyESP.visibleSec, &ESP::enemyESP.nonVisibleSec })
+            {
+                section->box.maxDistance = section->type.maxDistance = section->health.maxDistance = 25;
+                section->healthBar.maxDistance = section->skeleton.maxDistance = 60;
+            }
             newSave = Snapshot();
             Apply(defaults);
             sharedDefaults = SharedSnapshot();

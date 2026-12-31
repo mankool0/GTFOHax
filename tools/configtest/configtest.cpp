@@ -100,16 +100,16 @@ static std::map<std::string, std::function<void()>> tests = {
 { "declutter", [] {
     WriteText(DEFAULT, Fixture()); // the new features are off, so everything looks like it did before
     Config::Load();
-    CHECK(!ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.lessDetail && !ESP::declutter.avoidOverlap && ESP::declutter.farRooms == ESP::FarRooms::Normal);
+    CHECK(!ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.itemDots && !ESP::declutter.avoidOverlap && ESP::declutter.farRooms == ESP::FarRooms::Normal);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
     CHECK(ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
     ESP::declutter = { true, true, true, 80, true, 12, ESP::FarRooms::Hidden };
     ESP::espItemsMap["KEYCARD"]->importance = ESP::Importance::Low;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.lessDetail && ESP::declutter.lessDetailDistance == 60);
+    CHECK(Config::Switch("") && !ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 60);
     CHECK(!ESP::declutter.avoidOverlap && ESP::declutter.maxLabels == 30 && ESP::declutter.farRooms == ESP::FarRooms::Normal);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(Config::Switch("New look") && ESP::declutter.shortLabels && ESP::declutter.groups && ESP::declutter.lessDetail && ESP::declutter.lessDetailDistance == 80);
+    CHECK(Config::Switch("New look") && ESP::declutter.shortLabels && ESP::declutter.groups && ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 80);
     CHECK(ESP::declutter.avoidOverlap && ESP::declutter.maxLabels == 12 && ESP::declutter.farRooms == ESP::FarRooms::Hidden);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low);
     // Values that don't exist
@@ -124,9 +124,10 @@ static std::map<std::string, std::function<void()>> tests = {
     // Each one is still stored where the released versions had it
     json doc = FixtureJson();
     json& section = doc["EnemyESP"]["NonVisibleSection"];
-    const std::pair<const char*, bool ESP::EnemyParts::*> parts[] = { {"ShowBoxes", &ESP::EnemyParts::box}, {"ShowHealthBar", &ESP::EnemyParts::healthBar},
-        {"ShowSkeleton", &ESP::EnemyParts::skeleton}, {"ShowName", &ESP::EnemyParts::name}, {"ShowType", &ESP::EnemyParts::type},
-        {"ShowHealth", &ESP::EnemyParts::health}, {"ShowDistance", &ESP::EnemyParts::distance} };
+    using Section = ESP::AgentESPSection;
+    const std::pair<const char*, ESP::EnemyPart Section::*> parts[] = { {"ShowBoxes", &Section::box}, {"ShowHealthBar", &Section::healthBar},
+        {"ShowSkeleton", &Section::skeleton}, {"ShowName", &Section::name}, {"ShowType", &Section::type}, {"ShowHealth", &Section::health},
+        {"ShowDistance", &Section::distance} };
     for (const auto& [key, unused] : parts)
     {
         CHECK(section.contains(key));
@@ -143,10 +144,24 @@ static std::map<std::string, std::function<void()>> tests = {
     Config::Load();
     for (const auto& [key, part] : parts)
     {
-        CHECK(Config::Switch(key) && ESP::enemyESP.nonVisibleSec.skeletonRenderDistance == 33);
+        CHECK(Config::Switch(key));
         for (const auto& [otherKey, other] : parts)
-            CHECK(ESP::enemyESP.nonVisibleSec.parts.*other == (part == other));
+        {
+            // Only the skeleton had a distance of its own
+            const ESP::EnemyPart& loaded = ESP::enemyESP.nonVisibleSec.*other;
+            CHECK(loaded.enabled == (part == other) && loaded.maxDistance == (other == &Section::skeleton ? 33 : ESP::EnemyPart::NO_LIMIT));
+        }
     }
+    // Each one keeps its own distance
+    int distance = 10;
+    for (const auto& [key, part] : parts)
+        (ESP::enemyESP.visibleSec.*part).maxDistance = distance++;
+    CHECK(Config::Create("Distances", false) && Config::Switch("ShowName") && Config::Switch("Distances"));
+    distance = 10;
+    for (const auto& [key, part] : parts)
+        CHECK((ESP::enemyESP.visibleSec.*part).maxDistance == distance++);
+    const ESP::EnemyPart& box = ESP::enemyESP.visibleSec.box;
+    CHECK(box.IsShownAt(10.0f) && !box.IsShownAt(10.5f) && ESP::EnemyPart().IsShownAt(900.0f));
 } },
 { "rooms", [] {
     // 0 -door- 1 -door- 2 -open- 3, and 0 has another way to 3. Nothing leads to 4.
@@ -166,6 +181,7 @@ static std::map<std::string, std::function<void()>> tests = {
 { "new_install", [] {
     Config::Load();
     CHECK(ESP::declutter.groups && ESP::declutter.farRooms == ESP::FarRooms::Dimmed && ESP::declutter.maxLabels == 30 && !Config::HasUnsavedChanges());
+    CHECK(ESP::enemyESP.visibleSec.box.maxDistance == 25 && ESP::enemyESP.nonVisibleSec.skeleton.maxDistance == 60 && ESP::enemyESP.visibleSec.name.maxDistance == ESP::EnemyPart::NO_LIMIT);
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look
     WriteText(SAVES / "Old.json", Fixture());
