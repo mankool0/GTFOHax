@@ -9,7 +9,6 @@ namespace ESP
 
     AgentESP enemyESP;
     Declutter declutter;
-    ThreatColors threatColors;
 
     std::vector<WorldPickupItem> worldItems;
     std::vector<WorldArtifactItem> worldArtifacts;
@@ -27,8 +26,7 @@ namespace ESP
         for (auto it = espItems.begin(); it != espItems.end(); ++it)
         {
             WorldESPItem* temp = new WorldESPItem();
-            temp->priority = GetDefaultPriority((*it).first);
-            temp->anyZone = IsObjectiveItem((*it).first);
+            temp->importance = GetDefaultImportance((*it).first);
             espItemsMap.insert(std::pair<std::string, WorldESPItem*>((*it).first, temp));
 
             espItemsReverse.insert(std::pair<std::string, std::string>((*it).second, (*it).first));
@@ -45,20 +43,14 @@ namespace ESP
         return false;
     }
 
-    int GetDefaultPriority(const std::string& itemCode)
+    Importance GetDefaultImportance(const std::string& itemCode)
     {
         if (IsObjectiveItem(itemCode))
-            return 80;
-        for (const char* code : { "Ammo Pack", "MediPack", "Tool Refill Pack", "Disinfection Pack" })
+            return Importance::High;
+        for (const char* code : { "Ammo Pack", "MediPack", "Tool Refill Pack", "Disinfection Pack", "Terminal" })
             if (itemCode == code)
-                return 60;
-        if (itemCode == "Terminal")
-            return 40;
-        if (itemCode.starts_with("artifact_"))
-            return 20;
-        if (itemCode == "Glow Stick")
-            return 10;
-        return espItems.contains(itemCode) ? 30 : WorldESPItem().priority; // consumables
+                return Importance::Normal;
+        return espItems.contains(itemCode) ? Importance::Low : Importance::Normal; // artifacts and consumables
     }
 
     // The parts that are in both, and the dot of the second one
@@ -72,21 +64,16 @@ namespace ESP
         return parts;
     }
 
-    void UseSuggestedDeclutter()
-    {
-        UseSuggestedDeclutter(declutter, enemyESP.visibleSec, enemyESP.nonVisibleSec);
-    }
-
-    void UseSuggestedDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec)
+    void TurnOnDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec)
     {
         declutter = Declutter();
         declutter.shortEnemyLabels = declutter.shortItemLabels = true;
         declutter.itemDots = true;
         declutter.focus = true;
-        declutter.fade = declutter.scaleText = true;
+        declutter.scaleText = true;
         declutter.enemyGroups.enabled = declutter.itemGroups.enabled = true;
-        declutter.enemyZones.area = declutter.itemZones.area = ZoneFilter::Area::Doors;
-        declutter.overlap = LabelLayout::Overlap::Move;
+        declutter.enemyZones.enabled = declutter.itemZones.enabled = true;
+        declutter.avoidOverlap = true;
         declutter.limitLabels = true;
 
         for (AgentESPSection* section : { &visibleSec, &nonVisibleSec })
@@ -100,19 +87,6 @@ namespace ESP
             section->farParts = Common(section->nearParts, suggested.farParts);
         }
         declutter.focusParts = visibleSec.nearParts;
-    }
-
-    void TurnOffDeclutter()
-    {
-        declutter.shortEnemyLabels = declutter.shortItemLabels = false;
-        declutter.itemDots = false;
-        declutter.focus = false;
-        declutter.fade = declutter.scaleText = false;
-        declutter.enemyGroups.enabled = declutter.itemGroups.enabled = false;
-        declutter.enemyZones.area = declutter.itemZones.area = ZoneFilter::Area::Off;
-        declutter.overlap = LabelLayout::Overlap::Allow;
-        declutter.limitLabels = false;
-        enemyESP.visibleSec.detailByDistance = enemyESP.nonVisibleSec.detailByDistance = false;
     }
 
     void UpdateInput()

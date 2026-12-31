@@ -90,8 +90,8 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
         const bool wasKnown = state.lastFrame == frame - 1;
         const bool wasVisible = wasKnown && state.visible;
         state.lastFrame = frame;
-        // Two labels that are almost equally important or far away shouldn't take turns
-        order.push_back({ &label, &state, wasKnown, wasVisible, label.priority + (wasVisible ? 3 : 0), label.distance * (wasVisible ? 0.9f : 1.0f) });
+        // Two labels that are almost equally far away shouldn't take turns
+        order.push_back({ &label, &state, wasKnown, wasVisible, label.priority, label.distance * (wasVisible ? 0.9f : 1.0f) });
     }
     std::stable_sort(order.begin(), order.end(), [](const Candidate& lhs, const Candidate& rhs) {
         return lhs.priority != rhs.priority ? lhs.priority > rhs.priority : lhs.distance < rhs.distance;

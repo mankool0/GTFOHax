@@ -26,7 +26,7 @@ namespace
     json Encode(const std::string& value) { return value; }
     json Encode(Aimbot::MagicBulletDirection value) { return (int)value; }
     json Encode(Aimbot::EnemyPriority value) { return (int)value; }
-    json Encode(LabelLayout::Overlap value) { return (int)value; }
+    json Encode(ESP::Importance value) { return (int)value; }
     json Encode(ESP::ZoneFilter::Area value) { return (int)value; }
     json Encode(ESP::ZoneFilter::Outside value) { return (int)value; }
     json Encode(ESP::Preset value) { return (int)value; }
@@ -80,7 +80,7 @@ namespace
     }
     bool Decode(const json& j, Aimbot::MagicBulletDirection& value) { return DecodeEnum(j, value, Aimbot::FromPlayer); }
     bool Decode(const json& j, Aimbot::EnemyPriority& value) { return DecodeEnum(j, value, Aimbot::FOV); }
-    bool Decode(const json& j, LabelLayout::Overlap& value) { return DecodeEnum(j, value, (int)LabelLayout::Overlap::Move); }
+    bool Decode(const json& j, ESP::Importance& value) { return DecodeEnum(j, value, (int)ESP::Importance::High); }
     bool Decode(const json& j, ESP::ZoneFilter::Area& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Area::Doors); }
     bool Decode(const json& j, ESP::ZoneFilter::Outside& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Outside::Hide); }
     bool Decode(const json& j, ESP::Preset& value) { return DecodeEnum(j, value, (int)ESP::PRESET_COUNT - 1); }
@@ -193,8 +193,7 @@ namespace
     {
         v("Enabled", item.enabled);
         v("RenderDistance", item.renderDistance);
-        v("Priority", item.priority);
-        v("AnyZone", item.anyZone);
+        v("Importance", item.importance);
     }
 
     template <typename V>
@@ -233,8 +232,7 @@ namespace
         DescribeWorldItem(writer, defaultItem);
 
         auto describe = [&](const std::string& code, ESP::WorldESPItem& item) {
-            defaults["Priority"] = ESP::GetDefaultPriority(code);
-            defaults["AnyZone"] = ESP::IsObjectiveItem(code);
+            defaults["Importance"] = Encode(ESP::GetDefaultImportance(code));
             v.Object(code, defaults, [&item](Reader& v) { DescribeWorldItem(v, item); });
             if (v.apply)
                 item.outlineColor = defaultItem.outlineColor;
@@ -269,16 +267,16 @@ namespace
         v("StartDistance", settings.startDistance);
         v("SameType", settings.sameType);
         v("ExpandAimedAt", settings.expandAimedAt);
-        v("SeparatePriority", settings.separatePriority);
     }
 
     template <typename V>
     void DescribeZoneFilter(V& v, ESP::ZoneFilter& settings)
     {
-        v("Area", settings.area);
+        v("Enabled", settings.enabled);
+        v("ShownArea", settings.area);
         v("MaxDoors", settings.maxDoors);
         v("Outside", settings.outside);
-        v("Opacity", settings.opacity);
+        v("DimOpacity", settings.opacity);
     }
 
     template <typename V>
@@ -288,7 +286,6 @@ namespace
         v("ShortItemLabels", settings.shortItemLabels);
         v("ItemDots", settings.itemDots);
         v("ItemDotDistance", settings.itemDotDistance);
-        v("ItemNamePriority", settings.itemNamePriority);
         v("Focus", settings.focus);
         v("FocusRadius", settings.focusRadius);
         v.Object("FocusParts", [&](V& v) { DescribeParts(v, settings.focusParts); });
@@ -297,35 +294,28 @@ namespace
         v("ScaleText", settings.scaleText);
         v("MinTextSize", settings.minTextSize);
         v("MaxTextSize", settings.maxTextSize);
+        v("ScaleTextStart", settings.scaleTextStart);
+        v("ScaleTextEnd", settings.scaleTextEnd);
         v("FadeStart", settings.fadeStart);
         v("FadeEnd", settings.fadeEnd);
         v.Object("EnemyGroups", [&](V& v) { DescribeGroups(v, settings.enemyGroups); });
         v.Object("ItemGroups", [&](V& v) { DescribeGroups(v, settings.itemGroups); });
         v.Object("EnemyZones", [&](V& v) { DescribeZoneFilter(v, settings.enemyZones); });
         v.Object("ItemZones", [&](V& v) { DescribeZoneFilter(v, settings.itemZones); });
-        v("WeaklingAnyZone", settings.enemyAnyZone[0]);
-        v("StandardAnyZone", settings.enemyAnyZone[1]);
-        v("SpecialAnyZone", settings.enemyAnyZone[2]);
-        v("MiniBossAnyZone", settings.enemyAnyZone[3]);
-        v("BossAnyZone", settings.enemyAnyZone[4]);
-        v("ScoutAnyZone", settings.scoutAnyZone);
-        v("AwakeAnyZone", settings.awakeAnyZone);
-        v("Overlap", settings.overlap);
+        v("AwakeInAnyZone", settings.awakeInAnyZone);
+        v("ImportantWeaklings", settings.importantEnemies[0]);
+        v("ImportantStandard", settings.importantEnemies[1]);
+        v("ImportantSpecial", settings.importantEnemies[2]);
+        v("ImportantMiniBosses", settings.importantEnemies[3]);
+        v("ImportantBosses", settings.importantEnemies[4]);
+        v("ImportantScouts", settings.importantScouts);
+        v("AvoidOverlap", settings.avoidOverlap);
+        v("MoveLabels", settings.moveLabels);
         v("MaxLabelMove", settings.maxLabelMove);
         v("LabelLines", settings.labelLines);
         v("HiddenDots", settings.hiddenDots);
         v("LimitLabels", settings.limitLabels);
         v("MaxLabels", settings.maxLabels);
-        v("WeaklingPriority", settings.enemyPriorities[0]);
-        v("StandardPriority", settings.enemyPriorities[1]);
-        v("SpecialPriority", settings.enemyPriorities[2]);
-        v("MiniBossPriority", settings.enemyPriorities[3]);
-        v("BossPriority", settings.enemyPriorities[4]);
-        v("LockedBoost", settings.lockedBoost);
-        v("AimedAtBoost", settings.aimedAtBoost);
-        v("AwakeBoost", settings.awakeBoost);
-        v("ScoutBoost", settings.scoutBoost);
-        v("CloseBoost", settings.closeBoost);
     }
 
     template <typename V>
@@ -357,20 +347,6 @@ namespace
         v("TextOutlineColor", section.textOutlineColor);
         v("SkeletonColor", section.skeletonColor);
         v("SkeletonThickness", section.skeletonThickness);
-    }
-
-    template <typename V>
-    void DescribeThreatColors(V& v, ESP::ThreatColors& settings)
-    {
-        v("Enabled", settings.enabled);
-        v("Sleeping", settings.colors[(size_t)ESP::Threat::Sleeping]);
-        v("Awake", settings.colors[(size_t)ESP::Threat::Awake]);
-        v("Scout", settings.colors[(size_t)ESP::Threat::Scout]);
-        v("Boss", settings.colors[(size_t)ESP::Threat::Boss]);
-        v("Texts", settings.texts);
-        v("Boxes", settings.boxes);
-        v("Skeletons", settings.skeletons);
-        v("HiddenBrightness", settings.hiddenBrightness);
     }
 
     ESP::Preset activePreset = ESP::Preset::Own;
@@ -478,7 +454,6 @@ namespace
         });
 
         v.Object("Declutter", [](V& v) { DescribeDeclutter(v, ESP::declutter); });
-        v.Object("ThreatColors", [](V& v) { DescribeThreatColors(v, ESP::threatColors); });
         DescribePresetOptions(v);
 
         v.Object("EnemyAimbot", [](V& v) { DescribeAimbot(v, Aimbot::settings); });
@@ -909,8 +884,7 @@ namespace Config
             baseDir = fs::current_path();
             UpdateBuiltInPresets();
             defaults = Snapshot();
-            ESP::UseSuggestedDeclutter();
-            ESP::threatColors.enabled = true;
+            ESP::TurnOnDeclutter(ESP::declutter, ESP::enemyESP.visibleSec, ESP::enemyESP.nonVisibleSec);
             newSave = Snapshot();
             Apply(defaults);
             sharedDefaults = SharedSnapshot();

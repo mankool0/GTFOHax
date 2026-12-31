@@ -136,9 +136,9 @@ static std::map<std::string, std::function<void()>> tests = {
     Config::Load();
     CHECK(Noticed("notice_updated") && ReadJson("GTFOHax.backup-v2.json") == old && ReadJson(DEFAULT) == doc);
     CHECK(ESP::enemyESP.visibleSec.nearParts.box == near_["Box"].get<bool>() && !ESP::enemyESP.visibleSec.nearParts.dot);
-    // The new features are off, and the priorities are the ones of a new save
-    CHECK(!ESP::declutter.fade && !ESP::declutter.focus && !ESP::declutter.limitLabels && ESP::declutter.overlap == LabelLayout::Overlap::Allow);
-    CHECK(ESP::espItemsMap["KEYCARD"]->priority == 80 && ESP::espItemsMap["Glow Stick"]->priority == 10);
+    // The new features are off, and the importance is the one of a new save
+    CHECK(!ESP::declutter.fade && !ESP::declutter.focus && !ESP::declutter.limitLabels && !ESP::declutter.avoidOverlap);
+    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
 } },
 { "convert_v2_damaged", [] {
     json old = Converted();
@@ -153,34 +153,39 @@ static std::map<std::string, std::function<void()>> tests = {
     WriteText(DEFAULT, "{\"Version\": 3}"); // everything that is missing looks like it did before
     Config::Load();
     ESP::enemyESP.visibleSec.nearParts.skeleton = false;
-    ESP::UseSuggestedDeclutter();
+    ESP::TurnOnDeclutter(ESP::declutter, ESP::enemyESP.visibleSec, ESP::enemyESP.nonVisibleSec);
     CHECK(ESP::enemyESP.visibleSec.detailByDistance && !ESP::enemyESP.visibleSec.nearParts.skeleton && !ESP::enemyESP.visibleSec.midParts.skeleton);
     CHECK(!ESP::declutter.focusParts.skeleton && ESP::enemyESP.nonVisibleSec.midParts.skeleton && ESP::enemyESP.nonVisibleSec.farParts.dot);
-    ESP::TurnOffDeclutter();
-    CHECK(!ESP::enemyESP.visibleSec.PartsAt(200.0f).skeleton && ESP::enemyESP.visibleSec.PartsAt(200.0f).box);
-    ESP::UseSuggestedDeclutter();
-    ESP::declutter.enemyPriorities[4] = 77;
-    CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.itemGroups.enabled);
+    CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.itemGroups.enabled && ESP::declutter.enemyZones.enabled && ESP::declutter.avoidOverlap);
     ESP::declutter.enemyGroups.radius = 12.5f;
     ESP::declutter.itemGroups.minSize = 5;
     ESP::declutter.itemGroups.sameType = true;
-    CHECK(ESP::declutter.enemyZones.area == ESP::ZoneFilter::Area::Doors && ESP::espItemsMap["KEYCARD"]->anyZone && !ESP::espItemsMap["Ammo Pack"]->anyZone);
-    ESP::declutter.itemZones = { ESP::ZoneFilter::Area::Zone, 3, ESP::ZoneFilter::Outside::Hide, 0.5f };
-    ESP::declutter.enemyAnyZone[4] = false;
-    ESP::espItemsMap["KEYCARD"]->anyZone = false;
+    ESP::declutter.itemZones = { true, ESP::ZoneFilter::Area::Zone, 3, ESP::ZoneFilter::Outside::Hide, 0.5f };
+    ESP::declutter.importantEnemies[4] = false;
+    ESP::declutter.importantEnemies[0] = true;
+    ESP::declutter.moveLabels = false;
     ESP::enemyESP.nonVisibleSec.farParts.dot = false;
-    ESP::espItemsMap["Terminal"]->priority = 99;
+    ESP::espItemsMap["KEYCARD"]->importance = ESP::Importance::Low;
+    ESP::espItemsMap["Terminal"]->importance = ESP::Importance::High;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && ESP::declutter.itemZones.area == ESP::ZoneFilter::Area::Off);
-    CHECK(ESP::declutter.enemyAnyZone[4] && ESP::espItemsMap["KEYCARD"]->anyZone && !ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 8.0f && !ESP::declutter.itemGroups.sameType);
-    CHECK(!ESP::declutter.fade && !ESP::enemyESP.visibleSec.detailByDistance && ESP::espItemsMap["Terminal"]->priority == 40);
-    CHECK(Config::Switch("New look") && ESP::declutter.fade && ESP::declutter.overlap == LabelLayout::Overlap::Move);
+    CHECK(Config::Switch("") && !ESP::declutter.itemZones.enabled && ESP::declutter.itemZones.area == ESP::ZoneFilter::Area::Doors);
+    CHECK(ESP::declutter.importantEnemies[4] && !ESP::declutter.importantEnemies[0] && !ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 8.0f);
+    CHECK(!ESP::declutter.itemGroups.sameType && !ESP::declutter.avoidOverlap && ESP::declutter.moveLabels && !ESP::enemyESP.visibleSec.detailByDistance);
+    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
+    CHECK(Config::Switch("New look") && ESP::declutter.avoidOverlap && !ESP::declutter.moveLabels && !ESP::enemyESP.nonVisibleSec.farParts.dot);
     CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 12.5f && ESP::declutter.itemGroups.minSize == 5);
     CHECK(ESP::declutter.itemGroups.sameType && ESP::declutter.itemGroups.enabled);
     const ESP::ZoneFilter& zones = ESP::declutter.itemZones;
-    CHECK(zones.area == ESP::ZoneFilter::Area::Zone && zones.maxDoors == 3 && zones.outside == ESP::ZoneFilter::Outside::Hide && zones.opacity == 0.5f);
-    CHECK(!ESP::declutter.enemyAnyZone[4] && !ESP::espItemsMap["KEYCARD"]->anyZone && ESP::espItemsMap["BULKHEAD_KEY"]->anyZone);
-    CHECK(ESP::declutter.enemyPriorities[4] == 77 && !ESP::enemyESP.nonVisibleSec.farParts.dot && ESP::espItemsMap["Terminal"]->priority == 99);
+    CHECK(zones.enabled && zones.area == ESP::ZoneFilter::Area::Zone && zones.maxDoors == 3 && zones.outside == ESP::ZoneFilter::Outside::Hide && zones.opacity == 0.5f);
+    CHECK(!ESP::declutter.importantEnemies[4] && ESP::declutter.importantEnemies[0]);
+    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low && ESP::espItemsMap["Terminal"]->importance == ESP::Importance::High);
+    // Values that don't exist
+    json broken = ReadJson(SAVES / "New look.json");
+    broken["WorldESP"]["KEYCARD"]["Importance"] = 3;
+    broken["Declutter"]["ItemZones"]["ShownArea"] = -1;
+    WriteText(SAVES / "Broken.json", broken.dump());
+    CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
+    CHECK(ESP::declutter.itemZones.area == ESP::ZoneFilter::Area::Doors && ESP::declutter.itemZones.maxDoors == 3);
 } },
 { "rooms", [] {
     // 0 and 1 are in one zone, 0 -door- 1 -door- 2 -open- 3, and 0 has another way to 3. Nothing leads to 4.
@@ -192,6 +197,7 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(from0[1].known && from0[1].sameZone && !from0[2].sameZone);
     CHECK(Rooms::FindLocations(rooms, 1)[3].doors == 1 && !Rooms::FindLocations(rooms, 5)[0].known && Rooms::FindLocations({}, 0).empty());
     ESP::ZoneFilter filter;
+    filter.enabled = true;
     CHECK(!filter.IsOutside(from0[2]));
     filter.area = ESP::ZoneFilter::Area::Zone;
     CHECK(filter.IsOutside(from0[2]) && !filter.IsOutside(from0[1]) && !filter.IsOutside(Rooms::Location()));
@@ -208,7 +214,7 @@ static std::map<std::string, std::function<void()>> tests = {
     const json own = ReadJson(DEFAULT);
     const ImVec4 color = ESP::espItemsMap["Ammo Pack"]->renderColor;
     const bool ammo = ESP::espItemsMap["Ammo Pack"]->enabled, keys = ESP::espItemsMap["KEYCARD"]->enabled;
-    CHECK(Config::ActivePreset() == Preset::Own && own.at("Presets").empty() && !ESP::threatColors.enabled);
+    CHECK(Config::ActivePreset() == Preset::Own && own.at("Presets").empty());
 
     // Only what is shown changes, and that alone isn't an unsaved change that is worth a question
     Config::SwitchPreset(Preset::Combat);
@@ -228,17 +234,17 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(ESP::declutter.maxLabels == 7 && ESP::espItemsMap["Terminal"]->renderDistance == 123);
 
     // The user's own settings are saved the same way as without presets
-    ESP::threatColors.colors[2].x = 0.25f;
+    Aimbot::settings.aimFovColor.x = 0.25f;
     CHECK(Config::Save() && !Config::HasUnsavedChanges());
     json saved = ReadJson(DEFAULT);
     CHECK(saved["Presets"].size() == 1 && saved["Presets"]["Combat"]["Declutter"]["MaxLabels"] == 7 && saved["ActivePreset"] == 1);
     for (const char* key : { "WorldESP", "EnemyESP", "Declutter" })
         CHECK(saved[key] == own.at(key));
 
-    CHECK(Config::Create("Other", true) && Config::ActivePreset() == Preset::Own && ESP::threatColors.enabled);
+    CHECK(Config::Create("Other", true) && Config::ActivePreset() == Preset::Own);
     Config::SwitchPreset(Preset::Combat);
     CHECK(ESP::declutter.maxLabels == 30);
-    CHECK(Config::Switch("") && Config::ActivePreset() == Preset::Combat && ESP::declutter.maxLabels == 7 && ESP::threatColors.colors[2].x == 0.25f);
+    CHECK(Config::Switch("") && Config::ActivePreset() == Preset::Combat && ESP::declutter.maxLabels == 7 && Aimbot::settings.aimFovColor.x == 0.25f);
     Config::ResetPreset();
     CHECK(!Config::IsPresetChanged() && ESP::declutter.maxLabels == 30 && ESP::espItemsMap["Terminal"]->renderDistance == 40);
     Config::SwitchPreset(Preset::Own);
@@ -256,11 +262,11 @@ static std::map<std::string, std::function<void()>> tests = {
 } },
 { "new_install", [] {
     Config::Load();
-    CHECK(ESP::declutter.focus && ESP::declutter.enemyGroups.enabled && ESP::threatColors.enabled && !Config::HasUnsavedChanges());
+    CHECK(ESP::declutter.focus && ESP::declutter.enemyGroups.enabled && !Config::HasUnsavedChanges());
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look
     WriteText(SAVES / "Old.json", Fixture());
-    CHECK(Config::Switch("Old") && !ESP::declutter.focus && !ESP::declutter.enemyGroups.enabled && !ESP::threatColors.enabled);
+    CHECK(Config::Switch("Old") && !ESP::declutter.focus && !ESP::declutter.enemyGroups.enabled);
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());

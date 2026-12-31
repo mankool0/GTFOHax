@@ -15,6 +15,7 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Everything the ESP shows goes through one list. Collect* add what is in range and in front of the camera, in the
@@ -28,7 +29,6 @@ namespace
         const ESP::AgentESPSection* section = nullptr;
         ESP::EnemyParts parts;
         app::eEnemyType__Enum type = app::eEnemyType__Enum::Standard;
-        ESP::Threat threat = ESP::Threat::Sleeping;
         float health = 0.0f;
         float healthMax = 0.0f;
         ImVec2 boxMin, boxMax;
@@ -61,8 +61,9 @@ namespace
         ImVec2 screenPos;
         ImU32 color = 0;
         ImU32 outlineColor = 0;
-        int priority = 0;
-        int importance = 0;   // the part of the priority that doesn't change while playing
+        ESP::Importance importance = ESP::Importance::Normal;
+        bool awake = false;
+        int rank = 0;         // which label gets the space
         bool aimedAt = false; // closest to the crosshair
         bool locked = false;  // the aimbot's target
         bool outside = false; // the area of the zone filter
@@ -125,7 +126,7 @@ namespace
     // Whether it's shown with these settings
     bool IsShown(const ESP::WorldESPItem& settings, float distance, const Rooms::Location& location, Place& place)
     {
-        return IsInRange(settings, distance) && ApplyZoneFilter(ESP::declutter.itemZones, location, settings.anyZone, place.outside);
+        return IsInRange(settings, distance) && ApplyZoneFilter(ESP::declutter.itemZones, location, settings.importance == ESP::Importance::High, place.outside);
     }
 
     Entry& AddItem(Entries& entries, const void* id, const ESP::WorldESPItem& settings, const Place& place, float distance, std::string name)
@@ -140,7 +141,7 @@ namespace
         entry.color = ImGui::GetColorU32(settings.renderColor);
         entry.outlineColor = ImGui::GetColorU32(settings.outlineColor);
         entry.outside = place.outside;
-        entry.priority = entry.importance = settings.priority;
+        entry.importance = settings.importance;
         return entry;
     }
 
@@ -340,44 +341,17 @@ namespace
         return name;
     }
 
-    int GetEnemyImportance(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
+    ESP::Importance GetEnemyImportance(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
     {
+        const ESP::Declutter& settings = ESP::declutter;
         const size_t index = (size_t)type;
-        const int priority = index < ESP::declutter.enemyPriorities.size() ? ESP::declutter.enemyPriorities[index] : 0;
-        return priority + (info.isScout ? ESP::declutter.scoutBoost : 0);
+        const bool isImportant = (index < settings.importantEnemies.size() && settings.importantEnemies[index]) || (settings.importantScouts && info.isScout);
+        return isImportant ? ESP::Importance::High : ESP::Importance::Normal;
     }
 
     bool IsAwake(const app::EnemyAgent__Fields& agent)
     {
         return agent.AI && (agent.AI->fields._.m_mode == app::AgentMode__Enum::Agressive || agent.AI->fields._.m_mode == app::AgentMode__Enum::Patrolling);
-    }
-
-    ESP::Threat GetThreat(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
-    {
-        if (type == app::eEnemyType__Enum::Boss)
-            return ESP::Threat::Boss;
-        if (info.isScout)
-            return ESP::Threat::Scout;
-        return IsAwake(info.enemyAgent->fields) ? ESP::Threat::Awake : ESP::Threat::Sleeping;
-    }
-
-    // Returns normalColor if this part of the enemy doesn't use the threat colors
-    ImVec4 GetEnemyColor(ESP::Threat threat, bool isVisible, bool ESP::ThreatColors::* part, const ImVec4& normalColor)
-    {
-        const ESP::ThreatColors& settings = ESP::threatColors;
-        if (!settings.enabled || !(settings.*part))
-            return normalColor;
-        const ImVec4& color = settings.colors[(size_t)threat];
-        const float brightness = isVisible ? 1.0f : settings.hiddenBrightness;
-        return ImVec4(color.x * brightness, color.y * brightness, color.z * brightness, color.w);
-    }
-
-    bool IsInAnyZone(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
-    {
-        const ESP::Declutter& settings = ESP::declutter;
-        const size_t index = (size_t)type;
-        return (index < settings.enemyAnyZone.size() && settings.enemyAnyZone[index]) || (settings.scoutAnyZone && info.isScout)
-            || (settings.awakeAnyZone && IsAwake(info.enemyAgent->fields));
     }
 
     void AddEnemy(Entries& entries, Enemy::EnemyInfo& info)
@@ -396,8 +370,11 @@ namespace
 
         const app::eEnemyType__Enum type = info.enemyAgent->fields.EnemyData->fields._EnemyType_k__BackingField;
         const bool locked = Aimbot::settings.toggleKey.isToggled() && Aimbot::IsLockedTarget(info.enemyAgent);
+        const bool awake = IsAwake(info.enemyAgent->fields);
+        const ESP::Importance importance = GetEnemyImportance(info, type);
+        const bool inAnyZone = locked || importance == ESP::Importance::High || (awake && ESP::declutter.awakeInAnyZone);
         bool outside;
-        if (!ApplyZoneFilter(ESP::declutter.enemyZones, info.location, locked || IsInAnyZone(info, type), outside))
+        if (!ApplyZoneFilter(ESP::declutter.enemyZones, info.location, inAnyZone, outside))
             return;
 
         Entry& entry = entries.emplace_back();
@@ -409,22 +386,20 @@ namespace
         entry.position = head->position;
         entry.inFront = inFront;
         entry.screenPos = headPos;
-        const ESP::Threat threat = GetThreat(info, type);
-        entry.color = ImGui::GetColorU32(GetEnemyColor(threat, info.visible, &ESP::ThreatColors::texts, section.textColor));
+        entry.color = ImGui::GetColorU32(section.textColor);
         entry.outlineColor = ImGui::GetColorU32(section.textOutlineColor);
 
         EnemyDetails& enemy = entry.enemy;
         enemy.info = &info;
         enemy.section = &section;
         enemy.type = type;
-        enemy.threat = threat;
         const auto* damage = reinterpret_cast<app::Dam_SyncedDamageBase*>(info.enemyAgent->fields.Damage);
         enemy.health = damage->fields._Health_k__BackingField;
         enemy.healthMax = damage->fields._HealthMax_k__BackingField;
         enemy.boxMin = enemy.boxMax = headPos;
         enemy.hasBox = inFront && !info.useFallback && GetBox(info, enemy.boxMin, enemy.boxMax);
-        entry.importance = GetEnemyImportance(info, enemy.type);
-        entry.priority = entry.importance + (IsAwake(info.enemyAgent->fields) ? ESP::declutter.awakeBoost : 0);
+        entry.importance = importance;
+        entry.awake = awake;
         entry.locked = locked;
         entry.outside = outside;
         enemy.highlighted = entry.locked && Aimbot::settings.targetHighlight;
@@ -458,6 +433,14 @@ namespace
     ImU32 Fade(const ImVec4& color, float opacity)
     {
         return Fade(ImGui::GetColorU32(color), opacity);
+    }
+
+    // Outlines are more transparent than what they are around. The copies of a text that make up its outline are on top
+    // of each other, so with the same opacity, only a dark smudge would be left of it.
+    template <typename T>
+    ImU32 FadeOutline(const T& color, float opacity)
+    {
+        return Fade(color, opacity * opacity);
     }
 
     // Finds what is closest to the crosshair
@@ -511,6 +494,12 @@ namespace
     bool IsOnlyDot(const Entry& entry)
     {
         return entry.outside && GetZoneFilter(entry).outside == ESP::ZoneFilter::Outside::Dots && !IsRevealed(entry);
+    }
+
+    // What is shown of an enemy, unless it's revealed. Little is enough outside the zone filter's area.
+    const ESP::EnemyParts& GetParts(const Entry& entry, const ESP::AgentESPSection& section)
+    {
+        return entry.outside && section.detailByDistance ? section.farParts : section.PartsAt(entry.distance);
     }
 
     const char* GetEnemyTypeText(app::eEnemyType__Enum type)
@@ -586,11 +575,11 @@ namespace
 
     bool CanBeGrouped(const Entry& entry, const ESP::GroupSettings& settings)
     {
-        if (entry.importance >= settings.separatePriority || !entry.note.empty() || IsOnlyDot(entry))
+        if (entry.importance == ESP::Importance::High || !entry.note.empty() || IsOnlyDot(entry))
             return false;
         if (entry.kind == Entry::Kind::Item)
             return true;
-        const ESP::EnemyParts& parts = entry.enemy.section->PartsAt(entry.distance);
+        const ESP::EnemyParts& parts = GetParts(entry, *entry.enemy.section);
         return entry.enemy.section->showInfo && (parts.name || parts.distance);
     }
 
@@ -601,7 +590,7 @@ namespace
         {
             const std::string* name;
             int count;
-            int importance;
+            ESP::Importance importance;
         };
         const bool isEnemy = members.front()->kind == Entry::Kind::Enemy;
         bool showName = !isEnemy, showDistance = !isEnemy;
@@ -616,7 +605,7 @@ namespace
             type->importance = (std::max)(type->importance, member->importance);
             if (isEnemy)
             {
-                const ESP::EnemyParts& parts = member->enemy.section->PartsAt(member->distance);
+                const ESP::EnemyParts& parts = GetParts(*member, *member->enemy.section);
                 showName |= parts.name;
                 showDistance |= parts.distance;
             }
@@ -686,25 +675,23 @@ namespace
             return; // they are next to the camera, so there is nothing to see
 
         const bool isEnemy = label.kind == Entry::Kind::Enemy;
-        const bool useThreatColors = ESP::threatColors.enabled && ESP::threatColors.texts;
         const Entry* leader = nullptr; // whose colors are used
         std::vector<const Entry*> all;
         for (const Entry* member : members)
         {
             const bool isVisible = isEnemy && member->enemy.info->visible;
             const bool isLeaderVisible = leader && isEnemy && leader->enemy.info->visible;
-            const bool byThreat = leader && isEnemy && useThreatColors && member->enemy.threat != leader->enemy.threat;
-            if (byThreat ? member->enemy.threat > leader->enemy.threat : !leader || (isVisible != isLeaderVisible ? isVisible : member->importance > leader->importance))
+            if (!leader || (isVisible != isLeaderVisible ? isVisible : member->importance > leader->importance))
                 leader = member;
             all.push_back(member);
-            label.priority = (std::max)(label.priority, member->priority);
-            label.importance = (std::max)(label.importance, member->importance);
+            label.importance = all.size() == 1 ? member->importance : (std::max)(label.importance, member->importance);
+            label.awake |= member->awake;
             label.aimedAt |= member->aimedAt;
             if (member->inFront)
                 label.screenPos.y = isEnemy ? (std::min)(label.screenPos.y, member->enemy.boxMin.y) : (std::max)(label.screenPos.y, member->screenPos.y);
         }
         const ESP::Declutter& settings = ESP::declutter;
-        if (!isEnemy && settings.itemDots && distance > settings.itemDotDistance && label.importance < settings.itemNamePriority)
+        if (!isEnemy && settings.itemDots && distance > settings.itemDotDistance)
             return; // all of them are only dots
 
         label.color = leader->color;
@@ -772,39 +759,88 @@ namespace
 
     constexpr ESP::EnemyParts NOTHING = { false, false, false, false, false, false, false, false };
 
+    // 0 up to the start, 1 from the end on
+    float GetFarness(float distance, int start, int end)
+    {
+        return std::clamp((distance - start) / (std::max)(end - start, 1), 0.0f, 1.0f);
+    }
+
+    // The highest one gets the space for its label first, and the closer one if it's the same
+    int GetRank(const Entry& entry)
+    {
+        int rank = (int)entry.importance * 10 + (entry.awake ? 5 : 0);
+        if (entry.locked)
+            rank += 400;
+        if (entry.aimedAt)
+            rank += 200;
+        else if (entry.ungrouped)
+            rank += 100;
+        if (entry.outside && !IsRevealed(entry))
+            rank -= 1000; // everything inside comes first
+        return rank;
+    }
+
+    float GetOpacity(const Entry& entry)
+    {
+        const ESP::Declutter& settings = ESP::declutter;
+        if (IsRevealed(entry) || entry.locked)
+            return 1.0f;
+        float opacity = 1.0f;
+        if (settings.fade && entry.importance != ESP::Importance::High)
+            opacity = 1.0f + (settings.minOpacity - 1.0f) * GetFarness(entry.distance, settings.fadeStart, settings.fadeEnd);
+        const ESP::ZoneFilter& filter = GetZoneFilter(entry);
+        if (entry.outside && filter.outside == ESP::ZoneFilter::Outside::Dim)
+            opacity = (std::min)(opacity, filter.opacity);
+        return opacity;
+    }
+
+    // Aiming at something or going through a door shouldn't make anything flash
+    void SmoothOpacity(Entries& entries)
+    {
+        struct State
+        {
+            float opacity;
+            unsigned lastFrame;
+        };
+        static std::unordered_map<const void*, State> states;
+        static unsigned frame = 0;
+
+        const auto dims = [](const ESP::ZoneFilter& filter) { return filter.enabled && filter.outside == ESP::ZoneFilter::Outside::Dim; };
+        const ESP::Declutter& settings = ESP::declutter;
+        if (!settings.fade && !dims(settings.enemyZones) && !dims(settings.itemZones))
+        {
+            states.clear();
+            return;
+        }
+
+        frame++;
+        const float part = 1.0f - std::exp(-ImGui::GetIO().DeltaTime / 0.04f);
+        for (Entry& entry : entries)
+        {
+            const auto [state, isNew] = states.try_emplace(entry.id, State{ entry.opacity, frame });
+            float& shown = state->second.opacity;
+            if (std::abs(entry.opacity - shown) < 0.01f)
+                shown = entry.opacity;
+            else
+                shown += (entry.opacity - shown) * part;
+            state->second.lastFrame = frame;
+            entry.opacity = shown;
+        }
+        std::erase_if(states, [](const auto& state) { return state.second.lastFrame != frame; });
+    }
+
     void ApplyDetail(Entries& entries)
     {
         const ESP::Declutter& settings = ESP::declutter;
         for (Entry& entry : entries)
         {
             const bool revealed = IsRevealed(entry);
-            const bool important = entry.priority >= settings.itemNamePriority;
-            const float fadeRange = (float)(std::max)(settings.fadeEnd - settings.fadeStart, 1);
-            const float farness = revealed ? 0.0f : std::clamp((entry.distance - settings.fadeStart) / fadeRange, 0.0f, 1.0f);
-            if (settings.fade)
-                entry.opacity = 1.0f + (settings.minOpacity - 1.0f) * farness;
+            entry.opacity = GetOpacity(entry);
+            entry.rank = GetRank(entry);
             // Whole sizes, because every size needs its own characters in the font texture
+            const float farness = revealed ? 0.0f : GetFarness(entry.distance, settings.scaleTextStart, settings.scaleTextEnd);
             if (settings.scaleText)
                 entry.textSize = std::round(settings.maxTextSize + (settings.minTextSize - settings.maxTextSize) * farness);
-
-            constexpr float CLOSE = 100.0f;
-            entry.priority += (int)std::lround(settings.closeBoost * std::clamp(1.0f - entry.distance / CLOSE, 0.0f, 1.0f));
-            if (entry.aimedAt)
-                entry.priority += settings.aimedAtBoost;
-            else if (entry.ungrouped)
-                entry.priority += settings.aimedAtBoost / 2;
-            if (entry.locked)
-                entry.priority += settings.lockedBoost;
-
-            if (entry.outside && !revealed)
-            {
-                // Everything inside comes first
-                constexpr int OUTSIDE_PRIORITY = -1000;
-                entry.priority += OUTSIDE_PRIORITY;
-                const ESP::ZoneFilter& filter = GetZoneFilter(entry);
-                if (filter.outside == ESP::ZoneFilter::Outside::Dim)
-                    entry.opacity *= filter.opacity;
-            }
 
             if (entry.isGroup)
                 continue; // it already has its text
@@ -817,14 +853,14 @@ namespace
             const bool hasLabel = !entry.grouped || revealed || entry.locked;
             if (entry.kind == Entry::Kind::Enemy)
             {
-                entry.enemy.parts = revealed ? settings.focusParts : entry.enemy.section->PartsAt(entry.distance);
+                entry.enemy.parts = revealed ? settings.focusParts : GetParts(entry, *entry.enemy.section);
                 entry.dot = entry.enemy.parts.dot || (!hasLabel && settings.hiddenDots && !ShowsBody(entry));
                 if (entry.enemy.section->showInfo && hasLabel)
                     AddEnemyLines(entry);
             }
             else
             {
-                entry.dot = settings.itemDots && !revealed && entry.distance > settings.itemDotDistance && !important;
+                entry.dot = settings.itemDots && !revealed && entry.distance > settings.itemDotDistance && entry.importance != ESP::Importance::High;
                 if (!hasLabel)
                     entry.dot |= settings.hiddenDots;
                 else if (!entry.dot)
@@ -892,7 +928,7 @@ namespace
     void ArrangeLabels(Entries& entries)
     {
         const ESP::Declutter& settings = ESP::declutter;
-        if (settings.overlap == LabelLayout::Overlap::Allow && !settings.limitLabels)
+        if (!settings.avoidOverlap && !settings.limitLabels)
             return;
 
         static LabelLayout layout;
@@ -922,13 +958,14 @@ namespace
             label.id = entry.id;
             label.pos = entry.labelPos;
             label.size = entry.labelSize;
-            label.priority = entry.priority;
+            label.priority = entry.rank;
             label.distance = entry.distance;
             owners.push_back(&entry);
         }
 
         LabelLayout::Options options;
-        options.overlap = settings.overlap;
+        options.overlap = !settings.avoidOverlap ? LabelLayout::Overlap::Allow
+            : settings.moveLabels ? LabelLayout::Overlap::Move : LabelLayout::Overlap::Hide;
         options.maxMove = settings.maxLabelMove / 100.0f * G::screenHeight;
         options.maxLabels = settings.limitLabels ? settings.maxLabels : 0;
         options.screen = ImVec2((float)G::screenWidth, (float)G::screenHeight);
@@ -938,7 +975,7 @@ namespace
         for (size_t i = 0; i < labels.size(); i++)
         {
             Entry& entry = *owners[i];
-            entry.arranged = settings.overlap != LabelLayout::Overlap::Allow;
+            entry.arranged = settings.avoidOverlap;
             entry.labelVisible = labels[i].visible;
             entry.labelOffset = labels[i].offset;
 
@@ -954,7 +991,7 @@ namespace
         if (!entry.labelVisible)
             return;
         TextSizeScope textSize(entry);
-        const ImU32 outlineColor = Fade(entry.outlineColor, entry.opacity);
+        const ImU32 outlineColor = FadeOutline(entry.outlineColor, entry.opacity);
 
         if (entry.arranged)
         {
@@ -988,14 +1025,17 @@ namespace
         if (std::abs(entry.labelOffset) < entry.labelSize.y * 0.5f || (top <= target.y && target.y <= bottom))
             return;
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-        drawList->AddLine(ImVec2(target.x, start), target, Fade(entry.outlineColor, entry.opacity * 0.5f), 3.0f);
+        drawList->AddLine(ImVec2(target.x, start), target, Fade(entry.outlineColor, entry.opacity * entry.opacity * 0.5f), 3.0f);
         drawList->AddLine(ImVec2(target.x, start), target, Fade(entry.color, entry.opacity * 0.8f));
     }
 
     void DrawDot(const Entry& entry)
     {
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-        drawList->AddCircleFilled(entry.screenPos, DOT_RADIUS + 1.0f, Fade(entry.outlineColor, entry.opacity), 12);
+        if (entry.opacity < 1.0f) // the outline can't be under it
+            drawList->AddCircle(entry.screenPos, DOT_RADIUS + 0.5f, FadeOutline(entry.outlineColor, entry.opacity), 12);
+        else
+            drawList->AddCircleFilled(entry.screenPos, DOT_RADIUS + 1.0f, entry.outlineColor, 12);
         drawList->AddCircleFilled(entry.screenPos, DOT_RADIUS, Fade(entry.color, entry.opacity), 12);
     }
 
@@ -1004,9 +1044,8 @@ namespace
         const EnemyDetails& enemy = entry.enemy;
         const ImVec2& boxMin = enemy.boxMin;
         const ImVec2& boxMax = enemy.boxMax;
-        const ImU32 color = Fade(enemy.highlighted ? Aimbot::settings.targetHighlightColor
-            : GetEnemyColor(enemy.threat, enemy.info->visible, &ESP::ThreatColors::boxes, enemy.section->boxesColor), entry.opacity);
-        const ImU32 outlineColor = Fade(enemy.section->boxesOutlineColor, entry.opacity);
+        const ImU32 color = Fade(enemy.highlighted ? Aimbot::settings.targetHighlightColor : enemy.section->boxesColor, entry.opacity);
+        const ImU32 outlineColor = FadeOutline(enemy.section->boxesOutlineColor, entry.opacity);
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
         drawList->AddRect(ImVec2(boxMin.x - 1.0f, boxMin.y - 1.0f), ImVec2(boxMax.x + 1.0f, boxMax.y + 1.0f), outlineColor);
         drawList->AddRect(ImVec2(boxMin.x + 1.0f, boxMin.y + 1.0f), ImVec2(boxMax.x - 1.0f, boxMax.y - 1.0f), outlineColor);
@@ -1027,14 +1066,14 @@ namespace
         const ImVec4 color((std::min)((2.0f * (100 - (ratio * 100.0f))) / 100.0f, 1.0f), (std::min)((2.0f * (ratio * 100.0f)) / 100.0f, 1.0f), 0.0f, 1.0f);
 
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-        drawList->AddRect(bottomLeft, topRight, Fade(IM_COL32_BLACK, entry.opacity));
+        drawList->AddRect(bottomLeft, topRight, FadeOutline(IM_COL32_BLACK, entry.opacity));
         drawList->AddRectFilled(fillBottomLeft, fillTopRight, Fade(color, entry.opacity));
 
         if (section.healthBarText && (ratio != 1.0f || section.healthBarTextFull))
         {
             TextSizeScope textSize(entry);
             DrawLabel(ImVec2(fillTopRight.x - (section.healthBarThickness / 2), fillTopRight.y), Fade(section.healthBarTextColor, entry.opacity),
-                Fade(section.healthBarTextOutlineColor, entry.opacity), std::to_string(llround(enemy.health)), Align::Above);
+                FadeOutline(section.healthBarTextOutlineColor, entry.opacity), std::to_string(llround(enemy.health)), Align::Above);
         }
     }
 
@@ -1056,11 +1095,10 @@ namespace
                 const bool isVisible = from->visible || to->visible;
                 const ESP::AgentESPSection& section = isVisible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
                 ImVec2 fromPos, toPos;
-                const bool isShown = parts ? parts->skeleton : section.PartsAt(info.distance).skeleton;
+                const bool isShown = parts ? parts->skeleton : GetParts(entry, section).skeleton;
                 if (isShown
                     && GetBoneScreenPosition(info, (int)fromBone, fromPos) && GetBoneScreenPosition(info, (int)bones[i], toPos))
-                    ImGui::GetBackgroundDrawList()->AddLine(fromPos, toPos,
-                        Fade(GetEnemyColor(entry.enemy.threat, isVisible, &ESP::ThreatColors::skeletons, section.skeletonColor), entry.opacity), section.skeletonThickness);
+                    ImGui::GetBackgroundDrawList()->AddLine(fromPos, toPos, Fade(section.skeletonColor, entry.opacity), section.skeletonThickness);
 
                 fromBone = bones[i];
                 from = to;
@@ -1177,6 +1215,7 @@ void RenderESP()
     FindFocus(entries);
     GroupEntries(entries);
     ApplyDetail(entries);
+    SmoothOpacity(entries);
     ArrangeLabels(entries);
     Draw(entries);
     ImGui::PopFont();

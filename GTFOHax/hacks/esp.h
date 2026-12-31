@@ -50,14 +50,20 @@ namespace ESP
         { "Tool Refill Pack", "Tool Refill Pack" },
     };
 
+    enum class Importance
+    {
+        Low,    // the first one to go if there isn't enough space for all labels
+        Normal,
+        High,   // never grouped, faded, dimmed or only a dot
+    };
+
     struct WorldESPItem
     {
         bool enabled = false;
         int renderDistance = 250;
         ImVec4 renderColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 outlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-        int priority = 50; // 0 to 100, for when there isn't enough space for all labels
-        bool anyZone = false; // the zone filter ignores it
+        Importance importance = Importance::Normal;
     };
 
     // True while the wrapped Unity object is still alive (op_Implicit also catches
@@ -438,28 +444,6 @@ namespace ESP
         int startDistance = 0; // closer ones aren't grouped
         bool sameType = false; // only things with the same name
         bool expandAimedAt = true;
-        int separatePriority = 70; // what is this important isn't grouped
-    };
-
-    // From the least to the most dangerous one
-    enum class Threat
-    {
-        Sleeping,
-        Awake,
-        Scout,
-        Boss,
-    };
-
-    // Colors that show how dangerous an enemy is, instead of the ones for visible and not visible enemies
-    struct ThreatColors
-    {
-        bool enabled = false;
-        std::array<ImVec4, 4> colors = { ImVec4(0.55f, 0.8f, 1.0f, 1.0f), ImVec4(1.0f, 0.35f, 0.25f, 1.0f), ImVec4(1.0f, 0.85f, 0.2f, 1.0f),
-            ImVec4(0.9f, 0.45f, 1.0f, 1.0f) }; // for each Threat
-        bool texts = true;
-        bool boxes = true;
-        bool skeletons = true;
-        float hiddenBrightness = 0.8f; // of enemies that aren't visible
     };
 
     // Shows less of what is in other parts of the level
@@ -467,7 +451,6 @@ namespace ESP
     {
         enum class Area
         {
-            Off,
             Zone,  // the player's one
             Doors, // everything that is at most maxDoors away
         };
@@ -478,16 +461,17 @@ namespace ESP
             Hide,
         };
 
-        Area area = Area::Off;
+        bool enabled = false;
+        Area area = Area::Doors;
         int maxDoors = 1;
         Outside outside = Outside::Dim;
-        float opacity = 0.35f;
+        float opacity = 0.65f;
 
         bool IsOutside(const Rooms::Location& location) const
         {
-            if (!location.known)
+            if (!enabled || !location.known)
                 return false;
-            return (area == Area::Zone && !location.sameZone) || (area == Area::Doors && location.doors > maxDoors);
+            return area == Area::Zone ? !location.sameZone : location.doors > maxDoors;
         }
     };
 
@@ -499,7 +483,6 @@ namespace ESP
 
         bool itemDots = false; // far items are only dots
         int itemDotDistance = 60;
-        int itemNamePriority = 70; // items this important keep their label
 
         // What is closest to the crosshair, and the aimbot's target, are shown in full detail at any distance
         bool focus = false;
@@ -508,34 +491,32 @@ namespace ESP
 
         bool fade = false;
         float minOpacity = 0.75f;
+        int fadeStart = 25; // full opacity up to here
+        int fadeEnd = 120;
         bool scaleText = false;
         int minTextSize = 14;
         int maxTextSize = 16;
-        int fadeStart = 25; // full opacity and size up to here
-        int fadeEnd = 120;
+        int scaleTextStart = 25;
+        int scaleTextEnd = 120;
 
         GroupSettings enemyGroups = { .radius = 8.0f, .minSize = 2, .startDistance = 30 };
         GroupSettings itemGroups = { .radius = 4.0f, .minSize = 2, .startDistance = 10 };
 
         ZoneFilter enemyZones;
-        std::array<bool, 5> enemyAnyZone = { false, false, false, false, true }; // the types that the filter ignores
-        bool scoutAnyZone = true;
-        bool awakeAnyZone = true;
+        bool awakeInAnyZone = true; // the filter ignores them
         ZoneFilter itemZones;
 
-        LabelLayout::Overlap overlap = LabelLayout::Overlap::Allow;
+        // Those that are as important as items with Importance::High, for each eEnemyType
+        std::array<bool, 5> importantEnemies = { false, false, false, false, true };
+        bool importantScouts = true;
+
+        bool avoidOverlap = false;
+        bool moveLabels = true; // up or down, instead of hiding the less important one
         float maxLabelMove = 25.0f; // in percent of the screen height
         bool labelLines = true;     // from moved labels to what they belong to
         bool hiddenDots = true;     // where a label is hidden or part of a group, and nothing else is shown
         bool limitLabels = false;
         int maxLabels = 30;
-
-        std::array<int, 5> enemyPriorities = { 30, 50, 60, 75, 90 }; // for each eEnemyType
-        int lockedBoost = 100;
-        int aimedAtBoost = 50;
-        int awakeBoost = 20;
-        int scoutBoost = 30;
-        int closeBoost = 50; // right next to the player, and less the farther away it is
     };
 
     extern std::map<std::string, std::string> espItemsReverse;
@@ -544,7 +525,6 @@ namespace ESP
     extern KeyBindToggle worldESPToggleKey;
     extern AgentESP enemyESP;
     extern Declutter declutter;
-    extern ThreatColors threatColors;
 
     extern std::vector<WorldPickupItem> worldItems;
     extern std::vector<WorldArtifactItem> worldArtifacts;
@@ -558,13 +538,9 @@ namespace ESP
     extern std::vector<WorldTerminalItem> worldTerminals;
 
     void Init();
-    int GetDefaultPriority(const std::string& itemCode);
+    Importance GetDefaultImportance(const std::string& itemCode);
     bool IsObjectiveItem(const std::string& itemCode); // needed to finish the level
-    // Turns the declutter features on, with settings that work well in crowded levels. What is shown of near enemies
-    // stays the same, so turning them off again brings back the old look.
-    void UseSuggestedDeclutter();
-    void UseSuggestedDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec);
-    // Turns them off, but keeps their settings
-    void TurnOffDeclutter();
+    // Turns on what works well in crowded levels. What is shown of near enemies stays the same.
+    void TurnOnDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec);
     void UpdateInput();
 }

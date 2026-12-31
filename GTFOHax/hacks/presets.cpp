@@ -11,8 +11,7 @@ namespace ESP
         for (const auto& [code, unused] : espItemsMap)
         {
             WorldESPItem& item = settings.items[code];
-            item.priority = GetDefaultPriority(code);
-            item.anyZone = IsObjectiveItem(code);
+            item.importance = GetDefaultImportance(code);
             switch (preset)
             {
             case Preset::Combat:
@@ -59,14 +58,14 @@ namespace ESP
                 break;
             }
         }
-        UseSuggestedDeclutter(declutter, settings.visibleSec, settings.nonVisibleSec);
+        TurnOnDeclutter(declutter, settings.visibleSec, settings.nonVisibleSec);
         if (preset == Preset::Loot)
             declutter.itemDotDistance = 100;
         if (preset == Preset::Everything)
         {
             declutter.itemDots = false;
             declutter.limitLabels = false;
-            declutter.enemyZones.area = declutter.itemZones.area = ZoneFilter::Area::Off;
+            declutter.enemyZones.enabled = declutter.itemZones.enabled = false;
         }
         return settings;
     }
