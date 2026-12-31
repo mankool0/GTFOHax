@@ -138,7 +138,11 @@ class System:
         return self.data / f"prefix-{role}"
 
     def env(self, role):
-        return dict(os.environ, STEAM_COMPAT_DATA_PATH=str(self.prefix(role)),
+        # "runinprefix" leaves these out, and the game would get Wine's own Direct3D instead of DXVK and vkd3d-proton
+        overrides = "d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n"
+        if own := os.environ.get("WINEDLLOVERRIDES"):
+            overrides += ";" + own
+        return dict(os.environ, WINEDLLOVERRIDES=overrides, STEAM_COMPAT_DATA_PATH=str(self.prefix(role)),
                     STEAM_COMPAT_CLIENT_INSTALL_PATH=str(self.steam),
                     SteamAppId=self.appid, SteamGameId=self.appid, WINEDEBUG="-all")
 
