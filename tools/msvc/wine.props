@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Added to every project by build.py -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <MultiProcessorCompilation>$(GtfoParallel)</MultiProcessorCompilation>
+      <!-- Parallel compilers can only share a .pdb file through a server that needs Samba's winbind in Wine -->
+      <DebugInformationFormat>OldStyle</DebugInformationFormat>
+      <AdditionalIncludeDirectories>$(GtfoPackages)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <!-- On Windows, vcpkg's Visual Studio integration does this -->
+    <Link Condition="'$(Configuration)'=='Release'">
+      <AdditionalLibraryDirectories>$(GtfoPackages)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>freetype.lib;libpng16.lib;zlib.lib;bz2.lib;brotlidec.lib;brotlicommon.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <Link Condition="'$(Configuration)'=='Debug'">
+      <AdditionalLibraryDirectories>$(GtfoPackages)\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>freetyped.lib;libpng16d.lib;zlibd.lib;bz2d.lib;brotlidec.lib;brotlicommon.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+</Project>
