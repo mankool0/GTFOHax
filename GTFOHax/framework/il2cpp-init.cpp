@@ -20,17 +20,17 @@
 #pragma section(".il2cpp$a", read, write)
 #pragma section(".il2cpp$m", read, write)
 #pragma section(".il2cpp$z", read, write)
-#define IL2CPP_SECTION(s) __declspec(allocate(".il2cpp$" s))
+#define IL2CPP_SECTION(s) __declspec(allocate(s))
 #else
-#define IL2CPP_SECTION(s) __attribute__((section(".il2cpp$" s)))
+#define IL2CPP_SECTION(s) __attribute__((section(s)))
 #endif
 
-IL2CPP_SECTION("a") uintptr_t il2cppPointersBegin = 0;
-IL2CPP_SECTION("z") uintptr_t il2cppPointersEnd = 0;
+IL2CPP_SECTION(".il2cpp$a") uintptr_t il2cppPointersBegin = 0;
+IL2CPP_SECTION(".il2cpp$z") uintptr_t il2cppPointersEnd = 0;
 
 // Application-specific functions
-#define DO_APP_FUNC(a, r, n, p) IL2CPP_SECTION("m") r (*n) p = (r (*) p)(uintptr_t)(a)
-#define DO_APP_FUNC_METHODINFO(a, n) IL2CPP_SECTION("m") struct MethodInfo ** n = (struct MethodInfo **)(uintptr_t)(a)
+#define DO_APP_FUNC(a, r, n, p) IL2CPP_SECTION(".il2cpp$m") r (*n) p = (r (*) p)(uintptr_t)(a)
+#define DO_APP_FUNC_METHODINFO(a, n) IL2CPP_SECTION(".il2cpp$m") struct MethodInfo ** n = (struct MethodInfo **)(uintptr_t)(a)
 namespace app {
 #include "il2cpp-functions.h"
 }
@@ -38,7 +38,7 @@ namespace app {
 #undef DO_APP_FUNC_METHODINFO
 
 // TypeInfo pointers
-#define DO_TYPEDEF(a, n) IL2CPP_SECTION("m") n ## __Class** n ## __TypeInfo = (n ## __Class**)(uintptr_t)(a)
+#define DO_TYPEDEF(a, n) IL2CPP_SECTION(".il2cpp$m") n ## __Class** n ## __TypeInfo = (n ## __Class**)(uintptr_t)(a)
 namespace app {
 #include "il2cpp-types-ptr.h"
 }
