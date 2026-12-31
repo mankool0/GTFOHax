@@ -15,8 +15,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-    constexpr const char* PRESET_NAMES[ESP::PRESET_COUNT] = { "Own", "Combat", "Stealth", "Loot", "Everything" }; // in saves
-
     // How each kind of value is stored. Decode returns false if the JSON doesn't hold one, and keeps the parts
     // of value that are missing from it.
 
@@ -29,7 +27,6 @@ namespace
     json Encode(ESP::Importance value) { return (int)value; }
     json Encode(ESP::ZoneFilter::Area value) { return (int)value; }
     json Encode(ESP::ZoneFilter::Outside value) { return (int)value; }
-    json Encode(ESP::Preset value) { return (int)value; }
     json Encode(const KeyBind& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()} }); }
     json Encode(const KeyBindToggle& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()}, {"ToggledOn", value.isToggled()} }); }
     json Encode(const ImVec4& value) { return json::object({ {"X", value.x}, {"Y", value.y}, {"Z", value.z}, {"W", value.w} }); }
@@ -83,7 +80,6 @@ namespace
     bool Decode(const json& j, ESP::Importance& value) { return DecodeEnum(j, value, (int)ESP::Importance::High); }
     bool Decode(const json& j, ESP::ZoneFilter::Area& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Area::Doors); }
     bool Decode(const json& j, ESP::ZoneFilter::Outside& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Outside::Hide); }
-    bool Decode(const json& j, ESP::Preset& value) { return DecodeEnum(j, value, (int)ESP::PRESET_COUNT - 1); }
 
     template <typename T>
     bool DecodeMember(const json& j, const char* key, T& value)
@@ -186,21 +182,13 @@ namespace
         }
     };
 
-    // The parts of the settings that every ESP preset has its own values for are described separately
-
-    template <typename V>
-    void DescribePresetItem(V& v, ESP::WorldESPItem& item)
-    {
-        v("Enabled", item.enabled);
-        v("RenderDistance", item.renderDistance);
-        v("Importance", item.importance);
-    }
-
     template <typename V>
     void DescribeWorldItem(V& v, ESP::WorldESPItem& item)
     {
-        DescribePresetItem(v, item);
+        v("Enabled", item.enabled);
+        v("RenderDistance", item.renderDistance);
         v("RenderColor", item.renderColor);
+        v("Importance", item.importance);
     }
 
     void DescribeWorldItems(Writer& v)
@@ -319,7 +307,7 @@ namespace
     }
 
     template <typename V>
-    void DescribePresetSection(V& v, ESP::AgentESPSection& section)
+    void DescribeAgentSection(V& v, ESP::AgentESPSection& section)
     {
         v("Show", section.show);
         v("HealthBarText", section.healthBarText);
@@ -332,12 +320,6 @@ namespace
         v.Object("Near", [&](V& v) { DescribeParts(v, section.nearParts); });
         v.Object("Mid", [&](V& v) { DescribeParts(v, section.midParts); });
         v.Object("Far", [&](V& v) { DescribeParts(v, section.farParts); });
-    }
-
-    template <typename V>
-    void DescribeAgentSection(V& v, ESP::AgentESPSection& section)
-    {
-        DescribePresetSection(v, section);
         v("BoxesColor", section.boxesColor);
         v("BoxesOutlineColor", section.boxesOutlineColor);
         v("HealthBarThickness", section.healthBarThickness);
@@ -347,21 +329,6 @@ namespace
         v("TextOutlineColor", section.textOutlineColor);
         v("SkeletonColor", section.skeletonColor);
         v("SkeletonThickness", section.skeletonThickness);
-    }
-
-    ESP::Preset activePreset = ESP::Preset::Own;
-
-    // Everything about the presets except their settings
-    template <typename V>
-    void DescribePresetOptions(V& v)
-    {
-        v("ActivePreset", activePreset);
-        v("CyclePresetsKey", Config::cyclePresetsKey);
-        v("RevealKey", Config::revealKey);
-        v.Object("PresetsInCycle", [](V& v) {
-            for (size_t i = 0; i < ESP::PRESET_COUNT; i++)
-                v(PRESET_NAMES[i], Config::presetsInCycle[i]);
-        });
     }
 
     template <typename V>
@@ -401,8 +368,7 @@ namespace
         v("Priority", settings.priority);
     }
 
-    // Every setting in a save, except the settings of the presets that aren't used right now. Writer and Reader both use
-    // this list, so a new setting only has to be added here.
+    // Every setting in a save. Writer and Reader both use this list, so a new setting only has to be added here.
     template <typename V>
     void DescribeSettings(V& v)
     {
@@ -454,7 +420,7 @@ namespace
         });
 
         v.Object("Declutter", [](V& v) { DescribeDeclutter(v, ESP::declutter); });
-        DescribePresetOptions(v);
+        v("RevealKey", ESP::revealKey);
 
         v.Object("EnemyAimbot", [](V& v) { DescribeAimbot(v, Aimbot::settings); });
     }
@@ -478,119 +444,12 @@ namespace
         v("LastSave", active);
     }
 
-    // The settings that are different in each ESP preset, in the same places as in a save
-    template <typename V, typename Items>
-    void DescribePreset(V& v, Items& items, ESP::AgentESPSection& visibleSec, ESP::AgentESPSection& nonVisibleSec, ESP::Declutter& declutter)
-    {
-        v.Object("WorldESP", [&](V& v) {
-            for (auto& [code, item] : items)
-                v.Object(code, [&](V& v) {
-                    if constexpr (std::is_pointer_v<typename Items::mapped_type>)
-                        DescribePresetItem(v, *item);
-                    else
-                        DescribePresetItem(v, item);
-                });
-        });
-        v.Object("EnemyESP", [&](V& v) {
-            v.Object("VisibleSection", [&](V& v) { DescribePresetSection(v, visibleSec); });
-            v.Object("NonVisibleSection", [&](V& v) { DescribePresetSection(v, nonVisibleSec); });
-        });
-        v.Object("Declutter", [&](V& v) { DescribeDeclutter(v, declutter); });
-    }
-
-    template <typename V>
-    void DescribePreset(V& v, ESP::PresetSettings& settings)
-    {
-        DescribePreset(v, settings.items, settings.visibleSec, settings.nonVisibleSec, settings.declutter);
-    }
-
-    template <typename V>
-    void DescribeShownPreset(V& v)
-    {
-        DescribePreset(v, ESP::espItemsMap, ESP::enemyESP.visibleSec, ESP::enemyESP.nonVisibleSec, ESP::declutter);
-    }
-
-    // The preset that the ESP settings belong to right now. It's not the active one while the reveal key is down.
-    ESP::Preset shownPreset = ESP::Preset::Own;
-    std::array<json, ESP::PRESET_COUNT> presets; // out of date for the shown one
-    std::array<json, ESP::PRESET_COUNT> builtInPresets;
-
-    json PresetSnapshot(ESP::Preset preset)
-    {
-        if (preset != shownPreset)
-            return presets[(size_t)preset];
-        json doc = json::object();
-        Writer writer{ doc };
-        DescribeShownPreset(writer);
-        return doc;
-    }
-
-    void ReplaceShownPreset(const json& doc)
-    {
-        std::vector<std::string> problems;
-        Reader reader{ &doc, doc, true, problems };
-        DescribeShownPreset(reader);
-    }
-
-    void ShowPreset(ESP::Preset preset)
-    {
-        if (preset == shownPreset)
-            return;
-        presets[(size_t)shownPreset] = PresetSnapshot(shownPreset);
-        ReplaceShownPreset(presets[(size_t)preset]);
-        shownPreset = preset;
-    }
-
-    void UpdateBuiltInPresets()
-    {
-        for (size_t i = 0; i < ESP::PRESET_COUNT; i++)
-        {
-            ESP::PresetSettings settings = ESP::GetBuiltInPreset((ESP::Preset)i);
-            builtInPresets[i] = json::object();
-            Writer writer{ builtInPresets[i] };
-            DescribePreset(writer, settings);
-        }
-    }
-
-    // The settings of a save are the user's own ones, whatever preset is active. The presets are only in it if they
-    // were changed.
     json Snapshot()
     {
         json doc = json::object({ {"Version", SaveFile::CURRENT_VERSION} });
         Writer writer{ doc };
         DescribeSettings(writer);
-        if (shownPreset != ESP::Preset::Own)
-            doc.merge_patch(presets[(size_t)ESP::Preset::Own]);
-
-        json& changed = doc["Presets"] = json::object();
-        for (size_t i = 1; i < ESP::PRESET_COUNT; i++)
-            if (json preset = PresetSnapshot((ESP::Preset)i); preset != builtInPresets[i])
-                changed[PRESET_NAMES[i]] = std::move(preset);
         return doc;
-    }
-
-    // Returns the settings of all presets in a save, with the built-in ones where they are missing
-    std::array<json, ESP::PRESET_COUNT> ReadPresets(const json& doc, std::vector<std::string>& problems)
-    {
-        std::array<json, ESP::PRESET_COUNT> result;
-        json allDefaults = json::object();
-        for (size_t i = 1; i < ESP::PRESET_COUNT; i++)
-            allDefaults[PRESET_NAMES[i]] = builtInPresets[i];
-        const json parentDefaults = json::object({ {"Presets", allDefaults} });
-        Reader reader{ &doc, parentDefaults, true, problems };
-        reader.Object("Presets", [&](Reader& v) {
-            for (size_t i = 1; i < ESP::PRESET_COUNT; i++)
-                v.Object(PRESET_NAMES[i], [&](Reader& v) {
-                    ESP::PresetSettings settings;
-                    for (const auto& [code, unused] : ESP::espItemsMap)
-                        settings.items[code];
-                    DescribePreset(v, settings);
-                    result[i] = json::object();
-                    Writer writer{ result[i] };
-                    DescribePreset(writer, settings);
-                });
-        });
-        return result;
     }
 
     json SharedSnapshot()
@@ -640,7 +499,6 @@ namespace
         std::vector<std::string> problems;
         Reader reader{ &doc, defaults, false, problems };
         DescribeSettings(reader);
-        ReadPresets(doc, problems);
         return problems;
     }
 
@@ -649,10 +507,6 @@ namespace
         std::vector<std::string> problems;
         Reader reader{ &doc, defaults, true, problems };
         DescribeSettings(reader);
-        shownPreset = ESP::Preset::Own;
-        UpdateBuiltInPresets(); // the items may be different ones now
-        presets = ReadPresets(doc, problems);
-        ShowPreset(activePreset);
     }
 
     void SetActive(const std::string& name)
@@ -814,7 +668,6 @@ namespace
         if (!doc.is_object())
             return;
         doc.erase("ToggledOn");
-        doc.erase("ActivePreset");
         for (auto& child : doc)
             RemoveToggles(child);
     }
@@ -854,37 +707,20 @@ namespace
         }
         ShowToast("toast_no_other_saves", {});
     }
-
-    void SwitchToNextPreset()
-    {
-        for (size_t i = 1; i < ESP::PRESET_COUNT; i++)
-        {
-            const size_t next = ((size_t)activePreset + i) % ESP::PRESET_COUNT;
-            if (!Config::presetsInCycle[next])
-                continue;
-            Config::SwitchPreset((ESP::Preset)next);
-            break;
-        }
-        ShowToast("toast_preset", { I18N::T(Config::GetPresetKey(activePreset)) });
-    }
 }
 
 namespace Config
 {
     std::deque<Notice> notices;
     KeyBind cycleKey;
-    KeyBind cyclePresetsKey;
-    KeyBind revealKey;
-    std::array<bool, ESP::PRESET_COUNT> presetsInCycle = { true, true, true, true, true };
 
     void Load()
     {
         try
         {
             baseDir = fs::current_path();
-            UpdateBuiltInPresets();
             defaults = Snapshot();
-            ESP::TurnOnDeclutter(ESP::declutter, ESP::enemyESP.visibleSec, ESP::enemyESP.nonVisibleSec);
+            ESP::TurnOnDeclutter();
             newSave = Snapshot();
             Apply(defaults);
             sharedDefaults = SharedSnapshot();
@@ -908,12 +744,6 @@ namespace Config
 
     void UpdateInput()
     {
-        if (cyclePresetsKey.isPressed() && !cyclePresetsKey.isWaiting())
-            SwitchToNextPreset();
-        // In the menu, it has to be clear which settings are changed
-        const bool reveal = revealKey.isDown() && !revealKey.isWaiting() && !G::showMenu;
-        ShowPreset(reveal ? ESP::Preset::Everything : activePreset);
-
         if (cycleKey.isPressed() && !cycleKey.isWaiting())
             SwitchToNextSave();
 
@@ -934,34 +764,6 @@ namespace Config
                     AddNotice("notice_shared_failed");
             }
         }
-    }
-
-    ESP::Preset ActivePreset()
-    {
-        return activePreset;
-    }
-
-    void SwitchPreset(ESP::Preset preset)
-    {
-        activePreset = preset;
-        ShowPreset(preset);
-    }
-
-    bool IsPresetChanged()
-    {
-        return PresetSnapshot(activePreset) != builtInPresets[(size_t)activePreset];
-    }
-
-    void ResetPreset()
-    {
-        ShowPreset(activePreset);
-        ReplaceShownPreset(builtInPresets[(size_t)activePreset]);
-    }
-
-    const char* GetPresetKey(ESP::Preset preset)
-    {
-        static constexpr const char* keys[ESP::PRESET_COUNT] = { "preset_own", "preset_combat", "preset_stealth", "preset_loot", "preset_everything" };
-        return keys[(size_t)preset];
     }
 
     std::string Format(const Message& message)

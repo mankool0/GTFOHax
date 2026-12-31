@@ -526,6 +526,10 @@ namespace ESP
     extern AgentESP enemyESP;
     extern Declutter declutter;
 
+    // While it's down, everything that is turned on is shown, at any distance and without what makes less of it visible
+    extern KeyBind revealKey;
+    extern bool revealAll;
+
     extern std::vector<WorldPickupItem> worldItems;
     extern std::vector<WorldArtifactItem> worldArtifacts;
     extern std::vector<WorldCarryItem> worldCarryItems;
@@ -541,6 +545,6 @@ namespace ESP
     Importance GetDefaultImportance(const std::string& itemCode);
     bool IsObjectiveItem(const std::string& itemCode); // needed to finish the level
     // Turns on what works well in crowded levels. What is shown of near enemies stays the same.
-    void TurnOnDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec);
+    void TurnOnDeclutter();
     void UpdateInput();
 }

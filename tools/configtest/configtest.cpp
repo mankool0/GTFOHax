@@ -153,7 +153,7 @@ static std::map<std::string, std::function<void()>> tests = {
     WriteText(DEFAULT, "{\"Version\": 3}"); // everything that is missing looks like it did before
     Config::Load();
     ESP::enemyESP.visibleSec.nearParts.skeleton = false;
-    ESP::TurnOnDeclutter(ESP::declutter, ESP::enemyESP.visibleSec, ESP::enemyESP.nonVisibleSec);
+    ESP::TurnOnDeclutter();
     CHECK(ESP::enemyESP.visibleSec.detailByDistance && !ESP::enemyESP.visibleSec.nearParts.skeleton && !ESP::enemyESP.visibleSec.midParts.skeleton);
     CHECK(!ESP::declutter.focusParts.skeleton && ESP::enemyESP.nonVisibleSec.midParts.skeleton && ESP::enemyESP.nonVisibleSec.farParts.dot);
     CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.itemGroups.enabled && ESP::declutter.enemyZones.enabled && ESP::declutter.avoidOverlap);
@@ -206,59 +206,19 @@ static std::map<std::string, std::function<void()>> tests = {
     filter.maxDoors = 0;
     CHECK(filter.IsOutside(from0[1]) && !filter.IsOutside(from0[0]));
 } },
-{ "presets", [] {
-    using ESP::Preset;
-    WriteText(DEFAULT, Fixture());
+{ "reveal_key", [] {
+    // Test builds had presets. The user's own settings and the key are kept, the rest is ignored.
+    json doc = Converted();
+    doc["Version"] = SaveFile::CURRENT_VERSION;
+    doc["RevealKey"]["KeyCode"] = (int)KeyBind::KeyCode::F9;
+    doc["ActivePreset"] = 1;
+    doc["Presets"]["Combat"]["Declutter"]["MaxLabels"] = 7;
+    WriteText(DEFAULT, doc.dump());
     Config::Load();
-    CHECK(Config::Save());
-    const json own = ReadJson(DEFAULT);
-    const ImVec4 color = ESP::espItemsMap["Ammo Pack"]->renderColor;
-    const bool ammo = ESP::espItemsMap["Ammo Pack"]->enabled, keys = ESP::espItemsMap["KEYCARD"]->enabled;
-    CHECK(Config::ActivePreset() == Preset::Own && own.at("Presets").empty());
-
-    // Only what is shown changes, and that alone isn't an unsaved change that is worth a question
-    Config::SwitchPreset(Preset::Combat);
-    CHECK(ESP::espItemsMap["Ammo Pack"]->enabled && !ESP::espItemsMap["KEYCARD"]->enabled && ESP::declutter.focus);
-    CHECK(ESP::espItemsMap["Ammo Pack"]->renderColor.x == color.x && !Config::IsPresetChanged());
-    CHECK(Config::HasUnsavedChanges() && !Config::HasUnsavedChanges(true));
-
-    // Changes stay in the preset they were made in
-    ESP::declutter.maxLabels = 7;
-    ESP::espItemsMap["Terminal"]->renderDistance = 123;
-    CHECK(Config::IsPresetChanged() && Config::HasUnsavedChanges(true));
-    Config::SwitchPreset(Preset::Loot);
-    CHECK(ESP::declutter.maxLabels == 30 && ESP::espItemsMap["KEYCARD"]->enabled);
-    Config::SwitchPreset(Preset::Own);
-    CHECK(!ESP::declutter.focus && ESP::espItemsMap["Ammo Pack"]->enabled == ammo && ESP::espItemsMap["KEYCARD"]->enabled == keys);
-    Config::SwitchPreset(Preset::Combat);
-    CHECK(ESP::declutter.maxLabels == 7 && ESP::espItemsMap["Terminal"]->renderDistance == 123);
-
-    // The user's own settings are saved the same way as without presets
-    Aimbot::settings.aimFovColor.x = 0.25f;
-    CHECK(Config::Save() && !Config::HasUnsavedChanges());
-    json saved = ReadJson(DEFAULT);
-    CHECK(saved["Presets"].size() == 1 && saved["Presets"]["Combat"]["Declutter"]["MaxLabels"] == 7 && saved["ActivePreset"] == 1);
-    for (const char* key : { "WorldESP", "EnemyESP", "Declutter" })
-        CHECK(saved[key] == own.at(key));
-
-    CHECK(Config::Create("Other", true) && Config::ActivePreset() == Preset::Own);
-    Config::SwitchPreset(Preset::Combat);
-    CHECK(ESP::declutter.maxLabels == 30);
-    CHECK(Config::Switch("") && Config::ActivePreset() == Preset::Combat && ESP::declutter.maxLabels == 7 && Aimbot::settings.aimFovColor.x == 0.25f);
-    Config::ResetPreset();
-    CHECK(!Config::IsPresetChanged() && ESP::declutter.maxLabels == 30 && ESP::espItemsMap["Terminal"]->renderDistance == 40);
-    Config::SwitchPreset(Preset::Own);
-    CHECK(Config::Save() && ReadJson(DEFAULT)["Presets"].empty());
-
-    // Missing and invalid parts are the built-in ones
-    saved["Presets"]["Combat"]["Declutter"]["MaxLabels"] = "many";
-    saved["Presets"]["Combat"].erase("WorldESP");
-    saved["Presets"]["Loot"] = 5;
-    WriteText(SAVES / "Broken.json", saved.dump());
-    CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::declutter.maxLabels == 30);
-    CHECK(ESP::espItemsMap["Ammo Pack"]->enabled && !Config::IsPresetChanged());
-    Config::SwitchPreset(Preset::Loot);
-    CHECK(!Config::IsPresetChanged());
+    CHECK(Config::notices.empty() && ESP::revealKey == KeyBind::KeyCode::F9 && ESP::declutter.maxLabels == 30 && !ESP::revealAll);
+    CHECK(ESP::espItemsMap["Ammo Pack"]->enabled == doc["WorldESP"]["Ammo Pack"]["Enabled"].get<bool>());
+    CHECK(Config::Save() && ReadJson(DEFAULT)["RevealKey"] == doc["RevealKey"] && !ReadJson(DEFAULT).contains("Presets"));
+    CHECK(Config::Create("Other", true) && !ESP::revealKey.isSet());
 } },
 { "new_install", [] {
     Config::Load();

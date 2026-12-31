@@ -236,14 +236,14 @@ namespace Enemy
     {
         if (visible)
         {
-            if (ESP::enemyESP.visibleSec.show && distance < ESP::enemyESP.visibleSec.renderDistance)
+            if (ESP::enemyESP.visibleSec.show && (ESP::revealAll || distance < ESP::enemyESP.visibleSec.renderDistance))
                 return true;
             if (Aimbot::settings.toggleKey.isToggled() && distance < Aimbot::settings.maxDistance)
                 return true;
         }
         else
         {
-            if (ESP::enemyESP.nonVisibleSec.show && distance < ESP::enemyESP.nonVisibleSec.renderDistance)
+            if (ESP::enemyESP.nonVisibleSec.show && (ESP::revealAll || distance < ESP::enemyESP.nonVisibleSec.renderDistance))
                 return true;
             if (Aimbot::settings.toggleKey.isToggled() && !Aimbot::settings.visibleOnly && distance < Aimbot::settings.maxDistance)
                 return true;
@@ -294,7 +294,7 @@ namespace Enemy
                 float distance = sqrtf(distanceSq);
 
                 float maxDist = (std::max<float>)((std::max<float>)((float)ESP::enemyESP.visibleSec.renderDistance, (float)ESP::enemyESP.nonVisibleSec.renderDistance), (float)Aimbot::settings.maxDistance);
-                if (distance > maxDist)
+                if (distance > maxDist && !ESP::revealAll)
                 {
                     if (distance > maxDist + 50.0f) linecastCache.erase(enemyAgent);
                     continue;

@@ -91,11 +91,27 @@ namespace
 
     using Entries = std::vector<Entry>;
 
+    // What is used for this frame. While everything is revealed, it's not the same as the user's settings.
+    ESP::Declutter declutter;
+    bool revealAll = false;
+
+    void UpdateSettings()
+    {
+        declutter = ESP::declutter;
+        revealAll = ESP::revealAll;
+        if (!revealAll)
+            return;
+        declutter.enemyZones.enabled = declutter.itemZones.enabled = false;
+        declutter.itemDots = declutter.fade = declutter.limitLabels = false;
+        // Labels that don't fit leave at least a dot
+        declutter.moveLabels = declutter.hiddenDots = true;
+    }
+
     // ---- Items
 
     bool IsInRange(const ESP::WorldESPItem& settings, float distance)
     {
-        return settings.enabled && distance <= settings.renderDistance;
+        return settings.enabled && (revealAll || distance <= settings.renderDistance);
     }
 
     // Returns false if it isn't shown at all
@@ -120,13 +136,13 @@ namespace
             return false;
         place.position = position;
         place.inFront = Math::WorldToScreen(position, place.screenPos);
-        return place.inFront || ESP::declutter.itemGroups.enabled;
+        return place.inFront || declutter.itemGroups.enabled;
     }
 
     // Whether it's shown with these settings
     bool IsShown(const ESP::WorldESPItem& settings, float distance, const Rooms::Location& location, Place& place)
     {
-        return IsInRange(settings, distance) && ApplyZoneFilter(ESP::declutter.itemZones, location, settings.importance == ESP::Importance::High, place.outside);
+        return IsInRange(settings, distance) && ApplyZoneFilter(declutter.itemZones, location, settings.importance == ESP::Importance::High, place.outside);
     }
 
     Entry& AddItem(Entries& entries, const void* id, const ESP::WorldESPItem& settings, const Place& place, float distance, std::string name)
@@ -343,7 +359,7 @@ namespace
 
     ESP::Importance GetEnemyImportance(const Enemy::EnemyInfo& info, app::eEnemyType__Enum type)
     {
-        const ESP::Declutter& settings = ESP::declutter;
+        const ESP::Declutter& settings = declutter;
         const size_t index = (size_t)type;
         const bool isImportant = (index < settings.importantEnemies.size() && settings.importantEnemies[index]) || (settings.importantScouts && info.isScout);
         return isImportant ? ESP::Importance::High : ESP::Importance::Normal;
@@ -357,7 +373,7 @@ namespace
     void AddEnemy(Entries& entries, Enemy::EnemyInfo& info)
     {
         const ESP::AgentESPSection& section = info.visible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
-        if (!info.enemyAgent->fields.m_alive || !section.show || info.distance > section.renderDistance)
+        if (!info.enemyAgent->fields.m_alive || !section.show || (info.distance > section.renderDistance && !revealAll))
             return;
 
         const Enemy::Bone* head = info.useFallback ? &info.fallbackBone : info.getBone(app::HumanBodyBones__Enum::Head);
@@ -365,16 +381,16 @@ namespace
             return;
         ImVec2 headPos;
         const bool inFront = Math::WorldToScreen(head->position, headPos);
-        if (!inFront && !ESP::declutter.enemyGroups.enabled)
+        if (!inFront && !declutter.enemyGroups.enabled)
             return;
 
         const app::eEnemyType__Enum type = info.enemyAgent->fields.EnemyData->fields._EnemyType_k__BackingField;
         const bool locked = Aimbot::settings.toggleKey.isToggled() && Aimbot::IsLockedTarget(info.enemyAgent);
         const bool awake = IsAwake(info.enemyAgent->fields);
         const ESP::Importance importance = GetEnemyImportance(info, type);
-        const bool inAnyZone = locked || importance == ESP::Importance::High || (awake && ESP::declutter.awakeInAnyZone);
+        const bool inAnyZone = locked || importance == ESP::Importance::High || (awake && declutter.awakeInAnyZone);
         bool outside;
-        if (!ApplyZoneFilter(ESP::declutter.enemyZones, info.location, inAnyZone, outside))
+        if (!ApplyZoneFilter(declutter.enemyZones, info.location, inAnyZone, outside))
             return;
 
         Entry& entry = entries.emplace_back();
@@ -449,7 +465,7 @@ namespace
         static const void* previous = nullptr;
 
         const ImVec2 center(G::screenWidth / 2.0f, G::screenHeight / 2.0f);
-        const float radius = ESP::declutter.focusRadius / 100.0f * G::screenHeight;
+        const float radius = declutter.focusRadius / 100.0f * G::screenHeight;
         float bestDistance = radius;
         Entry* best = nullptr;
         for (Entry& entry : entries)
@@ -482,12 +498,12 @@ namespace
 
     bool IsRevealed(const Entry& entry)
     {
-        return ESP::declutter.focus && (entry.aimedAt || entry.locked);
+        return declutter.focus && (entry.aimedAt || entry.locked);
     }
 
     const ESP::ZoneFilter& GetZoneFilter(const Entry& entry)
     {
-        return entry.kind == Entry::Kind::Enemy ? ESP::declutter.enemyZones : ESP::declutter.itemZones;
+        return entry.kind == Entry::Kind::Enemy ? declutter.enemyZones : declutter.itemZones;
     }
 
     // Whether the zone filter leaves nothing else of it
@@ -497,9 +513,15 @@ namespace
     }
 
     // What is shown of an enemy, unless it's revealed. Little is enough outside the zone filter's area.
-    const ESP::EnemyParts& GetParts(const Entry& entry, const ESP::AgentESPSection& section)
+    ESP::EnemyParts GetParts(const Entry& entry, const ESP::AgentESPSection& section)
     {
-        return entry.outside && section.detailByDistance ? section.farParts : section.PartsAt(entry.distance);
+        ESP::EnemyParts parts = entry.outside && section.detailByDistance ? section.farParts : section.PartsAt(entry.distance);
+        if (revealAll) // far ones aren't only dots
+        {
+            parts.name |= section.nearParts.name;
+            parts.distance |= section.nearParts.distance;
+        }
+        return parts;
     }
 
     const char* GetEnemyTypeText(app::eEnemyType__Enum type)
@@ -529,9 +551,9 @@ namespace
 
     void AddItemLines(Entry& entry)
     {
-        const bool useShortName = ESP::declutter.shortItemLabels && !IsRevealed(entry) && !entry.shortName.empty();
+        const bool useShortName = declutter.shortItemLabels && !IsRevealed(entry) && !entry.shortName.empty();
         std::string text = useShortName ? entry.shortName : entry.name;
-        text += ESP::declutter.shortItemLabels ? " " + DistanceText(entry.distance) : " [" + DistanceText(entry.distance) + "]";
+        text += declutter.shortItemLabels ? " " + DistanceText(entry.distance) : " [" + DistanceText(entry.distance) + "]";
         if (!entry.note.empty())
             text += "\n" + entry.note;
         entry.lowerLines.push_back({ std::move(text), entry.color });
@@ -545,7 +567,7 @@ namespace
             entry.upperLines.push_back({ std::string("[") + I18N::T("esp_locked") + "]", ImGui::GetColorU32(Aimbot::settings.targetHighlightColor) });
 
         const std::string health = std::to_string(llround(enemy.health));
-        if (!ESP::declutter.shortEnemyLabels)
+        if (!declutter.shortEnemyLabels)
         {
             if (parts.name)
                 entry.upperLines.push_back({ entry.name, entry.color });
@@ -579,7 +601,7 @@ namespace
             return false;
         if (entry.kind == Entry::Kind::Item)
             return true;
-        const ESP::EnemyParts& parts = GetParts(entry, *entry.enemy.section);
+        const ESP::EnemyParts parts = GetParts(entry, *entry.enemy.section);
         return entry.enemy.section->showInfo && (parts.name || parts.distance);
     }
 
@@ -605,7 +627,7 @@ namespace
             type->importance = (std::max)(type->importance, member->importance);
             if (isEnemy)
             {
-                const ESP::EnemyParts& parts = GetParts(*member, *member->enemy.section);
+                const ESP::EnemyParts parts = GetParts(*member, *member->enemy.section);
                 showName |= parts.name;
                 showDistance |= parts.distance;
             }
@@ -638,7 +660,7 @@ namespace
         }
         if (showDistance)
         {
-            const bool isShort = isEnemy ? ESP::declutter.shortEnemyLabels : ESP::declutter.shortItemLabels;
+            const bool isShort = isEnemy ? declutter.shortEnemyLabels : declutter.shortItemLabels;
             lines.back() += isShort ? " " + DistanceText(distance) : " [" + DistanceText(distance) + "]";
         }
         return lines;
@@ -690,7 +712,7 @@ namespace
             if (member->inFront)
                 label.screenPos.y = isEnemy ? (std::min)(label.screenPos.y, member->enemy.boxMin.y) : (std::max)(label.screenPos.y, member->screenPos.y);
         }
-        const ESP::Declutter& settings = ESP::declutter;
+        const ESP::Declutter& settings = declutter;
         if (!isEnemy && settings.itemDots && distance > settings.itemDotDistance)
             return; // all of them are only dots
 
@@ -751,8 +773,8 @@ namespace
     void GroupEntries(Entries& entries)
     {
         static Grouping enemies, items;
-        GroupEntries(entries, Entry::Kind::Enemy, ESP::declutter.enemyGroups, enemies);
-        GroupEntries(entries, Entry::Kind::Item, ESP::declutter.itemGroups, items);
+        GroupEntries(entries, Entry::Kind::Enemy, declutter.enemyGroups, enemies);
+        GroupEntries(entries, Entry::Kind::Item, declutter.itemGroups, items);
     }
 
     // ---- Details
@@ -782,7 +804,7 @@ namespace
 
     float GetOpacity(const Entry& entry)
     {
-        const ESP::Declutter& settings = ESP::declutter;
+        const ESP::Declutter& settings = declutter;
         if (IsRevealed(entry) || entry.locked)
             return 1.0f;
         float opacity = 1.0f;
@@ -806,7 +828,7 @@ namespace
         static unsigned frame = 0;
 
         const auto dims = [](const ESP::ZoneFilter& filter) { return filter.enabled && filter.outside == ESP::ZoneFilter::Outside::Dim; };
-        const ESP::Declutter& settings = ESP::declutter;
+        const ESP::Declutter& settings = declutter;
         if (!settings.fade && !dims(settings.enemyZones) && !dims(settings.itemZones))
         {
             states.clear();
@@ -831,7 +853,7 @@ namespace
 
     void ApplyDetail(Entries& entries)
     {
-        const ESP::Declutter& settings = ESP::declutter;
+        const ESP::Declutter& settings = declutter;
         for (Entry& entry : entries)
         {
             const bool revealed = IsRevealed(entry);
@@ -927,7 +949,7 @@ namespace
 
     void ArrangeLabels(Entries& entries)
     {
-        const ESP::Declutter& settings = ESP::declutter;
+        const ESP::Declutter& settings = declutter;
         if (!settings.avoidOverlap && !settings.limitLabels)
             return;
 
@@ -1013,7 +1035,7 @@ namespace
     // From a label that was moved away to what it belongs to
     void DrawLabelLine(const Entry& entry)
     {
-        if (!ESP::declutter.labelLines || !entry.arranged || !entry.labelVisible || entry.labelSize.y <= 0.0f)
+        if (!declutter.labelLines || !entry.arranged || !entry.labelVisible || entry.labelSize.y <= 0.0f)
             return;
         ImVec2 target, lower;
         GetLabelAnchors(entry, target, lower);
@@ -1204,6 +1226,7 @@ void RenderESP()
         G::renderViewMatrix = G::viewMatrix;
     }
 
+    UpdateSettings();
     static Entries entries;
     entries.clear();
     const std::shared_ptr<Enemy::EnemyVec> enemies = Enemy::enemiesReady.load(); // the entries point into it

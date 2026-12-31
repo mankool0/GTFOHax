@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 #include "InputUtil.h"
-#include "presets.h"
 
 // Saves are named files with all settings. The empty name is the Default save, GTFOHax.json; the others are in
 // the GTFOHax-saves folder. The menu keys and the last used save are the same for all of them and are kept in
@@ -34,7 +33,7 @@ namespace Config
     // A short message shown over the game
     struct Toast
     {
-        Message message; // {0} is the name of a save or a preset
+        Message message; // {0} is the name of a save
         bool confirm = false; // the next save key has to be pressed again before the end
         bool replaced = false; // there was one on screen already
         std::chrono::steady_clock::time_point start, end;
@@ -43,20 +42,8 @@ namespace Config
     extern std::deque<Notice> notices;
     extern KeyBind cycleKey;
 
-    // The ESP presets are part of the save
-    extern KeyBind cyclePresetsKey;
-    extern KeyBind revealKey; // shows the Everything preset while it's down
-    extern std::array<bool, ESP::PRESET_COUNT> presetsInCycle;
-
     void Load();
     void UpdateInput();
-
-    ESP::Preset ActivePreset();
-    // Changes to the ESP settings are kept in the preset that was active
-    void SwitchPreset(ESP::Preset preset);
-    bool IsPresetChanged(); // whether the active one differs from the built-in one
-    void ResetPreset();
-    const char* GetPresetKey(ESP::Preset preset); // of its translated name
 
     std::string Format(const Message& message);
     // The one to show right now, or nullptr

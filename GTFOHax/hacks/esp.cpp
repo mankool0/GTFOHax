@@ -10,6 +10,9 @@ namespace ESP
     AgentESP enemyESP;
     Declutter declutter;
 
+    KeyBind revealKey;
+    bool revealAll = false;
+
     std::vector<WorldPickupItem> worldItems;
     std::vector<WorldArtifactItem> worldArtifacts;
     std::vector<WorldCarryItem> worldCarryItems;
@@ -64,7 +67,7 @@ namespace ESP
         return parts;
     }
 
-    void TurnOnDeclutter(Declutter& declutter, AgentESPSection& visibleSec, AgentESPSection& nonVisibleSec)
+    void TurnOnDeclutter()
     {
         declutter = Declutter();
         declutter.shortEnemyLabels = declutter.shortItemLabels = true;
@@ -76,7 +79,7 @@ namespace ESP
         declutter.avoidOverlap = true;
         declutter.limitLabels = true;
 
-        for (AgentESPSection* section : { &visibleSec, &nonVisibleSec })
+        for (AgentESPSection* section : { &enemyESP.visibleSec, &enemyESP.nonVisibleSec })
         {
             const AgentESPSection suggested(section->type);
             section->detailByDistance = true;
@@ -86,12 +89,14 @@ namespace ESP
             section->midParts = Common(section->nearParts, suggested.midParts);
             section->farParts = Common(section->nearParts, suggested.farParts);
         }
-        declutter.focusParts = visibleSec.nearParts;
+        declutter.focusParts = enemyESP.visibleSec.nearParts;
     }
 
     void UpdateInput()
     {
         worldESPToggleKey.handleToggle();
         enemyESP.toggleKey.handleToggle();
+        // In the menu, it has to be clear what the settings do
+        revealAll = revealKey.isDown() && !revealKey.isWaiting() && !G::showMenu;
     }
 }

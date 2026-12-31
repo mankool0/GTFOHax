@@ -723,51 +723,6 @@ static void RenderDeclutter(ESP::Declutter& settings)
     SliderRow("esp_focus_radius", &settings.focusRadius, 0.0f, 50.0f, "%.0f%%");
 }
 
-static void RenderPresets()
-{
-    const ESP::Preset active = Config::ActivePreset();
-    const bool canReset = active != ESP::Preset::Own;
-    const float resetWidth = ImGui::CalcTextSize(I18N::T("preset_reset")).x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(I18N::T("preset"));
-    HelpMarker("preset_help");
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::SetNextItemWidth(-21 - (canReset ? resetWidth : 0.0f));
-    if (ImGui::BeginCombo("##Preset", I18N::T(Config::GetPresetKey(active))))
-    {
-        for (size_t i = 0; i < ESP::PRESET_COUNT; i++)
-            if (ImGui::Selectable(I18N::T(Config::GetPresetKey((ESP::Preset)i)), active == (ESP::Preset)i))
-                Config::SwitchPreset((ESP::Preset)i);
-        ImGui::EndCombo();
-    }
-    if (canReset)
-    {
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!Config::IsPresetChanged());
-        if (ImGui::Button(I18N::T("preset_reset")))
-            Config::ResetPreset();
-        ImGui::EndDisabled();
-    }
-
-    if (!ImGui::TreeNode(I18N::T("preset_options")))
-        return;
-    for (const auto& [key, keyBind] : { std::pair("preset_reveal_key", &Config::revealKey), std::pair("preset_cycle_key", &Config::cyclePresetsKey) })
-    {
-        ImGui::PushID(key);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(I18N::T(key));
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(205);
-        ImGui::Hotkey("", *keyBind);
-        ImGui::PopID();
-    }
-    ImGui::SeparatorText(I18N::T("preset_in_cycle"));
-    for (size_t i = 0; i < ESP::PRESET_COUNT; i++)
-        ImGui::Checkbox(I18N::T(Config::GetPresetKey((ESP::Preset)i)), &Config::presetsInCycle[i]);
-    ImGui::TreePop();
-}
-
 void RenderTabESP()
 {
     for (const auto& [key, toggle] : { std::pair("esp_enemy_esp", &ESP::enemyESP.toggleKey), std::pair("esp_world_esp", &ESP::worldESPToggleKey) })
@@ -775,13 +730,18 @@ void RenderTabESP()
         ImGui::PushID(key);
         ImGui::Checkbox(I18N::T(key), &toggle->toggledOn);
         ImGui::SameLine();
-        ImGui::SetCursorPosX(160);
+        ImGui::SetCursorPosX(205);
         ImGui::Hotkey("", *toggle);
         ImGui::PopID();
     }
 
-    ImGui::PushID("Presets");
-    RenderPresets();
+    ImGui::PushID("Reveal");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T("esp_reveal_key"));
+    HelpMarker("esp_reveal_help");
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(205);
+    ImGui::Hotkey("", ESP::revealKey);
     ImGui::PopID();
 
     if (ImGui::CollapsingHeader(I18N::T("esp_enemy")))
