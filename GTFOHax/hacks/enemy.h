@@ -99,7 +99,7 @@ namespace Enemy
     {
         bool visible;
         bool isImmortal;
-        bool aimbotLimbsValid;
+        bool aimbotLimbsValid;    // ValidateAimbotLimbs ran since the last UpdateEnemyVisibility
         uint32_t enemyDataID;
         app::EnemyAgent* enemyAgent;
         
@@ -113,13 +113,16 @@ namespace Enemy
         int  damageableBoneCount;
         Bone fallbackBone;
         app::Vector3 bodyCenter;
+        // Sphere around all bones and limbs, as of the refresh
+        app::Vector3 rootPosition;
+        float limbRadius;
         std::string enemyObjectName;
         float distance;
         bool useFallback;
 
         // Efficient constructor
         EnemyInfo() : visible(false), isImmortal(false), aimbotLimbsValid(false), enemyDataID(0), enemyAgent(nullptr),
-                      bodyCenter(0.0f, 0.0f, 0.0f), distance(0), useFallback(false), damageableBoneCount(0)
+                      bodyCenter(0.0f, 0.0f, 0.0f), rootPosition(0.0f, 0.0f, 0.0f), limbRadius(0), distance(0), useFallback(false), damageableBoneCount(0)
         {
             memset(hasBone, 0, sizeof(hasBone));
             memset(screenPositionsValid, 0, sizeof(screenPositionsValid));
@@ -133,6 +136,8 @@ namespace Enemy
             enemyDataID = 0;
             enemyAgent = nullptr;
             bodyCenter = app::Vector3(0.0f, 0.0f, 0.0f);
+            rootPosition = app::Vector3(0.0f, 0.0f, 0.0f);
+            limbRadius = 0;
             distance = 0;
             useFallback = false;
             damageableBoneCount = 0;
@@ -176,6 +181,11 @@ namespace Enemy
     void _RefreshEnemyAgents();
     void RefreshEnemyAgents();
     void UpdateEnemyVisibility();
+    // Main thread only: brings the damageable limbs of a living enemy up to date (collider, position, damage type,
+    // visibility). It costs several engine calls per limb, so only do it for enemies the aimbot may pick.
+    void ValidateAimbotLimbs(EnemyInfo* enemyInfo, const app::Vector3& eyePos);
+    // Whether any of the enemy can be on screen. A margin of 1.2 adds 20% of the screen on each side.
+    bool MayBeOnScreen(const EnemyInfo* enemyInfo, const app::Matrix4x4& viewMatrix, float margin);
     void StopRefreshThread();
     void ClearLevelCaches();
     void SpawnEnemy(int id, app::AgentMode__Enum agentMode);
