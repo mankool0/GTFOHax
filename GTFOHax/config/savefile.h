@@ -9,7 +9,7 @@
 namespace SaveFile
 {
     // A save without a version number is version 1
-    constexpr int CURRENT_VERSION = 3;
+    constexpr int CURRENT_VERSION = 2;
 
     enum class Status
     {

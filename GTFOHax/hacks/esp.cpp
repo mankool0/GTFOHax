@@ -56,42 +56,6 @@ namespace ESP
         return espItems.contains(itemCode) ? Importance::Low : Importance::Normal; // artifacts and consumables
     }
 
-    // The parts that are in both, and the dot of the second one
-    static EnemyParts Common(const EnemyParts& lhs, const EnemyParts& rhs)
-    {
-        EnemyParts parts;
-        for (bool EnemyParts::* part : { &EnemyParts::box, &EnemyParts::healthBar, &EnemyParts::skeleton, &EnemyParts::name, &EnemyParts::type,
-                 &EnemyParts::health, &EnemyParts::distance })
-            parts.*part = lhs.*part && rhs.*part;
-        parts.dot = rhs.dot;
-        return parts;
-    }
-
-    void TurnOnDeclutter()
-    {
-        declutter = Declutter();
-        declutter.shortEnemyLabels = declutter.shortItemLabels = true;
-        declutter.itemDots = true;
-        declutter.focus = true;
-        declutter.scaleText = true;
-        declutter.enemyGroups.enabled = declutter.itemGroups.enabled = true;
-        declutter.enemyZones.enabled = declutter.itemZones.enabled = true;
-        declutter.avoidOverlap = true;
-        declutter.limitLabels = true;
-
-        for (AgentESPSection* section : { &enemyESP.visibleSec, &enemyESP.nonVisibleSec })
-        {
-            const AgentESPSection suggested(section->type);
-            section->detailByDistance = true;
-            section->nearDistance = suggested.nearDistance;
-            section->midDistance = suggested.midDistance;
-            // What the user doesn't want to see up close isn't added at a distance either
-            section->midParts = Common(section->nearParts, suggested.midParts);
-            section->farParts = Common(section->nearParts, suggested.farParts);
-        }
-        declutter.focusParts = enemyESP.visibleSec.nearParts;
-    }
-
     void UpdateInput()
     {
         worldESPToggleKey.handleToggle();

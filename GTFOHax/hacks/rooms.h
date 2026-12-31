@@ -2,16 +2,15 @@
 #include "globals.h"
 #include <vector>
 
-// Where things are in the level, as seen from the player. A zone has one or more rooms, which the game calls areas or
-// course nodes. All of this may only be used on the game's main thread, except for reading a Location.
+// Where things are in the level, as seen from the player. The game calls rooms areas or course nodes. All of this may
+// only be used on the game's main thread, except for reading a Location.
 namespace Rooms
 {
     struct Location
     {
         static constexpr int UNREACHABLE = 1000;
 
-        bool known = false; // the other values only mean something if this is true
-        bool sameZone = false;
+        bool known = false; // doors only means something if this is true
         int doors = 0; // on the way there, open or closed
     };
 
@@ -23,7 +22,6 @@ namespace Rooms
             bool hasDoor = false;
         };
 
-        const void* zone = nullptr;
         std::vector<Exit> exits;
     };
 

@@ -1,10 +1,8 @@
 #pragma once
 #include "InputUtil.h"
 #include "globals.h"
-#include "label_layout.h"
 #include "rooms.h"
 #include <map>
-#include <array>
 
 namespace ESP
 {
@@ -381,7 +379,6 @@ namespace ESP
         bool type = true;
         bool health = true;
         bool distance = true;
-        bool dot = false;
     };
 
     struct AgentESPSection
@@ -405,22 +402,10 @@ namespace ESP
         int renderDistance = 250;
 
         ImVec4 skeletonColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+        int skeletonRenderDistance = 250;
         float skeletonThickness = 1.0f;
 
-        // If this is off, the near parts are shown at any distance
-        bool detailByDistance = false;
-        int nearDistance = 25; // up to here it's near
-        int midDistance = 60;
-        EnemyParts nearParts;
-        EnemyParts midParts = { .box = false, .type = false, .health = false };
-        EnemyParts farParts = { .box = false, .healthBar = false, .skeleton = false, .type = false, .health = false, .dot = true };
-
-        const EnemyParts& PartsAt(float distance) const
-        {
-            if (!detailByDistance || distance <= nearDistance)
-                return nearParts;
-            return distance <= midDistance ? midParts : farParts;
-        }
+        EnemyParts parts;
 
         AgentESPSection(std::string type)
         {
@@ -435,88 +420,25 @@ namespace ESP
         AgentESPSection nonVisibleSec = AgentESPSection("NonVisible");
     };
 
-    // One label for several things that are close together
-    struct GroupSettings
+    // What happens to things that are more than one door away
+    enum class FarRooms
     {
-        bool enabled = false;
-        float radius = 0.0f;   // how far they can be from the middle, in meters
-        int minSize = 0;
-        int startDistance = 0; // closer ones aren't grouped
-        bool sameType = false; // only things with the same name
-        bool expandAimedAt = true;
+        Normal,
+        Dimmed,
+        Hidden,
     };
 
-    // Shows less of what is in other parts of the level
-    struct ZoneFilter
-    {
-        enum class Area
-        {
-            Zone,  // the player's one
-            Doors, // everything that is at most maxDoors away
-        };
-        enum class Outside // what happens to everything else
-        {
-            Dim,
-            Dots,
-            Hide,
-        };
-
-        bool enabled = false;
-        Area area = Area::Doors;
-        int maxDoors = 1;
-        Outside outside = Outside::Dim;
-        float opacity = 0.65f;
-
-        bool IsOutside(const Rooms::Location& location) const
-        {
-            if (!enabled || !location.known)
-                return false;
-            return area == Area::Zone ? !location.sameZone : location.doors > maxDoors;
-        }
-    };
-
-    // Everything that makes a crowded screen readable. All of it is off by default.
+    // Everything that makes a crowded screen readable. All of it is off by default. What is aimed at is always shown
+    // in full detail.
     struct Declutter
     {
-        bool shortEnemyLabels = false; // "Striker 111m"
-        bool shortItemLabels = false;
-
-        bool itemDots = false; // far items are only dots
-        int itemDotDistance = 60;
-
-        // What is closest to the crosshair, and the aimbot's target, are shown in full detail at any distance
-        bool focus = false;
-        float focusRadius = 8.0f; // in percent of the screen height
-        EnemyParts focusParts;
-
-        bool fade = false;
-        float minOpacity = 0.75f;
-        int fadeStart = 25; // full opacity up to here
-        int fadeEnd = 120;
-        bool scaleText = false;
-        int minTextSize = 14;
-        int maxTextSize = 16;
-        int scaleTextStart = 25;
-        int scaleTextEnd = 120;
-
-        GroupSettings enemyGroups = { .radius = 8.0f, .minSize = 2, .startDistance = 30 };
-        GroupSettings itemGroups = { .radius = 4.0f, .minSize = 2, .startDistance = 10 };
-
-        ZoneFilter enemyZones;
-        bool awakeInAnyZone = true; // the filter ignores them
-        ZoneFilter itemZones;
-
-        // Those that are as important as items with Importance::High, for each eEnemyType
-        std::array<bool, 5> importantEnemies = { false, false, false, false, true };
-        bool importantScouts = true;
-
-        bool avoidOverlap = false;
-        bool moveLabels = true; // up or down, instead of hiding the less important one
-        float maxLabelMove = 25.0f; // in percent of the screen height
-        bool labelLines = true;     // from moved labels to what they belong to
-        bool hiddenDots = true;     // where a label is hidden or part of a group, and nothing else is shown
-        bool limitLabels = false;
-        int maxLabels = 30;
+        bool shortLabels = false; // "Striker 111m"
+        bool groups = false;      // one label for several things that are close together
+        bool lessDetail = false;  // far away
+        int lessDetailDistance = 60;
+        bool avoidOverlap = false; // labels are moved up or down, or hidden if there is no space
+        int maxLabels = 30;        // only while avoidOverlap is on
+        FarRooms farRooms = FarRooms::Normal;
     };
 
     extern std::map<std::string, std::string> espItemsReverse;
@@ -544,7 +466,5 @@ namespace ESP
     void Init();
     Importance GetDefaultImportance(const std::string& itemCode);
     bool IsObjectiveItem(const std::string& itemCode); // needed to finish the level
-    // Turns on what works well in crowded levels. What is shown of near enemies stays the same.
-    void TurnOnDeclutter();
     void UpdateInput();
 }

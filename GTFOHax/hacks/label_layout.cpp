@@ -17,15 +17,14 @@ namespace
         return { ImVec2(label.pos.x, label.pos.y + offset), ImVec2(label.pos.x + label.size.x, label.pos.y + label.size.y + offset) };
     }
 
-    // tolerance: how far they may overlap
-    bool Overlaps(const Rect& a, const Rect& b, float tolerance = 0.0f)
+    bool Overlaps(const Rect& a, const Rect& b)
     {
-        return a.min.x + tolerance < b.max.x && b.min.x + tolerance < a.max.x && a.min.y + tolerance < b.max.y && b.min.y + tolerance < a.max.y;
+        return a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
     }
 
-    bool OverlapsAny(const Rect& rect, const std::vector<Rect>& others, float tolerance = 0.0f)
+    bool OverlapsAny(const Rect& rect, const std::vector<Rect>& others)
     {
-        return std::any_of(others.begin(), others.end(), [&](const Rect& other) { return Overlaps(rect, other, tolerance); });
+        return std::any_of(others.begin(), others.end(), [&](const Rect& other) { return Overlaps(rect, other); });
     }
 
     // The closest free position above or below, preferring the one from the last frame
@@ -114,10 +113,8 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
         {
             if (options.maxLabels > 0 && count >= options.maxLabels)
                 offset.reset();
-            else if (options.overlap == Overlap::Move)
+            else
                 offset = FindOffset(label, placed, options, candidate.wasVisible ? std::optional(state.target) : std::nullopt);
-            else if (options.overlap == Overlap::Hide && OverlapsAny(GetRect(label, 0.0f), placed, candidate.wasVisible ? 3.0f : 0.0f))
-                offset.reset();
         }
 
         label.visible = state.visible = offset.has_value();

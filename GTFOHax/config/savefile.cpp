@@ -84,56 +84,8 @@ namespace SaveFile
             doc.erase("UnloadKey");
         }
 
-        // Version 3 has separate choices of what to show of near, mid and far enemies. What was shown before is
-        // chosen for all of them, except for the skeletons that were too far away.
-        void ConvertV2(json& doc)
-        {
-            auto esp = doc.find("EnemyESP");
-            if (esp == doc.end() || !esp->is_object())
-                return;
-
-            // A limb can be drawn with the settings of the other section, so its enemy can be as far away as either allows
-            double renderDistance = 0.0;
-            for (const char* name : { "VisibleSection", "NonVisibleSection" })
-            {
-                json distance = 250;
-                if (esp->contains(name) && (*esp)[name].is_object())
-                    distance = (*esp)[name].value("RenderDistance", distance);
-                renderDistance = (std::max)(renderDistance, distance.is_number() ? distance.get<double>() : 250.0);
-            }
-
-            for (const char* name : { "VisibleSection", "NonVisibleSection" })
-            {
-                auto section = esp->find(name);
-                if (section == esp->end() || !section->is_object())
-                    continue;
-
-                json parts = { {"Dot", false} };
-                for (const auto& [oldKey, newKey] : { std::pair("ShowBoxes", "Box"), std::pair("ShowHealthBar", "HealthBar"), std::pair("ShowSkeleton", "Skeleton"),
-                         std::pair("ShowName", "Name"), std::pair("ShowType", "Type"), std::pair("ShowHealth", "Health"), std::pair("ShowDistance", "Distance") })
-                {
-                    parts[newKey] = section->value(oldKey, json(true));
-                    section->erase(oldKey);
-                }
-                const json limit = section->value("SkeletonRenderDistance", json(250));
-                section->erase("SkeletonRenderDistance");
-
-                (*section)["Near"] = parts;
-                const bool limited = parts["Skeleton"] == true && (!limit.is_number() || limit.get<double>() < renderDistance);
-                if (limited)
-                {
-                    parts["Skeleton"] = false;
-                    (*section)["NearDistance"] = limit;
-                    (*section)["MidDistance"] = limit;
-                }
-                (*section)["DetailByDistance"] = limited;
-                (*section)["Mid"] = parts;
-                (*section)["Far"] = parts;
-            }
-        }
-
         // Entry N converts version N + 1 to the next one
-        constexpr std::array<void (*)(json&), CURRENT_VERSION - 1> steps = { ConvertV1, ConvertV2 };
+        constexpr std::array<void (*)(json&), CURRENT_VERSION - 1> steps = { ConvertV1 };
     }
 
     fs::path ToPath(const std::string& utf8)

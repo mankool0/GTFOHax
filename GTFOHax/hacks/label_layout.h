@@ -7,17 +7,9 @@
 class LabelLayout
 {
 public:
-    enum class Overlap
-    {
-        Allow,
-        Hide, // the less important one
-        Move, // up or down, or hide it if there is no space
-    };
-
     struct Options
     {
-        Overlap overlap = Overlap::Allow;
-        float maxMove = 0.0f;
+        float maxMove = 0.0f; // up or down. If there is no space, the label is hidden.
         int maxLabels = 0; // 0: no limit
         ImVec2 screen;
         float deltaTime = 0.0f;

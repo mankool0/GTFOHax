@@ -32,7 +32,6 @@ namespace Rooms
                 const app::AIG_CourseNode* node = nodes->fields._items->vector[i];
                 if (!node)
                     continue;
-                rooms[i].zone = node->fields.m_zone;
                 const auto* portals = node->fields.m_portals;
                 for (int k = 0; k < GetCount(portals); k++)
                 {
@@ -54,8 +53,8 @@ namespace Rooms
         std::vector<Location> result(rooms.size());
         if (start < 0 || start >= (int)rooms.size())
             return result;
-        for (size_t i = 0; i < rooms.size(); i++)
-            result[i] = { true, rooms[i].zone == rooms[start].zone, Location::UNREACHABLE };
+        for (Location& location : result)
+            location = { true, Location::UNREACHABLE };
 
         // The rooms with the fewest doors on the way are always in front
         std::deque<std::pair<int, int>> queue = { { start, 0 } };

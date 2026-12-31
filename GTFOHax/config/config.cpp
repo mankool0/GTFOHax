@@ -25,8 +25,7 @@ namespace
     json Encode(Aimbot::MagicBulletDirection value) { return (int)value; }
     json Encode(Aimbot::EnemyPriority value) { return (int)value; }
     json Encode(ESP::Importance value) { return (int)value; }
-    json Encode(ESP::ZoneFilter::Area value) { return (int)value; }
-    json Encode(ESP::ZoneFilter::Outside value) { return (int)value; }
+    json Encode(ESP::FarRooms value) { return (int)value; }
     json Encode(const KeyBind& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()} }); }
     json Encode(const KeyBindToggle& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()}, {"ToggledOn", value.isToggled()} }); }
     json Encode(const ImVec4& value) { return json::object({ {"X", value.x}, {"Y", value.y}, {"Z", value.z}, {"W", value.w} }); }
@@ -78,8 +77,7 @@ namespace
     bool Decode(const json& j, Aimbot::MagicBulletDirection& value) { return DecodeEnum(j, value, Aimbot::FromPlayer); }
     bool Decode(const json& j, Aimbot::EnemyPriority& value) { return DecodeEnum(j, value, Aimbot::FOV); }
     bool Decode(const json& j, ESP::Importance& value) { return DecodeEnum(j, value, (int)ESP::Importance::High); }
-    bool Decode(const json& j, ESP::ZoneFilter::Area& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Area::Doors); }
-    bool Decode(const json& j, ESP::ZoneFilter::Outside& value) { return DecodeEnum(j, value, (int)ESP::ZoneFilter::Outside::Hide); }
+    bool Decode(const json& j, ESP::FarRooms& value) { return DecodeEnum(j, value, (int)ESP::FarRooms::Hidden); }
 
     template <typename T>
     bool DecodeMember(const json& j, const char* key, T& value)
@@ -234,100 +232,41 @@ namespace
     }
 
     template <typename V>
-    void DescribeParts(V& v, ESP::EnemyParts& parts)
-    {
-        v("Box", parts.box);
-        v("HealthBar", parts.healthBar);
-        v("Skeleton", parts.skeleton);
-        v("Name", parts.name);
-        v("Type", parts.type);
-        v("Health", parts.health);
-        v("Distance", parts.distance);
-        v("Dot", parts.dot);
-    }
-
-    template <typename V>
-    void DescribeGroups(V& v, ESP::GroupSettings& settings)
-    {
-        v("Enabled", settings.enabled);
-        v("Radius", settings.radius);
-        v("MinSize", settings.minSize);
-        v("StartDistance", settings.startDistance);
-        v("SameType", settings.sameType);
-        v("ExpandAimedAt", settings.expandAimedAt);
-    }
-
-    template <typename V>
-    void DescribeZoneFilter(V& v, ESP::ZoneFilter& settings)
-    {
-        v("Enabled", settings.enabled);
-        v("ShownArea", settings.area);
-        v("MaxDoors", settings.maxDoors);
-        v("Outside", settings.outside);
-        v("DimOpacity", settings.opacity);
-    }
-
-    template <typename V>
     void DescribeDeclutter(V& v, ESP::Declutter& settings)
     {
-        v("ShortEnemyLabels", settings.shortEnemyLabels);
-        v("ShortItemLabels", settings.shortItemLabels);
-        v("ItemDots", settings.itemDots);
-        v("ItemDotDistance", settings.itemDotDistance);
-        v("Focus", settings.focus);
-        v("FocusRadius", settings.focusRadius);
-        v.Object("FocusParts", [&](V& v) { DescribeParts(v, settings.focusParts); });
-        v("Fade", settings.fade);
-        v("MinOpacity", settings.minOpacity);
-        v("ScaleText", settings.scaleText);
-        v("MinTextSize", settings.minTextSize);
-        v("MaxTextSize", settings.maxTextSize);
-        v("ScaleTextStart", settings.scaleTextStart);
-        v("ScaleTextEnd", settings.scaleTextEnd);
-        v("FadeStart", settings.fadeStart);
-        v("FadeEnd", settings.fadeEnd);
-        v.Object("EnemyGroups", [&](V& v) { DescribeGroups(v, settings.enemyGroups); });
-        v.Object("ItemGroups", [&](V& v) { DescribeGroups(v, settings.itemGroups); });
-        v.Object("EnemyZones", [&](V& v) { DescribeZoneFilter(v, settings.enemyZones); });
-        v.Object("ItemZones", [&](V& v) { DescribeZoneFilter(v, settings.itemZones); });
-        v("AwakeInAnyZone", settings.awakeInAnyZone);
-        v("ImportantWeaklings", settings.importantEnemies[0]);
-        v("ImportantStandard", settings.importantEnemies[1]);
-        v("ImportantSpecial", settings.importantEnemies[2]);
-        v("ImportantMiniBosses", settings.importantEnemies[3]);
-        v("ImportantBosses", settings.importantEnemies[4]);
-        v("ImportantScouts", settings.importantScouts);
+        v("ShortLabels", settings.shortLabels);
+        v("Groups", settings.groups);
+        v("LessDetail", settings.lessDetail);
+        v("LessDetailDistance", settings.lessDetailDistance);
         v("AvoidOverlap", settings.avoidOverlap);
-        v("MoveLabels", settings.moveLabels);
-        v("MaxLabelMove", settings.maxLabelMove);
-        v("LabelLines", settings.labelLines);
-        v("HiddenDots", settings.hiddenDots);
-        v("LimitLabels", settings.limitLabels);
         v("MaxLabels", settings.maxLabels);
+        v("FarRooms", settings.farRooms);
     }
 
     template <typename V>
     void DescribeAgentSection(V& v, ESP::AgentESPSection& section)
     {
         v("Show", section.show);
-        v("HealthBarText", section.healthBarText);
-        v("HealthBarTextFull", section.healthBarTextFull);
-        v("ShowInfo", section.showInfo);
-        v("RenderDistance", section.renderDistance);
-        v("DetailByDistance", section.detailByDistance);
-        v("NearDistance", section.nearDistance);
-        v("MidDistance", section.midDistance);
-        v.Object("Near", [&](V& v) { DescribeParts(v, section.nearParts); });
-        v.Object("Mid", [&](V& v) { DescribeParts(v, section.midParts); });
-        v.Object("Far", [&](V& v) { DescribeParts(v, section.farParts); });
+        v("ShowBoxes", section.parts.box);
         v("BoxesColor", section.boxesColor);
         v("BoxesOutlineColor", section.boxesOutlineColor);
+        v("ShowHealthBar", section.parts.healthBar);
         v("HealthBarThickness", section.healthBarThickness);
+        v("HealthBarText", section.healthBarText);
+        v("HealthBarTextFull", section.healthBarTextFull);
         v("HealthBarTextColor", section.healthBarTextColor);
         v("HealthBarTextOutlineColor", section.healthBarTextOutlineColor);
+        v("ShowInfo", section.showInfo);
+        v("ShowName", section.parts.name);
+        v("ShowType", section.parts.type);
+        v("ShowHealth", section.parts.health);
+        v("ShowDistance", section.parts.distance);
         v("TextColor", section.textColor);
         v("TextOutlineColor", section.textOutlineColor);
+        v("RenderDistance", section.renderDistance);
+        v("ShowSkeleton", section.parts.skeleton);
         v("SkeletonColor", section.skeletonColor);
+        v("SkeletonRenderDistance", section.skeletonRenderDistance);
         v("SkeletonThickness", section.skeletonThickness);
     }
 
@@ -720,7 +659,7 @@ namespace Config
         {
             baseDir = fs::current_path();
             defaults = Snapshot();
-            ESP::TurnOnDeclutter();
+            ESP::declutter = { .shortLabels = true, .groups = true, .lessDetail = true, .avoidOverlap = true, .farRooms = ESP::FarRooms::Dimmed };
             newSave = Snapshot();
             Apply(defaults);
             sharedDefaults = SharedSnapshot();

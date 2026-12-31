@@ -296,47 +296,6 @@ static void ColorButton(const char* id, ImVec4& color)
     ImGui::ColorEdit4(id, (float*)&color, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
 }
 
-// A setting in one line, with its name on the left
-static void SettingName(const char* key)
-{
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(I18N::T(key));
-    ImGui::SameLine((std::max)(205.0f, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x));
-    ImGui::SetNextItemWidth(-21);
-}
-
-static void SliderRow(const char* key, int* value, int min, int max, const char* format = "%d")
-{
-    SettingName(key);
-    ImGui::SliderInt((std::string("##") + key).c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
-}
-
-static void SliderRow(const char* key, float* value, float min, float max, const char* format)
-{
-    SettingName(key);
-    ImGui::SliderFloat((std::string("##") + key).c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
-}
-
-// value is from 0 to 1
-static void PercentRow(const char* key, float* value, float min)
-{
-    float percent = *value * 100.0f;
-    SettingName(key);
-    if (ImGui::SliderFloat((std::string("##") + key).c_str(), &percent, min, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-        *value = percent / 100.0f;
-}
-
-// Two distances where the second one can't be less than the first
-static void DistanceRows(const char* fromKey, int* from, const char* toKey, int* to)
-{
-    SettingName(fromKey);
-    if (ImGui::SliderInt((std::string("##") + fromKey).c_str(), from, 0, 500, "%d m", ImGuiSliderFlags_AlwaysClamp))
-        *to = (std::max)(*from, *to);
-    SettingName(toKey);
-    if (ImGui::SliderInt((std::string("##") + toKey).c_str(), to, 0, 500, "%d m", ImGuiSliderFlags_AlwaysClamp))
-        *from = (std::min)(*from, *to);
-}
-
 template <typename T>
 static void EnumCombo(const char* id, T& value, std::initializer_list<std::pair<const char*, T>> choices)
 {
@@ -364,29 +323,6 @@ static void HelpMarker(const char* key)
     ImGui::EndTooltip();
 }
 
-// The switch of a feature is next to its name, so it can be seen without opening its options. If this returns true,
-// the options and EndFeature have to follow.
-static bool BeginFeature(const char* key, bool& enabled)
-{
-    ImGui::PushID(key);
-    ImGui::Checkbox("##Enabled", &enabled);
-    ImGui::SameLine();
-    if (!ImGui::TreeNodeEx("Options", ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_SpanAvailWidth, "%s", I18N::T(key)))
-    {
-        ImGui::PopID();
-        return false;
-    }
-    ImGui::BeginDisabled(!enabled);
-    return true;
-}
-
-static void EndFeature()
-{
-    ImGui::EndDisabled();
-    ImGui::TreePop();
-    ImGui::PopID();
-}
-
 static constexpr std::pair<const char*, bool ESP::EnemyParts::*> ENEMY_PARTS[] = {
     { "esp_2d_boxes", &ESP::EnemyParts::box },
     { "esp_healthbar", &ESP::EnemyParts::healthBar },
@@ -395,63 +331,7 @@ static constexpr std::pair<const char*, bool ESP::EnemyParts::*> ENEMY_PARTS[] =
     { "esp_type", &ESP::EnemyParts::type },
     { "esp_health", &ESP::EnemyParts::health },
     { "esp_distance", &ESP::EnemyParts::distance },
-    { "esp_dot", &ESP::EnemyParts::dot },
 };
-
-// Checkboxes for what is shown of the enemies in a section, with a column for each distance
-static void RenderEnemyParts(const char* titleKey, ESP::AgentESPSection& section, bool showNames)
-{
-    const std::pair<const char*, ESP::EnemyParts*> allColumns[] = { { "esp_near", &section.nearParts }, { "esp_mid", &section.midParts }, { "esp_far", &section.farParts } };
-    const int columns = section.detailByDistance ? 3 : 1;
-
-    ImGui::BeginGroup();
-    ImGui::PushID(titleKey);
-    if (showNames)
-    {
-        // Above the checkboxes, not above their names
-        float namesWidth = 0.0f;
-        for (const auto& [key, part] : ENEMY_PARTS)
-            namesWidth = (std::max)(namesWidth, ImGui::CalcTextSize(I18N::T(key)).x);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + namesWidth + ImGui::GetStyle().CellPadding.x * 2.0f);
-    }
-    ImGui::TextUnformatted(I18N::T(titleKey));
-    if (ImGui::BeginTable("Parts", columns + (showNames ? 1 : 0), ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX))
-    {
-        if (section.detailByDistance)
-        {
-            ImGui::TableNextRow();
-            if (showNames)
-                ImGui::TableNextColumn();
-            for (const auto& [key, parts] : allColumns)
-            {
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(I18N::T(key));
-            }
-        }
-        for (const auto& [key, part] : ENEMY_PARTS)
-        {
-            ImGui::PushID(key);
-            ImGui::TableNextRow();
-            if (showNames)
-            {
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(I18N::T(key));
-            }
-            for (int i = 0; i < columns; i++)
-            {
-                ImGui::TableNextColumn();
-                ImGui::PushID(i);
-                ImGui::Checkbox("##Shown", &(allColumns[i].second->*part));
-                ImGui::PopID();
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
-    ImGui::PopID();
-    ImGui::EndGroup();
-}
 
 // A table with the settings of visible enemies next to those of the others
 static bool BeginSectionTable(const char* id)
@@ -491,35 +371,24 @@ static void SectionRow(const char* key, F renderSetting)
 static void RenderEnemySettings()
 {
     using Section = ESP::AgentESPSection;
-    Section& visible = ESP::enemyESP.visibleSec;
-    Section& nonVisible = ESP::enemyESP.nonVisibleSec;
 
     if (BeginSectionTable("Basics"))
     {
         SectionRow("esp_show", [](Section& section) { ImGui::Checkbox("##Show", &section.show); });
         SectionRow("esp_texts", [](Section& section) { ImGui::Checkbox("##Texts", &section.showInfo); });
         SectionRow("esp_render_distance", [](Section& section) { ImGui::SliderInt("##Distance", &section.renderDistance, 0, 500, "%d m"); });
+        SectionRow("esp_skeleton_distance", [](Section& section) { ImGui::SliderInt("##Distance", &section.skeletonRenderDistance, 0, 500, "%d m"); });
         ImGui::EndTable();
     }
 
     if (ImGui::TreeNode(I18N::T("esp_parts")))
     {
-        // It's the same for both, although saves could have different ones
-        if (ImGui::Checkbox(I18N::T("esp_detail_by_distance"), &visible.detailByDistance))
-            nonVisible.detailByDistance = visible.detailByDistance;
-        if (visible.detailByDistance)
+        if (BeginSectionTable("Parts"))
         {
-            const std::pair before(visible.nearDistance, visible.midDistance);
-            DistanceRows("esp_near_distance", &visible.nearDistance, "esp_mid_distance", &visible.midDistance);
-            if (before != std::pair(visible.nearDistance, visible.midDistance))
-            {
-                nonVisible.nearDistance = visible.nearDistance;
-                nonVisible.midDistance = visible.midDistance;
-            }
+            for (const auto& [key, part] : ENEMY_PARTS)
+                SectionRow(key, [part = part](Section& section) { ImGui::Checkbox("##Shown", &(section.parts.*part)); });
+            ImGui::EndTable();
         }
-        RenderEnemyParts("esp_visible", visible, true);
-        ImGui::SameLine(0.0f, 24.0f);
-        RenderEnemyParts("esp_non_visible", nonVisible, false);
         ImGui::TreePop();
     }
 
@@ -551,16 +420,6 @@ static void RenderEnemySettings()
             });
             ImGui::EndTable();
         }
-        ImGui::TreePop();
-    }
-
-    if (ImGui::TreeNode(I18N::T("esp_important_enemies")))
-    {
-        static constexpr const char* TYPE_KEYS[] = { "ingame_weakling", "ingame_standard", "ingame_special", "ingame_miniboss", "ingame_boss" };
-        ESP::Declutter& settings = ESP::declutter;
-        for (size_t i = 0; i < settings.importantEnemies.size(); i++)
-            ImGui::Checkbox(I18N::T(TYPE_KEYS[i]), &settings.importantEnemies[i]);
-        ImGui::Checkbox(I18N::T("esp_scouts"), &settings.importantScouts);
         ImGui::TreePop();
     }
 }
@@ -621,106 +480,42 @@ static void RenderItemSettings()
         ImGui::TextDisabled("%s", I18N::T("esp_items_none"));
 }
 
-static void RenderGroupSettings(const char* key, ESP::GroupSettings& settings)
+static constexpr float FEATURE_VALUE_X = 250.0f;
+
+// A switch with its explanation. What belongs to it can follow in the same line, and is disabled while it's off.
+static void FeatureSwitch(const char* key, bool& enabled)
 {
-    if (!BeginFeature(key, settings.enabled))
-        return;
-    SliderRow("esp_group_radius", &settings.radius, 1.0f, 30.0f, "%.0f m");
-    SliderRow("esp_group_min_size", &settings.minSize, 2, 20);
-    SliderRow("esp_group_start_distance", &settings.startDistance, 0, 500, "%d m");
-    ImGui::Checkbox(I18N::T("esp_group_same_type"), &settings.sameType);
-    ImGui::Checkbox(I18N::T("esp_group_expand"), &settings.expandAimedAt);
-    EndFeature();
+    ImGui::Checkbox(I18N::T(key), &enabled);
+    HelpMarker((std::string(key) + "_help").c_str());
 }
 
-static void RenderZoneFilter(const char* key, ESP::ZoneFilter& settings, bool* awakeInAnyZone)
+static void FeatureSlider(const char* id, const char* formatKey, int& value, int min, int max, bool enabled)
 {
-    using Area = ESP::ZoneFilter::Area;
-    using Outside = ESP::ZoneFilter::Outside;
-    if (!BeginFeature(key, settings.enabled))
-        return;
-    SettingName("esp_zone_outside");
-    EnumCombo("##Outside", settings.outside, { { "esp_zone_dim", Outside::Dim }, { "esp_zone_dots", Outside::Dots }, { "esp_zone_hide", Outside::Hide } });
-    if (settings.outside == Outside::Dim)
-        PercentRow("esp_zone_opacity", &settings.opacity, 20.0f);
-    SettingName("esp_zone_area");
-    EnumCombo("##Area", settings.area, { { "esp_zone_doors", Area::Doors }, { "esp_zone_current", Area::Zone } });
-    if (settings.area == Area::Doors)
-        SliderRow("esp_zone_max_doors", &settings.maxDoors, 0, 10);
-    if (awakeInAnyZone)
-        ImGui::Checkbox(I18N::T("esp_zone_awake"), awakeInAnyZone);
-    EndFeature();
+    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SliderInt(id, &value, min, max, I18N::T(formatKey), ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
 }
 
 static void RenderDeclutter(ESP::Declutter& settings)
 {
+    FeatureSwitch("esp_short_labels", settings.shortLabels);
+    FeatureSwitch("esp_groups", settings.groups);
+    FeatureSwitch("esp_less_detail", settings.lessDetail);
+    FeatureSlider("##LessDetailDistance", "esp_less_detail_distance", settings.lessDetailDistance, 10, 250, settings.lessDetail);
+    FeatureSwitch("esp_overlap", settings.avoidOverlap);
+    FeatureSlider("##MaxLabels", "esp_max_labels", settings.maxLabels, 5, 100, settings.avoidOverlap);
+
+    // Below the names of the switches
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(I18N::T("esp_short_labels"));
-    ImGui::SameLine(205);
-    ImGui::Checkbox(I18N::T("esp_enemy"), &settings.shortEnemyLabels);
-    ImGui::SameLine();
-    ImGui::Checkbox(I18N::T("esp_world"), &settings.shortItemLabels);
-
-    RenderGroupSettings("esp_enemy_groups", settings.enemyGroups);
-    RenderGroupSettings("esp_item_groups", settings.itemGroups);
-    RenderZoneFilter("esp_enemy_zones", settings.enemyZones, &settings.awakeInAnyZone);
-    RenderZoneFilter("esp_item_zones", settings.itemZones, nullptr);
-
-    if (BeginFeature("esp_item_dots", settings.itemDots))
-    {
-        SliderRow("esp_item_dot_distance", &settings.itemDotDistance, 0, 500, "%d m");
-        EndFeature();
-    }
-
-    if (BeginFeature("esp_scale_text", settings.scaleText))
-    {
-        SliderRow("esp_max_text_size", &settings.maxTextSize, 8, 32);
-        SliderRow("esp_min_text_size", &settings.minTextSize, 8, 32);
-        DistanceRows("esp_fade_start", &settings.scaleTextStart, "esp_fade_end", &settings.scaleTextEnd);
-        EndFeature();
-    }
-
-    if (BeginFeature("esp_fade", settings.fade))
-    {
-        PercentRow("esp_min_opacity", &settings.minOpacity, 20.0f);
-        DistanceRows("esp_fade_start", &settings.fadeStart, "esp_fade_end", &settings.fadeEnd);
-        EndFeature();
-    }
-
-    if (BeginFeature("esp_overlap", settings.avoidOverlap))
-    {
-        if (ImGui::RadioButton(I18N::T("esp_overlap_move"), settings.moveLabels))
-            settings.moveLabels = true;
-        if (ImGui::RadioButton(I18N::T("esp_overlap_hide"), !settings.moveLabels))
-            settings.moveLabels = false;
-        if (settings.moveLabels)
-        {
-            SliderRow("esp_max_label_move", &settings.maxLabelMove, 0.0f, 50.0f, "%.0f%%");
-            ImGui::Checkbox(I18N::T("esp_label_lines"), &settings.labelLines);
-        }
-        EndFeature();
-    }
-
-    if (BeginFeature("esp_limit_labels", settings.limitLabels))
-    {
-        SliderRow("esp_max_labels", &settings.maxLabels, 1, 200);
-        EndFeature();
-    }
-
-    ImGui::Checkbox(I18N::T("esp_hidden_dots"), &settings.hiddenDots);
-
-    if (BeginFeature("esp_focus", settings.focus))
-    {
-        for (size_t i = 0; i < IM_ARRAYSIZE(ENEMY_PARTS); i++)
-        {
-            if (i % 2 == 1)
-                ImGui::SameLine(205);
-            ImGui::Checkbox(I18N::T(ENEMY_PARTS[i].first), &(settings.focusParts.*ENEMY_PARTS[i].second));
-        }
-        EndFeature();
-    }
-    // Also used for groups that are shown separately when aimed at
-    SliderRow("esp_focus_radius", &settings.focusRadius, 0.0f, 50.0f, "%.0f%%");
+    ImGui::TextUnformatted(I18N::T("esp_far_rooms"));
+    HelpMarker("esp_far_rooms_help");
+    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    EnumCombo("##FarRooms", settings.farRooms, { { "esp_far_rooms_normal", ESP::FarRooms::Normal }, { "esp_far_rooms_dimmed", ESP::FarRooms::Dimmed },
+        { "esp_far_rooms_hidden", ESP::FarRooms::Hidden } });
 }
 
 void RenderTabESP()

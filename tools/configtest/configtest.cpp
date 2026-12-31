@@ -97,136 +97,79 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(Config::Switch("") && Noticed("notice_updated"));
     CHECK(!fs::exists("GTFOHax.backup-v1-2.json") && ReadJson(DEFAULT) == Converted());
 } },
-{ "convert_v2", [] {
-    // Every combination of choices has to show the same as before, at every distance
-    static const char* const keys[][2] = { {"ShowBoxes", "Box"}, {"ShowHealthBar", "HealthBar"}, {"ShowSkeleton", "Skeleton"}, {"ShowName", "Name"},
-        {"ShowType", "Type"}, {"ShowHealth", "Health"}, {"ShowDistance", "Distance"} };
-    for (int choices = 0; choices < 128; choices++)
-        for (int limit : { 0, 30, 80, 250, 500 })
-            for (int range : { 50, 250, 500 })
-            {
-                json section = { {"RenderDistance", range}, {"SkeletonRenderDistance", limit}, {"Show", true} };
-                for (int i = 0; i < 7; i++)
-                    section[keys[i][0]] = (choices >> i & 1) != 0;
-                json other = section;
-                other["RenderDistance"] = 100;
-                json doc = { {"Version", 2}, {"EnemyESP", { {"VisibleSection", section}, {"NonVisibleSection", other} }} };
-                SaveFile::Convert(doc, 2);
-                const json& converted = doc["EnemyESP"]["VisibleSection"];
-                CHECK(doc["Version"] == SaveFile::CURRENT_VERSION && !converted.contains("ShowBoxes") && !converted.contains("SkeletonRenderDistance"));
-                for (int distance = 0; distance <= (std::max)(range, 100); distance += 10)
-                {
-                    const bool detail = converted["DetailByDistance"];
-                    const char* part = !detail || distance <= converted["NearDistance"] ? "Near" : distance <= converted["MidDistance"] ? "Mid" : "Far";
-                    bool same = converted[part]["Dot"] == false;
-                    for (int i = 0; i < 7; i++)
-                        same &= converted[part][keys[i][1]] == ((choices >> i & 1) != 0 && (i != 2 || distance <= limit));
-                    CHECK(same);
-                }
-            }
-} },
-{ "convert_v2_file", [] {
-    json doc = Converted();
-    const json near_ = doc["EnemyESP"]["VisibleSection"]["Near"];
-    json old = FixtureJson();
-    old.erase("MenuKey");
-    old.erase("UnloadKey");
-    old["Version"] = 2;
-    WriteText(DEFAULT, old.dump());
-    Config::Load();
-    CHECK(Noticed("notice_updated") && ReadJson("GTFOHax.backup-v2.json") == old && ReadJson(DEFAULT) == doc);
-    CHECK(ESP::enemyESP.visibleSec.nearParts.box == near_["Box"].get<bool>() && !ESP::enemyESP.visibleSec.nearParts.dot);
-    // The new features are off, and the importance is the one of a new save
-    CHECK(!ESP::declutter.fade && !ESP::declutter.focus && !ESP::declutter.limitLabels && !ESP::declutter.avoidOverlap);
-    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
-} },
-{ "convert_v2_damaged", [] {
-    json old = Converted();
-    old["Version"] = 2;
-    old["EnemyESP"]["VisibleSection"] = { {"ShowBoxes", "yes"}, {"ShowSkeleton", true}, {"SkeletonRenderDistance", "far"}, {"RenderDistance", 123} };
-    old["EnemyESP"]["NonVisibleSection"] = 5;
-    WriteText(DEFAULT, old.dump());
-    Config::Load();
-    CHECK(Noticed("notice_update_failed") && ReadJson(DEFAULT) == old && ESP::enemyESP.visibleSec.renderDistance == 123);
-} },
 { "declutter", [] {
-    WriteText(DEFAULT, "{\"Version\": 3}"); // everything that is missing looks like it did before
+    WriteText(DEFAULT, Fixture()); // the new features are off, so everything looks like it did before
     Config::Load();
-    ESP::enemyESP.visibleSec.nearParts.skeleton = false;
-    ESP::TurnOnDeclutter();
-    CHECK(ESP::enemyESP.visibleSec.detailByDistance && !ESP::enemyESP.visibleSec.nearParts.skeleton && !ESP::enemyESP.visibleSec.midParts.skeleton);
-    CHECK(!ESP::declutter.focusParts.skeleton && ESP::enemyESP.nonVisibleSec.midParts.skeleton && ESP::enemyESP.nonVisibleSec.farParts.dot);
-    CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.itemGroups.enabled && ESP::declutter.enemyZones.enabled && ESP::declutter.avoidOverlap);
-    ESP::declutter.enemyGroups.radius = 12.5f;
-    ESP::declutter.itemGroups.minSize = 5;
-    ESP::declutter.itemGroups.sameType = true;
-    ESP::declutter.itemZones = { true, ESP::ZoneFilter::Area::Zone, 3, ESP::ZoneFilter::Outside::Hide, 0.5f };
-    ESP::declutter.importantEnemies[4] = false;
-    ESP::declutter.importantEnemies[0] = true;
-    ESP::declutter.moveLabels = false;
-    ESP::enemyESP.nonVisibleSec.farParts.dot = false;
+    CHECK(!ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.lessDetail && !ESP::declutter.avoidOverlap && ESP::declutter.farRooms == ESP::FarRooms::Normal);
+    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
+    CHECK(ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
+    ESP::declutter = { true, true, true, 80, true, 12, ESP::FarRooms::Hidden };
     ESP::espItemsMap["KEYCARD"]->importance = ESP::Importance::Low;
-    ESP::espItemsMap["Terminal"]->importance = ESP::Importance::High;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.itemZones.enabled && ESP::declutter.itemZones.area == ESP::ZoneFilter::Area::Doors);
-    CHECK(ESP::declutter.importantEnemies[4] && !ESP::declutter.importantEnemies[0] && !ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 8.0f);
-    CHECK(!ESP::declutter.itemGroups.sameType && !ESP::declutter.avoidOverlap && ESP::declutter.moveLabels && !ESP::enemyESP.visibleSec.detailByDistance);
-    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
-    CHECK(Config::Switch("New look") && ESP::declutter.avoidOverlap && !ESP::declutter.moveLabels && !ESP::enemyESP.nonVisibleSec.farParts.dot);
-    CHECK(ESP::declutter.enemyGroups.enabled && ESP::declutter.enemyGroups.radius == 12.5f && ESP::declutter.itemGroups.minSize == 5);
-    CHECK(ESP::declutter.itemGroups.sameType && ESP::declutter.itemGroups.enabled);
-    const ESP::ZoneFilter& zones = ESP::declutter.itemZones;
-    CHECK(zones.enabled && zones.area == ESP::ZoneFilter::Area::Zone && zones.maxDoors == 3 && zones.outside == ESP::ZoneFilter::Outside::Hide && zones.opacity == 0.5f);
-    CHECK(!ESP::declutter.importantEnemies[4] && ESP::declutter.importantEnemies[0]);
-    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low && ESP::espItemsMap["Terminal"]->importance == ESP::Importance::High);
+    CHECK(Config::Switch("") && !ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.lessDetail && ESP::declutter.lessDetailDistance == 60);
+    CHECK(!ESP::declutter.avoidOverlap && ESP::declutter.maxLabels == 30 && ESP::declutter.farRooms == ESP::FarRooms::Normal);
+    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
+    CHECK(Config::Switch("New look") && ESP::declutter.shortLabels && ESP::declutter.groups && ESP::declutter.lessDetail && ESP::declutter.lessDetailDistance == 80);
+    CHECK(ESP::declutter.avoidOverlap && ESP::declutter.maxLabels == 12 && ESP::declutter.farRooms == ESP::FarRooms::Hidden);
+    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low);
     // Values that don't exist
     json broken = ReadJson(SAVES / "New look.json");
     broken["WorldESP"]["KEYCARD"]["Importance"] = 3;
-    broken["Declutter"]["ItemZones"]["ShownArea"] = -1;
+    broken["Declutter"]["FarRooms"] = -1;
     WriteText(SAVES / "Broken.json", broken.dump());
     CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(ESP::declutter.itemZones.area == ESP::ZoneFilter::Area::Doors && ESP::declutter.itemZones.maxDoors == 3);
+    CHECK(ESP::declutter.farRooms == ESP::FarRooms::Normal && ESP::declutter.maxLabels == 12);
+} },
+{ "enemy_parts", [] {
+    // Each one is still stored where the released versions had it
+    json doc = FixtureJson();
+    json& section = doc["EnemyESP"]["NonVisibleSection"];
+    const std::pair<const char*, bool ESP::EnemyParts::*> parts[] = { {"ShowBoxes", &ESP::EnemyParts::box}, {"ShowHealthBar", &ESP::EnemyParts::healthBar},
+        {"ShowSkeleton", &ESP::EnemyParts::skeleton}, {"ShowName", &ESP::EnemyParts::name}, {"ShowType", &ESP::EnemyParts::type},
+        {"ShowHealth", &ESP::EnemyParts::health}, {"ShowDistance", &ESP::EnemyParts::distance} };
+    for (const auto& [key, unused] : parts)
+    {
+        CHECK(section.contains(key));
+        section[key] = false;
+    }
+    CHECK(section.contains("SkeletonRenderDistance"));
+    section["SkeletonRenderDistance"] = 33;
+    for (const auto& [key, part] : parts)
+    {
+        section[key] = true;
+        WriteText(SAVES / (std::string(key) + ".json"), doc.dump());
+        section[key] = false;
+    }
+    Config::Load();
+    for (const auto& [key, part] : parts)
+    {
+        CHECK(Config::Switch(key) && ESP::enemyESP.nonVisibleSec.skeletonRenderDistance == 33);
+        for (const auto& [otherKey, other] : parts)
+            CHECK(ESP::enemyESP.nonVisibleSec.parts.*other == (part == other));
+    }
 } },
 { "rooms", [] {
-    // 0 and 1 are in one zone, 0 -door- 1 -door- 2 -open- 3, and 0 has another way to 3. Nothing leads to 4.
-    int zoneA = 0, zoneB = 0;
-    const std::vector<Rooms::Room> rooms = { { &zoneA, { { 1, true }, { 3, true } } }, { &zoneA, { { 0, true }, { 2, true } } },
-        { &zoneB, { { 1, true }, { 3, false } } }, { &zoneB, { { 2, false }, { 0, true }, { 99, false } } }, { &zoneB, {} } };
+    // 0 -door- 1 -door- 2 -open- 3, and 0 has another way to 3. Nothing leads to 4.
+    const std::vector<Rooms::Room> rooms = { { { { 1, true }, { 3, true } } }, { { { 0, true }, { 2, true } } },
+        { { { 1, true }, { 3, false } } }, { { { 2, false }, { 0, true }, { 99, false } } }, {} };
     const std::vector<Rooms::Location> from0 = Rooms::FindLocations(rooms, 0);
     CHECK(from0[0].doors == 0 && from0[1].doors == 1 && from0[2].doors == 1 && from0[3].doors == 1 && from0[4].doors == Rooms::Location::UNREACHABLE);
-    CHECK(from0[1].known && from0[1].sameZone && !from0[2].sameZone);
-    CHECK(Rooms::FindLocations(rooms, 1)[3].doors == 1 && !Rooms::FindLocations(rooms, 5)[0].known && Rooms::FindLocations({}, 0).empty());
-    ESP::ZoneFilter filter;
-    filter.enabled = true;
-    CHECK(!filter.IsOutside(from0[2]));
-    filter.area = ESP::ZoneFilter::Area::Zone;
-    CHECK(filter.IsOutside(from0[2]) && !filter.IsOutside(from0[1]) && !filter.IsOutside(Rooms::Location()));
-    filter.area = ESP::ZoneFilter::Area::Doors;
-    CHECK(!filter.IsOutside(from0[2]) && filter.IsOutside(from0[4]));
-    filter.maxDoors = 0;
-    CHECK(filter.IsOutside(from0[1]) && !filter.IsOutside(from0[0]));
+    CHECK(from0[1].known && Rooms::FindLocations(rooms, 1)[3].doors == 1);
+    CHECK(!Rooms::FindLocations(rooms, 5)[0].known && Rooms::FindLocations({}, 0).empty());
 } },
 { "reveal_key", [] {
-    // Test builds had presets. The user's own settings and the key are kept, the rest is ignored.
-    json doc = Converted();
-    doc["Version"] = SaveFile::CURRENT_VERSION;
-    doc["RevealKey"]["KeyCode"] = (int)KeyBind::KeyCode::F9;
-    doc["ActivePreset"] = 1;
-    doc["Presets"]["Combat"]["Declutter"]["MaxLabels"] = 7;
-    WriteText(DEFAULT, doc.dump());
     Config::Load();
-    CHECK(Config::notices.empty() && ESP::revealKey == KeyBind::KeyCode::F9 && ESP::declutter.maxLabels == 30 && !ESP::revealAll);
-    CHECK(ESP::espItemsMap["Ammo Pack"]->enabled == doc["WorldESP"]["Ammo Pack"]["Enabled"].get<bool>());
-    CHECK(Config::Save() && ReadJson(DEFAULT)["RevealKey"] == doc["RevealKey"] && !ReadJson(DEFAULT).contains("Presets"));
-    CHECK(Config::Create("Other", true) && !ESP::revealKey.isSet());
+    ESP::revealKey.setKeyCode(KeyBind::KeyCode::F9);
+    CHECK(Config::Save() && Config::Create("Other", true) && !ESP::revealKey.isSet());
+    CHECK(Config::Switch("") && ESP::revealKey == KeyBind::KeyCode::F9 && !ESP::revealAll);
 } },
 { "new_install", [] {
     Config::Load();
-    CHECK(ESP::declutter.focus && ESP::declutter.enemyGroups.enabled && !Config::HasUnsavedChanges());
+    CHECK(ESP::declutter.groups && ESP::declutter.farRooms == ESP::FarRooms::Dimmed && ESP::declutter.maxLabels == 30 && !Config::HasUnsavedChanges());
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look
     WriteText(SAVES / "Old.json", Fixture());
-    CHECK(Config::Switch("Old") && !ESP::declutter.focus && !ESP::declutter.enemyGroups.enabled);
+    CHECK(Config::Switch("Old") && !ESP::declutter.groups && ESP::declutter.farRooms == ESP::FarRooms::Normal);
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());
