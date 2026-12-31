@@ -9,6 +9,7 @@
 #include <codecvt>
 #include <chrono>
 #include <format>
+#include <mutex>
 #include "helpers.h"
 
 // Log file location
@@ -21,6 +22,10 @@ uintptr_t il2cppi_get_base_address() {
 
 // Helper function to append text to a file
 void il2cppi_log_write(std::string text) {
+    // Only one handle can write at a time, and failing to open the file shows a message box that blocks the game
+    static std::mutex mtx;
+    std::lock_guard<std::mutex> lock(mtx);
+
     HANDLE hfile = CreateFileW(LOG_FILE, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
     if (hfile == INVALID_HANDLE_VALUE)

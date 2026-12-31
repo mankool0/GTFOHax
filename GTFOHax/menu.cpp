@@ -544,6 +544,43 @@ void RenderTabAimbot()
         std::string targetMarkerLabel = std::string(I18N::T("aimbot_target_marker")) + "##EnemyAimbot";
         ImGui::Checkbox(targetMarkerLabel.c_str(), &Aimbot::settings.targetHighlightMarker);
     }
+
+    // Expected hit point X marker (works for silent aim, magic bullet, and normal aimbot)
+    std::string hitPointLabel = std::string(I18N::T("aimbot_hit_point_marker")) + "##EnemyAimbot";
+    ImGui::Checkbox(hitPointLabel.c_str(), &Aimbot::settings.hitPointMarker);
+    if (Aimbot::settings.hitPointMarker)
+    {
+        ImGui::Indent(20.0f);
+
+        ImGui::Text(I18N::T("aimbot_hit_point_weakspot"));
+        ImGui::SameLine();
+        ImGui::ColorEdit4("##HitPointWeakspotColor", (float*)&Aimbot::settings.hitPointWeakspotColor,
+            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+        ImGui::SameLine();
+        ImGui::Text(I18N::T("aimbot_hit_point_normal"));
+        ImGui::SameLine();
+        ImGui::ColorEdit4("##HitPointNormalColor", (float*)&Aimbot::settings.hitPointNormalColor,
+            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+        ImGui::SameLine();
+        ImGui::Text(I18N::T("aimbot_hit_point_armor"));
+        ImGui::SameLine();
+        ImGui::ColorEdit4("##HitPointArmorColor", (float*)&Aimbot::settings.hitPointArmorColor,
+            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+
+        ImGui::Text(I18N::T("aimbot_hit_point_size"));
+        ImGui::SameLine();
+        ImGui::PushItemWidth(100);
+        ImGui::SliderFloat("##HitPointSize", &Aimbot::settings.hitPointSize, 2.0f, 20.0f, "%.1fpx");
+        ImGui::PopItemWidth();
+
+        ImGui::Text(I18N::T("aimbot_hit_point_thickness"));
+        ImGui::SameLine();
+        ImGui::PushItemWidth(100);
+        ImGui::SliderFloat("##HitPointThickness", &Aimbot::settings.hitPointThickness, 1.0f, 5.0f, "%.1f");
+        ImGui::PopItemWidth();
+
+        ImGui::Unindent(20.0f);
+    }
     
     ImGui::Checkbox(visibleOnlyLabel.c_str(), &Aimbot::settings.visibleOnly);
     ImGui::Checkbox(aimAtArmorLabel.c_str(), &Aimbot::settings.aimAtArmor);
@@ -1191,6 +1228,40 @@ void RenderAimbotESP()
         float radAimbotFOV = (float)ANG_RAD(Aimbot::settings.aimFov);
         float circleRadius = (tanf(radAimbotFOV / 2.0f) / tanf(hFOVRad / 2.0f)) * (G::screenWidth / 2.0f);
         ImGui::GetBackgroundDrawList()->AddCircle({ G::screenWidth / 2.0f, G::screenHeight / 2.0f }, circleRadius, ImGui::GetColorU32(Aimbot::settings.aimFovColor));
+    }
+
+    if (Aimbot::settings.hitPointMarker)
+    {
+        app::Vector3 hitWorldPos{};
+        app::eLimbDamageType__Enum hitLimbType = app::eLimbDamageType__Enum::Normal;
+        if (Aimbot::GetExpectedHitPoint(hitWorldPos, hitLimbType))
+        {
+            ImVec2 hitScreenPos;
+            if (Math::WorldToScreen(hitWorldPos, hitScreenPos))
+            {
+                ImVec4 colorVec = Aimbot::settings.hitPointNormalColor;
+                if (hitLimbType == app::eLimbDamageType__Enum::Weakspot)
+                    colorVec = Aimbot::settings.hitPointWeakspotColor;
+                else if (hitLimbType == app::eLimbDamageType__Enum::Armor)
+                    colorVec = Aimbot::settings.hitPointArmorColor;
+
+                const float half = Aimbot::settings.hitPointSize;
+                const float thickness = Aimbot::settings.hitPointThickness;
+                const ImU32 color = ImGui::GetColorU32(colorVec);
+                const ImU32 outlineColor = IM_COL32(0, 0, 0, static_cast<int>(colorVec.w * 220.0f));
+
+                ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+                const ImVec2 p1(hitScreenPos.x - half, hitScreenPos.y - half);
+                const ImVec2 p2(hitScreenPos.x + half, hitScreenPos.y + half);
+                const ImVec2 p3(hitScreenPos.x - half, hitScreenPos.y + half);
+                const ImVec2 p4(hitScreenPos.x + half, hitScreenPos.y - half);
+
+                drawList->AddLine(p1, p2, outlineColor, thickness + 2.0f);
+                drawList->AddLine(p3, p4, outlineColor, thickness + 2.0f);
+                drawList->AddLine(p1, p2, color, thickness);
+                drawList->AddLine(p3, p4, color, thickness);
+            }
+        }
     }
 }
 

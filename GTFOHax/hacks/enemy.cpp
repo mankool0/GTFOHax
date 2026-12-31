@@ -13,6 +13,39 @@
 
 namespace Enemy
 {
+    // Must come before everything that holds an EnemyInfo: unloading the mod destroys these in reverse order,
+    // and each EnemyInfo returns itself to the pool
+    struct EnemyInfoPool
+    {
+        std::vector<std::unique_ptr<EnemyInfo>> slots;
+        std::vector<EnemyInfo*>                 freeList;
+        std::mutex                              mtx;
+
+        std::shared_ptr<EnemyInfo> acquire()
+        {
+            EnemyInfo* ptr;
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                if (!freeList.empty())
+                {
+                    ptr = freeList.back();
+                    freeList.pop_back();
+                }
+                else
+                {
+                    slots.push_back(std::make_unique<EnemyInfo>());
+                    ptr = slots.back().get();
+                }
+            }
+            ptr->reset();
+            return std::shared_ptr<EnemyInfo>(ptr, [this](EnemyInfo* p) {
+                std::lock_guard<std::mutex> lock(mtx);
+                freeList.push_back(p);
+            });
+        }
+    };
+    static EnemyInfoPool g_enemyInfoPool;
+
     std::atomic<std::shared_ptr<EnemyVec>> enemies;
     std::atomic<std::shared_ptr<EnemyVec>> enemiesReady;
     std::map<std::string, int> enemyIDs;
@@ -79,36 +112,6 @@ namespace Enemy
     };
     static std::unordered_map<app::EnemyAgent*, GameVisCache> g_gameVisCache;
     static uint32_t g_visFrame = 0;
-    struct EnemyInfoPool
-    {
-        std::vector<std::unique_ptr<EnemyInfo>> slots;
-        std::vector<EnemyInfo*>                 freeList;
-        std::mutex                              mtx;
-
-        std::shared_ptr<EnemyInfo> acquire()
-        {
-            EnemyInfo* ptr;
-            {
-                std::lock_guard<std::mutex> lock(mtx);
-                if (!freeList.empty())
-                {
-                    ptr = freeList.back();
-                    freeList.pop_back();
-                }
-                else
-                {
-                    slots.push_back(std::make_unique<EnemyInfo>());
-                    ptr = slots.back().get();
-                }
-            }
-            ptr->reset();
-            return std::shared_ptr<EnemyInfo>(ptr, [this](EnemyInfo* p) {
-                std::lock_guard<std::mutex> lock(mtx);
-                freeList.push_back(p);
-            });
-        }
-    };
-    static EnemyInfoPool g_enemyInfoPool;
 
     static std::thread        g_refreshThread;
     static std::atomic<bool>  g_refreshRunning{false};
