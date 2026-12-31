@@ -25,7 +25,8 @@ namespace
     json Encode(Aimbot::MagicBulletDirection value) { return (int)value; }
     json Encode(Aimbot::EnemyPriority value) { return (int)value; }
     json Encode(ESP::Importance value) { return (int)value; }
-    json Encode(ESP::FarRooms value) { return (int)value; }
+    json Encode(ESP::Overlap value) { return (int)value; }
+    json Encode(ESP::OutOfReach value) { return (int)value; }
     json Encode(const KeyBind& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()} }); }
     json Encode(const KeyBindToggle& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()}, {"ToggledOn", value.isToggled()} }); }
     json Encode(const ImVec4& value) { return json::object({ {"X", value.x}, {"Y", value.y}, {"Z", value.z}, {"W", value.w} }); }
@@ -77,7 +78,8 @@ namespace
     bool Decode(const json& j, Aimbot::MagicBulletDirection& value) { return DecodeEnum(j, value, Aimbot::FromPlayer); }
     bool Decode(const json& j, Aimbot::EnemyPriority& value) { return DecodeEnum(j, value, Aimbot::FOV); }
     bool Decode(const json& j, ESP::Importance& value) { return DecodeEnum(j, value, (int)ESP::Importance::High); }
-    bool Decode(const json& j, ESP::FarRooms& value) { return DecodeEnum(j, value, (int)ESP::FarRooms::Hidden); }
+    bool Decode(const json& j, ESP::Overlap& value) { return DecodeEnum(j, value, (int)ESP::Overlap::Combine); }
+    bool Decode(const json& j, ESP::OutOfReach& value) { return DecodeEnum(j, value, (int)ESP::OutOfReach::Hidden); }
 
     template <typename T>
     bool DecodeMember(const json& j, const char* key, T& value)
@@ -234,13 +236,10 @@ namespace
     template <typename V>
     void DescribeDeclutter(V& v, ESP::Declutter& settings)
     {
-        v("ShortLabels", settings.shortLabels);
-        v("Groups", settings.groups);
         v("ItemDots", settings.itemDots);
         v("ItemDotDistance", settings.itemDotDistance);
-        v("AvoidOverlap", settings.avoidOverlap);
-        v("MaxLabels", settings.maxLabels);
-        v("FarRooms", settings.farRooms);
+        v("Overlap", settings.overlap);
+        v("OutOfReach", settings.outOfReach);
     }
 
     template <typename V>
@@ -665,7 +664,7 @@ namespace Config
         {
             baseDir = fs::current_path();
             defaults = Snapshot();
-            ESP::declutter = { .shortLabels = true, .groups = true, .itemDots = true, .avoidOverlap = true, .farRooms = ESP::FarRooms::Dimmed };
+            ESP::declutter = { .itemDots = true, .overlap = ESP::Overlap::Combine, .outOfReach = ESP::OutOfReach::Dimmed };
             for (ESP::AgentESPSection* section : { &ESP::enemyESP.visibleSec, &ESP::enemyESP.nonVisibleSec })
             {
                 section->box.maxDistance = section->type.maxDistance = section->health.maxDistance = 25;

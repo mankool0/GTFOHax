@@ -1,7 +1,7 @@
 #include "rooms.h"
 #include <algorithm>
 #include <chrono>
-#include <deque>
+#include <string_view>
 
 namespace Rooms
 {
@@ -23,6 +23,17 @@ namespace Rooms
             return type && type->static_fields ? type->static_fields->s_allNodes : nullptr;
         }
 
+        // Enemies break normal doors. But they don't get through security doors, and they don't look for a way through
+        // any door to another zone before somebody has opened it.
+        bool IsBlocked(const app::LG_Gate* gate)
+        {
+            const auto* door = gate ? gate->fields._SpawnedDoor_k__BackingField : nullptr;
+            if (!door || gate->fields.m_isTraversable)
+                return false;
+            const bool isNormal = std::string_view(door->klass->_0.name) == "LG_WeakDoor";
+            return !isNormal || (gate->fields._.m_isZoneSource && !gate->fields.HasBeenOpenedDuringPlay);
+        }
+
         std::vector<Room> ReadRooms()
         {
             const auto* nodes = GetAllNodes();
@@ -41,7 +52,7 @@ namespace Rooms
                     const app::AIG_CourseNode* other = portal->fields.m_nodeA == node ? portal->fields.m_nodeB : portal->fields.m_nodeA;
                     // It's only looked up when something asks for it
                     const app::LG_Gate* gate = portal->fields.m_zoneExpander ? app::AIG_CoursePortal_get_Gate(portal, nullptr) : nullptr;
-                    rooms[i].exits.push_back({ other->fields.NodeID, gate && gate->fields._SpawnedDoor_k__BackingField });
+                    rooms[i].exits.push_back({ other->fields.NodeID, IsBlocked(gate) });
                 }
             }
             return rooms;
@@ -54,27 +65,20 @@ namespace Rooms
         if (start < 0 || start >= (int)rooms.size())
             return result;
         for (Location& location : result)
-            location = { true, Location::UNREACHABLE };
+            location = { true, false };
 
-        // The rooms with the fewest doors on the way are always in front
-        std::deque<std::pair<int, int>> queue = { { start, 0 } };
-        result[start].doors = 0;
-        while (!queue.empty())
+        std::vector<int> open = { start };
+        result[start].reachable = true;
+        while (!open.empty())
         {
-            const auto [room, doors] = queue.front();
-            queue.pop_front();
-            if (doors > result[room].doors)
-                continue; // there was a shorter way
+            const int room = open.back();
+            open.pop_back();
             for (const Room::Exit& exit : rooms[room].exits)
             {
-                const int doorsThere = doors + (exit.hasDoor ? 1 : 0);
-                if (exit.room < 0 || exit.room >= (int)rooms.size() || doorsThere >= result[exit.room].doors)
+                if (exit.blocked || exit.room < 0 || exit.room >= (int)rooms.size() || result[exit.room].reachable)
                     continue;
-                result[exit.room].doors = doorsThere;
-                if (exit.hasDoor)
-                    queue.emplace_back(exit.room, doorsThere);
-                else
-                    queue.emplace_front(exit.room, doorsThere);
+                result[exit.room].reachable = true;
+                open.push_back(exit.room);
             }
         }
         return result;
@@ -82,28 +86,17 @@ namespace Rooms
 
     void Update()
     {
-        // Between two rooms, the game may go back and forth between them
-        constexpr auto SETTLE_TIME = std::chrono::milliseconds(200);
-        // Not everything about the level is there from the start
-        constexpr auto REFRESH_TIME = std::chrono::seconds(1);
+        // How long it takes to notice that a door was opened
+        constexpr auto REFRESH_TIME = std::chrono::milliseconds(500);
 
         static const app::AIG_CourseNode* current = nullptr;
-        static const app::AIG_CourseNode* next = nullptr;
-        static Clock::time_point nextSince, lastRefresh;
+        static Clock::time_point lastRefresh;
 
         const app::AIG_CourseNode* node = G::localPlayer ? G::localPlayer->fields.m_courseNode : nullptr;
         const Clock::time_point now = Clock::now();
-        if (node != next)
-        {
-            next = node;
-            nextSince = now;
-        }
-        const bool moved = current != next && (locations.empty() || now - nextSince >= SETTLE_TIME);
-        if (moved)
-            current = next;
-        // The old room may be gone already, so nothing is done with it anymore
-        if (current != next || (!moved && now - lastRefresh < REFRESH_TIME))
+        if (node == current && now - lastRefresh < REFRESH_TIME)
             return;
+        current = node;
         lastRefresh = now;
 
         const auto* nodes = GetAllNodes();

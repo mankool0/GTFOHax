@@ -385,8 +385,11 @@ static void RenderEnemySettings()
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 ImGui::BeginDisabled(!settings.enabled);
-                ImGui::SliderInt("##Distance", &settings.maxDistance, 0, ESP::EnemyPart::NO_LIMIT,
-                    settings.maxDistance >= ESP::EnemyPart::NO_LIMIT ? I18N::T("esp_no_limit") : "%d m");
+                // It can't be more than the distance of the enemies, and stays at the end when that one is changed
+                int distance = (std::min)(settings.maxDistance, section.renderDistance);
+                const bool isMax = distance >= section.renderDistance;
+                if (ImGui::SliderInt("##Distance", &distance, 0, section.renderDistance, isMax ? I18N::T("esp_no_limit") : "%d m", ImGuiSliderFlags_AlwaysClamp))
+                    settings.maxDistance = distance >= section.renderDistance ? ESP::EnemyPart::NO_LIMIT : distance;
                 ImGui::EndDisabled();
             });
         ImGui::EndTable();
@@ -498,24 +501,26 @@ static void FeatureSlider(const char* id, const char* formatKey, int& value, int
     ImGui::EndDisabled();
 }
 
-static void RenderDeclutter(ESP::Declutter& settings)
+// The same without a switch: what follows is always available
+static void FeatureName(const char* key)
 {
-    FeatureSwitch("esp_short_labels", settings.shortLabels);
-    FeatureSwitch("esp_groups", settings.groups);
-    FeatureSwitch("esp_item_dots", settings.itemDots);
-    FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", settings.itemDotDistance, 10, 250, settings.itemDots);
-    FeatureSwitch("esp_overlap", settings.avoidOverlap);
-    FeatureSlider("##MaxLabels", "esp_max_labels", settings.maxLabels, 5, 100, settings.avoidOverlap);
-
-    // Below the names of the switches
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(I18N::T("esp_far_rooms"));
-    HelpMarker("esp_far_rooms_help");
+    ImGui::TextUnformatted(I18N::T(key));
+    HelpMarker((std::string(key) + "_help").c_str());
     ImGui::SameLine(FEATURE_VALUE_X);
     ImGui::SetNextItemWidth(-FLT_MIN);
-    EnumCombo("##FarRooms", settings.farRooms, { { "esp_far_rooms_normal", ESP::FarRooms::Normal }, { "esp_far_rooms_dimmed", ESP::FarRooms::Dimmed },
-        { "esp_far_rooms_hidden", ESP::FarRooms::Hidden } });
+}
+
+static void RenderDeclutter(ESP::Declutter& settings)
+{
+    FeatureName("esp_overlap");
+    EnumCombo("##Overlap", settings.overlap, { { "esp_overlap_normal", ESP::Overlap::Normal }, { "esp_overlap_move", ESP::Overlap::MoveApart },
+        { "esp_overlap_combine", ESP::Overlap::Combine } });
+    FeatureName("esp_out_of_reach");
+    EnumCombo("##OutOfReach", settings.outOfReach, { { "esp_out_of_reach_normal", ESP::OutOfReach::Normal },
+        { "esp_out_of_reach_dimmed", ESP::OutOfReach::Dimmed }, { "esp_out_of_reach_hidden", ESP::OutOfReach::Hidden } });
+    FeatureSwitch("esp_item_dots", settings.itemDots);
+    FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", settings.itemDotDistance, 10, 250, settings.itemDots);
 }
 
 void RenderTabESP()

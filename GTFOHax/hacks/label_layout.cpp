@@ -98,7 +98,6 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
 
     static std::vector<Rect> placed;
     placed.clear();
-    int count = 0;
     for (const Candidate& candidate : order)
     {
         Label& label = *candidate.label;
@@ -110,21 +109,13 @@ void LabelLayout::Arrange(std::vector<Label>& labels, const Options& options)
         const Rect screen = { ImVec2(-margin, -margin), ImVec2(options.screen.x + margin, options.screen.y + margin) };
         const bool onScreen = state.onScreen = Overlaps(GetRect(label, 0.0f), screen);
         if (onScreen)
-        {
-            if (options.maxLabels > 0 && count >= options.maxLabels)
-                offset.reset();
-            else
-                offset = FindOffset(label, placed, options, candidate.wasVisible ? std::optional(state.target) : std::nullopt);
-        }
+            offset = FindOffset(label, placed, options, candidate.wasVisible ? std::optional(state.target) : std::nullopt);
 
         label.visible = state.visible = offset.has_value();
         if (!offset)
             continue;
         if (onScreen)
-        {
             placed.push_back(GetRect(label, *offset));
-            count++;
-        }
         state.target = *offset;
         if (candidate.wasVisible)
             state.shown += (state.target - state.shown) * (1.0f - std::exp(-options.deltaTime / 0.06f));

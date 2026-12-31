@@ -421,25 +421,29 @@ namespace ESP
         AgentESPSection nonVisibleSec;
     };
 
-    // What happens to things that are more than one door away
-    enum class FarRooms
+    // What happens to labels that would cover each other
+    enum class Overlap
+    {
+        Normal,
+        MoveApart, // up or down, or hidden if there is no space
+        Combine,   // into one label, and what still overlaps is moved apart
+    };
+
+    // What happens to enemies that can't reach the player, and to items that are where they are
+    enum class OutOfReach
     {
         Normal,
         Dimmed,
         Hidden,
     };
 
-    // Everything that makes a crowded screen readable. All of it is off by default. What is aimed at is always shown
-    // in full detail.
+    // Everything that makes a crowded screen readable. All of it is off by default.
     struct Declutter
     {
-        bool shortLabels = false; // "Striker 111m"
-        bool groups = false;      // one label for several things that are close together
-        bool itemDots = false;    // far items are only dots
+        bool itemDots = false; // far items are only dots
         int itemDotDistance = 60;
-        bool avoidOverlap = false; // labels are moved up or down, or hidden if there is no space
-        int maxLabels = 30;        // only while avoidOverlap is on
-        FarRooms farRooms = FarRooms::Normal;
+        Overlap overlap = Overlap::Normal;
+        OutOfReach outOfReach = OutOfReach::Normal;
     };
 
     extern std::map<std::string, std::string> espItemsReverse;

@@ -8,10 +8,8 @@ namespace Rooms
 {
     struct Location
     {
-        static constexpr int UNREACHABLE = 1000;
-
-        bool known = false; // doors only means something if this is true
-        int doors = 0; // on the way there, open or closed
+        bool known = false;
+        bool reachable = true; // for the enemies there, if they want to get to the player
     };
 
     struct Room
@@ -19,7 +17,7 @@ namespace Rooms
         struct Exit
         {
             int room = 0;
-            bool hasDoor = false;
+            bool blocked = false; // by a door that enemies neither open nor break
         };
 
         std::vector<Exit> exits;

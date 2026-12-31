@@ -10,7 +10,6 @@ public:
     struct Options
     {
         float maxMove = 0.0f; // up or down. If there is no space, the label is hidden.
-        int maxLabels = 0; // 0: no limit
         ImVec2 screen;
         float deltaTime = 0.0f;
     };

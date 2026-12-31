@@ -100,25 +100,26 @@ static std::map<std::string, std::function<void()>> tests = {
 { "declutter", [] {
     WriteText(DEFAULT, Fixture()); // the new features are off, so everything looks like it did before
     Config::Load();
-    CHECK(!ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.itemDots && !ESP::declutter.avoidOverlap && ESP::declutter.farRooms == ESP::FarRooms::Normal);
+    CHECK(!ESP::declutter.itemDots && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
     CHECK(ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
-    ESP::declutter = { true, true, true, 80, true, 12, ESP::FarRooms::Hidden };
+    ESP::declutter = { true, 80, ESP::Overlap::MoveApart, ESP::OutOfReach::Hidden };
     ESP::espItemsMap["KEYCARD"]->importance = ESP::Importance::Low;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.shortLabels && !ESP::declutter.groups && !ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 60);
-    CHECK(!ESP::declutter.avoidOverlap && ESP::declutter.maxLabels == 30 && ESP::declutter.farRooms == ESP::FarRooms::Normal);
+    CHECK(Config::Switch("") && !ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 60);
+    CHECK(ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(Config::Switch("New look") && ESP::declutter.shortLabels && ESP::declutter.groups && ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 80);
-    CHECK(ESP::declutter.avoidOverlap && ESP::declutter.maxLabels == 12 && ESP::declutter.farRooms == ESP::FarRooms::Hidden);
+    CHECK(Config::Switch("New look") && ESP::declutter.itemDots && ESP::declutter.itemDotDistance == 80);
+    CHECK(ESP::declutter.overlap == ESP::Overlap::MoveApart && ESP::declutter.outOfReach == ESP::OutOfReach::Hidden);
     CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low);
     // Values that don't exist
     json broken = ReadJson(SAVES / "New look.json");
     broken["WorldESP"]["KEYCARD"]["Importance"] = 3;
-    broken["Declutter"]["FarRooms"] = -1;
+    broken["Declutter"]["OutOfReach"] = -1;
+    broken["Declutter"]["Overlap"] = 3;
     WriteText(SAVES / "Broken.json", broken.dump());
     CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(ESP::declutter.farRooms == ESP::FarRooms::Normal && ESP::declutter.maxLabels == 12);
+    CHECK(ESP::declutter.outOfReach == ESP::OutOfReach::Normal && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.itemDotDistance == 80);
 } },
 { "enemy_parts", [] {
     // Each one is still stored where the released versions had it
@@ -164,13 +165,18 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(box.IsShownAt(10.0f) && !box.IsShownAt(10.5f) && ESP::EnemyPart().IsShownAt(900.0f));
 } },
 { "rooms", [] {
-    // 0 -door- 1 -door- 2 -open- 3, and 0 has another way to 3. Nothing leads to 4.
-    const std::vector<Rooms::Room> rooms = { { { { 1, true }, { 3, true } } }, { { { 0, true }, { 2, true } } },
-        { { { 1, true }, { 3, false } } }, { { { 2, false }, { 0, true }, { 99, false } } }, {} };
-    const std::vector<Rooms::Location> from0 = Rooms::FindLocations(rooms, 0);
-    CHECK(from0[0].doors == 0 && from0[1].doors == 1 && from0[2].doors == 1 && from0[3].doors == 1 && from0[4].doors == Rooms::Location::UNREACHABLE);
-    CHECK(from0[1].known && Rooms::FindLocations(rooms, 1)[3].doors == 1);
-    CHECK(!Rooms::FindLocations(rooms, 5)[0].known && Rooms::FindLocations({}, 0).empty());
+    // 0 -blocked- 1 - 2 - 3, and 0 has another way to 3. 4 is behind a blocked door, and nothing leads to 5.
+    std::vector<Rooms::Room> rooms = { { { { 1, true }, { 3, false } } }, { { { 0, true }, { 2, false } } },
+        { { { 1, false }, { 3, false } } }, { { { 2, false }, { 0, false }, { 4, true }, { 99, false } } }, { { { 3, true } } }, {} };
+    auto reachable = [&](int start) {
+        std::string result;
+        for (const Rooms::Location& location : Rooms::FindLocations(rooms, start))
+            result += !location.known ? '?' : location.reachable ? '1' : '0';
+        return result;
+    };
+    CHECK(reachable(0) == "111100" && reachable(4) == "000010" && reachable(5) == "000001" && reachable(6) == "??????");
+    rooms[3].exits[2].blocked = rooms[4].exits[0].blocked = false; // the door is opened
+    CHECK(reachable(0) == "111110" && Rooms::FindLocations({}, 0).empty());
 } },
 { "reveal_key", [] {
     Config::Load();
@@ -180,12 +186,12 @@ static std::map<std::string, std::function<void()>> tests = {
 } },
 { "new_install", [] {
     Config::Load();
-    CHECK(ESP::declutter.groups && ESP::declutter.farRooms == ESP::FarRooms::Dimmed && ESP::declutter.maxLabels == 30 && !Config::HasUnsavedChanges());
+    CHECK(ESP::declutter.itemDots && ESP::declutter.overlap == ESP::Overlap::Combine && ESP::declutter.outOfReach == ESP::OutOfReach::Dimmed && !Config::HasUnsavedChanges());
     CHECK(ESP::enemyESP.visibleSec.box.maxDistance == 25 && ESP::enemyESP.nonVisibleSec.skeleton.maxDistance == 60 && ESP::enemyESP.visibleSec.name.maxDistance == ESP::EnemyPart::NO_LIMIT);
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look
     WriteText(SAVES / "Old.json", Fixture());
-    CHECK(Config::Switch("Old") && !ESP::declutter.groups && ESP::declutter.farRooms == ESP::FarRooms::Normal);
+    CHECK(Config::Switch("Old") && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());
