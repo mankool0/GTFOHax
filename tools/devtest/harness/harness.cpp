@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -303,9 +304,252 @@ namespace
         return window;
     }
 
+    // ---- Combat commands: put enemies in front of the player, aim, shoot and see what gets hit ----
+
+    // Where the mod keeps its hit point marker, as offsets into its DLL. Set by the offsets command
+    uintptr_t g_markerShownOffset = 0, g_markerPosOffset = 0, g_markerLimbOffset = 0;
+    // The direction the scout command found, which spawn and look are relative to
+    app::Vector3 g_forward{ 0, 0, 1 };
+
+    constexpr float kDegToRad = 3.14159265f / 180;
+
+    uint8_t* ModBase()
+    {
+        const auto slash = g_modPath.find_last_of("/\\");
+        return reinterpret_cast<uint8_t*>(GetModuleHandleA(g_modPath.substr(slash + 1).c_str()));
+    }
+
+    app::LocalPlayerAgent* LocalPlayer()
+    {
+        return reinterpret_cast<app::LocalPlayerAgent*>(app::PlayerManager_2_GetLocalPlayerAgent(nullptr));
+    }
+
+    std::string ToText(const app::Vector3& v)
+    {
+        char text[96];
+        std::snprintf(text, sizeof(text), "%.3f,%.3f,%.3f", v.x, v.y, v.z);
+        return text;
+    }
+
+    // Pixels from the top left, and the distance from the camera
+    std::string ToScreenText(const app::Vector3& v)
+    {
+        auto* camera = app::Camera_get_main(nullptr);
+        if (!camera)
+            return "-";
+        const auto p = app::Camera_WorldToScreenPoint_1(camera, v, nullptr);
+        char text[96];
+        std::snprintf(text, sizeof(text), "%.1f,%.1f,z%.2f", p.x, app::Screen_get_height(nullptr) - p.y, p.z);
+        return text;
+    }
+
+    std::string MarkerText()
+    {
+        auto* base = ModBase();
+        if (!base || !g_markerShownOffset)
+            return "marker unknown";
+        if (!*reinterpret_cast<bool*>(base + g_markerShownOffset))
+            return "marker none";
+        const auto pos = *reinterpret_cast<app::Vector3*>(base + g_markerPosOffset);
+        return "marker " + ToText(pos) + " screen " + ToScreenText(pos) + " type "
+            + std::to_string(*reinterpret_cast<int*>(base + g_markerLimbOffset));
+    }
+
+    void (*oBulletDamage)(app::Dam_EnemyDamageLimb*, float, app::Agent*, app::Vector3, app::Vector3, app::Vector3, bool,
+        float, float, uint32_t, MethodInfo*);
+    void hkBulletDamage(app::Dam_EnemyDamageLimb* limb, float damage, app::Agent* source, app::Vector3 pos,
+        app::Vector3 dir, app::Vector3 normal, bool allowBonus, float stagger, float precision, uint32_t gear,
+        MethodInfo* method)
+    {
+        Event("HIT " + ToText(pos) + " screen " + ToScreenText(pos) + " type "
+            + std::to_string(static_cast<int>(limb->fields.m_type)) + " | " + MarkerText());
+        oBulletDamage(limb, damage, source, pos, dir, normal, allowBonus, stagger, precision, gear, method);
+    }
+
+    bool BulletRay(app::Vector3 from, app::Vector3 dir, float maxDist, app::RaycastHit& hit)
+    {
+        const int mask = (*app::LayerManager__TypeInfo)->static_fields->MASK_BULLETWEAPON_RAY;
+        return app::Physics_Raycast_5(from, dir, &hit, maxDist, mask, nullptr);
+    }
+
+    // g_forward turned to the right by that many degrees
+    app::Vector3 Turned(float yaw)
+    {
+        const float a = yaw * kDegToRad;
+        return { g_forward.x * std::cos(a) + g_forward.z * std::sin(a), 0,
+            -g_forward.x * std::sin(a) + g_forward.z * std::cos(a) };
+    }
+
+    // Finds the direction with the most free space in front of the player
+    void Scout(app::LocalPlayerAgent* player)
+    {
+        const float maxDist = 40;
+        const auto eye = player->fields._.m_eyePosition;
+        const app::Vector3 waist{ eye.x, eye.y - 0.9f, eye.z };
+        float best = 0;
+        for (int yaw = 0; yaw < 360; yaw += 5)
+        {
+            const app::Vector3 dir{ std::sin(yaw * kDegToRad), 0, std::cos(yaw * kDegToRad) };
+            app::RaycastHit high{}, low{};
+            const float free = std::min(BulletRay(eye, dir, maxDist, high) ? high.m_Distance : maxDist,
+                BulletRay(waist, dir, maxDist, low) ? low.m_Distance : maxDist);
+            if (free > best)
+            {
+                best = free;
+                g_forward = dir;
+            }
+        }
+        Event("clear " + std::to_string(best) + " dir " + ToText(g_forward) + " eye " + ToText(eye));
+    }
+
+    void Look(app::LocalPlayerAgent* player, float yaw, float pitch)
+    {
+        auto dir = Turned(yaw);
+        dir.y = std::tan(pitch * kDegToRad);
+        app::FPSCamera_SetLookDirection(player->fields.m_FPSCamera, dir, nullptr);
+    }
+
+    void Spawn(app::LocalPlayerAgent* player, int id, float dist, int mode, float yaw)
+    {
+        const auto eye = player->fields._.m_eyePosition;
+        app::Vector3 pos{ eye.x + g_forward.x * dist, eye.y, eye.z + g_forward.z * dist };
+        app::RaycastHit floor{};
+        if (BulletRay(pos, { 0, -1, 0 }, 10, floor))
+            pos = floor.m_Point;
+        else
+            pos.y = player->fields._.m_goodPosition.y;
+        // Facing the player, then turned by yaw
+        const auto away = Turned(yaw);
+        auto* enemy = app::EnemyAllocator_SpawnEnemy((*app::EnemyAllocator__TypeInfo)->static_fields->Current, id,
+            player->fields._.m_courseNode, static_cast<app::AgentMode__Enum>(mode), pos,
+            app::Quaternion_LookRotation_1({ -away.x, 0, -away.z }, nullptr), nullptr, -1, nullptr);
+        if (!enemy)
+            return Event("spawn FAILED");
+        Event("spawned " + Str(app::Object_1_get_name(reinterpret_cast<app::Object_1*>(enemy), nullptr))
+            + " at " + ToText(pos));
+    }
+
+    // Offline players start without weapons
+    void EquipGear(app::InventorySlot__Enum slot, int index)
+    {
+        if (!(*app::GearManager__TypeInfo)->static_fields->Current->fields.m_offlineSetupDone)
+            app::GearManager_SetupGearInOfflineMode(nullptr);
+        auto* gear = app::GearManager_GetAllGearForSlot(slot, nullptr);
+        const int count = gear ? static_cast<int>(gear->max_length) : 0;
+        Event("gear slot " + std::to_string(static_cast<int>(slot)) + " has " + std::to_string(count));
+        if (index >= 0 && index < count)
+            app::PlayerBackpackManager_EquipLocalGear(gear->vector[index], nullptr);
+    }
+
+    void Fire(app::LocalPlayerAgent* player)
+    {
+        auto* item = player->fields._.Inventory->fields.m_wieldedItem;
+        const std::string name = item
+            ? il2cpp_class_get_name(il2cpp_object_get_class(reinterpret_cast<Il2CppObject*>(item))) : "nothing";
+        Event("fire " + name + " | " + MarkerText());
+        if (name == "Shotgun")
+            app::Shotgun_Fire(reinterpret_cast<app::Shotgun*>(item), true, nullptr);
+        else if (name.find("Weapon") != std::string::npos)
+            app::BulletWeapon_Fire(reinterpret_cast<app::BulletWeapon*>(item), true, nullptr);
+    }
+
+    // Overwrites bytes in the mod's DLL, to change its settings without going through the menu
+    void Poke(uintptr_t offset, const std::string& hex)
+    {
+        auto* base = ModBase();
+        if (!base)
+            return Event("poke FAILED, the mod isn't loaded");
+        for (size_t i = 0; i + 1 < hex.size(); i += 2)
+            base[offset + i / 2] = static_cast<uint8_t>(std::strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
+    }
+
+    void Mouse(int x, int y, const std::string& action)
+    {
+        const HWND window = GameWindow();
+        const LPARAM pos = MAKELPARAM(x, y);
+        PostMessageW(window, WM_MOUSEMOVE, 0, pos);
+        if (action == "down")
+            PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, pos);
+        else if (action == "up")
+            PostMessageW(window, WM_LBUTTONUP, 0, pos);
+    }
+
+    // Returns false if it isn't one of these commands
+    bool RunCombatCommand(const std::string& cmd)
+    {
+        std::istringstream in(cmd);
+        std::string op;
+        in >> op;
+        if (op == "offsets")
+            in >> std::hex >> g_markerShownOffset >> g_markerPosOffset >> g_markerLimbOffset;
+        else if (op == "marker")
+            Event(MarkerText());
+        else if (op == "poke")
+        {
+            uintptr_t offset = 0;
+            std::string hex;
+            if (in >> std::hex >> offset >> hex)
+                Poke(offset, hex);
+        }
+        else if (op == "mouse")
+        {
+            int x = 0, y = 0;
+            std::string action;
+            in >> x >> y >> action;
+            Mouse(x, y, action);
+        }
+        else if (op == "scout" || op == "spawn" || op == "look" || op == "gear" || op == "wield" || op == "fire")
+        {
+            auto* player = LocalPlayer();
+            if (!player)
+            {
+                Event(op + " FAILED, there is no player yet");
+                return true;
+            }
+            if (op == "scout")
+                Scout(player);
+            else if (op == "spawn")
+            {
+                int id = 0, mode = 0;
+                float dist = 0, yaw = 0;
+                if (in >> id >> dist >> mode)
+                {
+                    in >> yaw;
+                    Spawn(player, id, dist, mode, yaw);
+                }
+            }
+            else if (op == "look")
+            {
+                float yaw = 0, pitch = 0;
+                in >> yaw >> pitch;
+                Look(player, yaw, pitch);
+            }
+            else if (op == "gear")
+            {
+                int slot = 0, index = 0;
+                if (in >> slot >> index)
+                    EquipGear(static_cast<app::InventorySlot__Enum>(slot), index);
+            }
+            else if (op == "wield")
+            {
+                int slot = 0;
+                if (in >> slot)
+                    app::PlayerSync_WantsToWieldSlot(player->fields._.Sync, static_cast<app::InventorySlot__Enum>(slot),
+                        false, nullptr);
+            }
+            else
+                Fire(player);
+        }
+        else
+            return false;
+        return true;
+    }
+
     void RunCommand(const std::string& cmd)
     {
         Event("command " + cmd);
+        if (RunCombatCommand(cmd))
+            return;
         if (cmd == "quit")
             app::Application_Quit_1(nullptr);
         else if (cmd == "close")
@@ -582,6 +826,8 @@ namespace
                 reinterpret_cast<void*>(&hkOnTicket), reinterpret_cast<void**>(&oOnTicket)) == MH_OK
             && MH_CreateHook(reinterpret_cast<void*>(app::PlayFabManager_TryGetRundownTimerData),
                 reinterpret_cast<void*>(&hkTimerData), reinterpret_cast<void**>(&oTimerData)) == MH_OK
+            && MH_CreateHook(reinterpret_cast<void*>(app::Dam_EnemyDamageLimb_BulletDamage),
+                reinterpret_cast<void*>(&hkBulletDamage), reinterpret_cast<void**>(&oBulletDamage)) == MH_OK
             && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
         Event(ok ? "harness loaded" : "harness FAILED to hook");
     }

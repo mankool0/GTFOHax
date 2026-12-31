@@ -595,7 +595,9 @@ def main():
     s = command("send", cmd_send, "send a command to a running game")
     s.add_argument("role", choices=ROLES)
     s.add_argument("command", choices=("leave", "quit", "close", "eject", "hosttimeout", "start", "fail",
-                                        "checkpoint", "reload", "mod", "key", "resize", "frametimes"),
+                                        "checkpoint", "reload", "mod", "key", "resize", "frametimes", "scout",
+                                        "look", "spawn", "gear", "wield", "fire", "mouse", "marker", "offsets",
+                                        "poke"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
                         "fail: fail the expedition; checkpoint: store one (send it to both games); reload: go back to it; "
                         "eject: drop out of the level as if the host was lost for good; "
@@ -603,7 +605,8 @@ def main():
                         "start: start the level; mod: load the mod now; "
                         "key CODE: press a key, given as a Windows virtual key code; "
                         "resize WIDTH HEIGHT: resize the window; "
-                        "frametimes SECONDS: measure frame times without a frame rate cap")
+                        "frametimes SECONDS: measure frame times without a frame rate cap; "
+                        "the rest are for testing combat, see the README")
     s.add_argument("arguments", nargs="*")
     for name, func, text in (("kill", cmd_kill, "end a game abruptly, like a crash"),
                              ("freeze", cmd_freeze, "suspend a game, like a lost connection"),
