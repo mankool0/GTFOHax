@@ -12,9 +12,25 @@
 #include "il2cpp-api-functions.h"
 #undef DO_API
 
+// The pointers below are statically initialized to their offset from the IL2CPP module base and placed in
+// their own section, so init_il2cpp() can relocate them in a loop. Assigning them one by one instead makes
+// a function with over 200k statements, which takes GCC up to half an hour to optimize.
+// The linker sorts the parts of the section by the name after the '$'.
+#ifdef _MSC_VER
+#pragma section(".il2cpp$a", read, write)
+#pragma section(".il2cpp$m", read, write)
+#pragma section(".il2cpp$z", read, write)
+#define IL2CPP_SECTION(s) __declspec(allocate(".il2cpp$" s))
+#else
+#define IL2CPP_SECTION(s) __attribute__((section(".il2cpp$" s)))
+#endif
+
+IL2CPP_SECTION("a") uintptr_t il2cppPointersBegin = 0;
+IL2CPP_SECTION("z") uintptr_t il2cppPointersEnd = 0;
+
 // Application-specific functions
-#define DO_APP_FUNC(a, r, n, p) r (*n) p
-#define DO_APP_FUNC_METHODINFO(a, n) struct MethodInfo ** n
+#define DO_APP_FUNC(a, r, n, p) IL2CPP_SECTION("m") r (*n) p = (r (*) p)(uintptr_t)(a)
+#define DO_APP_FUNC_METHODINFO(a, n) IL2CPP_SECTION("m") struct MethodInfo ** n = (struct MethodInfo **)(uintptr_t)(a)
 namespace app {
 #include "il2cpp-functions.h"
 }
@@ -22,7 +38,7 @@ namespace app {
 #undef DO_APP_FUNC_METHODINFO
 
 // TypeInfo pointers
-#define DO_TYPEDEF(a, n) n ## __Class** n ## __TypeInfo
+#define DO_TYPEDEF(a, n) IL2CPP_SECTION("m") n ## __Class** n ## __TypeInfo = (n ## __Class**)(uintptr_t)(a)
 namespace app {
 #include "il2cpp-types-ptr.h"
 }
@@ -41,15 +57,10 @@ void init_il2cpp()
 	#include "il2cpp-api-functions.h"
 	#undef DO_API
 
-	// Define function addresses
-	#define DO_APP_FUNC(a, r, n, p) n = (r (*) p)(baseAddress + a)
- 	#define DO_APP_FUNC_METHODINFO(a, n) n = (struct MethodInfo **)(baseAddress + a)
-	#include "il2cpp-functions.h"
-	#undef DO_APP_FUNC
- 	#undef DO_APP_FUNC_METHODINFO
-
-	// Define TypeInfo variables
-	#define DO_TYPEDEF(a, n) n ## __TypeInfo = (n ## __Class**) (baseAddress + a);
-	#include "il2cpp-types-ptr.h"
-	#undef DO_TYPEDEF
+	// Relocate the function and TypeInfo pointers. Zeros are padding added by the linker
+	for (volatile uintptr_t* ptr = &il2cppPointersBegin; ptr != &il2cppPointersEnd; ptr++)
+	{
+		if (*ptr != 0)
+			*ptr += baseAddress;
+	}
 }
