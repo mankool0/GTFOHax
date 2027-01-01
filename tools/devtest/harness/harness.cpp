@@ -357,12 +357,14 @@ namespace
 
     void (*oBulletDamage)(app::Dam_EnemyDamageLimb*, float, app::Agent*, app::Vector3, app::Vector3, app::Vector3, bool,
         float, float, uint32_t, MethodInfo*);
+    app::EnemyAgent* g_lastHit = nullptr; // only compared, it can be gone already
     void hkBulletDamage(app::Dam_EnemyDamageLimb* limb, float damage, app::Agent* source, app::Vector3 pos,
         app::Vector3 dir, app::Vector3 normal, bool allowBonus, float stagger, float precision, uint32_t gear,
         MethodInfo* method)
     {
         Event("HIT " + ToText(pos) + " screen " + ToScreenText(pos) + " type "
             + std::to_string(static_cast<int>(limb->fields.m_type)) + " | " + MarkerText());
+        g_lastHit = limb->fields.m_base ? limb->fields.m_base->fields._Owner_k__BackingField : nullptr;
         oBulletDamage(limb, damage, source, pos, dir, normal, allowBonus, stagger, precision, gear, method);
     }
 
@@ -474,6 +476,110 @@ namespace
             PostMessageW(window, WM_LBUTTONUP, 0, pos);
     }
 
+    std::string HealthText(const char* name, const app::Dam_SyncedDamageBase__Fields& damage)
+    {
+        char text[160];
+        std::snprintf(text, sizeof(text), "%s health %.2f of %.2f", name, damage._Health_k__BackingField, damage._HealthMax_k__BackingField);
+        return text;
+    }
+
+    // What the mod's features change, as this game sees it
+    void Info(app::LocalPlayerAgent* self)
+    {
+        char line[200];
+        auto* fog = app::PreLitVolume_get_Current(nullptr);
+        std::snprintf(line, sizeof(line), "info shadows %g fog %g altitude %g chat %d focus %d master %d",
+            app::QualitySettings_get_shadowDistance(nullptr), fog ? fog->fields.m_fogDensity : -1.0f,
+            fog ? fog->fields.m_densityHeightAltitude : -1.0f, app::PlayerChatManager_get_InChatMode(nullptr),
+            static_cast<int>(app::FocusStateManager_get_CurrentState(nullptr)), app::SNet_get_IsMaster(nullptr));
+        Event(line);
+
+        auto* players = (*app::PlayerManager_2__TypeInfo)->static_fields->PlayerAgentsInLevel;
+        for (int i = 0; players && i < players->fields._size; i++)
+        {
+            auto* player = players->fields._items->vector[i];
+            if (!player || !player->fields.Damage)
+                continue;
+            auto* owner = app::PlayerAgent_get_Owner(player, nullptr);
+            const std::string name = player == reinterpret_cast<app::PlayerAgent*>(self) ? "me"
+                : owner && app::SNet_Player_get_IsBot(owner, nullptr) ? "bot" : "other";
+            Event("player " + HealthText(name.c_str(), player->fields.Damage->fields._) + " infection "
+                + std::to_string(player->fields.Damage->fields.Infection));
+        }
+
+        auto* nodes = (*app::StaticUpdateManager__TypeInfo)->static_fields->courseNodes;
+        int alive = 0;
+        for (int i = 0; nodes && i < nodes->fields._size; i++)
+        {
+            auto* node = nodes->fields._items->vector[i];
+            auto* list = node ? node->fields.m_enemiesInNode : nullptr;
+            for (int j = 0; list && j < list->fields._size; j++)
+            {
+                auto* enemy = list->fields._items->vector[j];
+                if (!enemy || !enemy->fields.m_alive || !enemy->fields.Damage)
+                    continue;
+                alive++;
+                const auto& damage = enemy->fields.Damage->fields._;
+                // The id is the same in every game
+                if (enemy == g_lastHit || damage._Health_k__BackingField < damage._HealthMax_k__BackingField)
+                    Event(HealthText(((enemy == g_lastHit ? "hit enemy " : "hurt enemy ")
+                        + std::to_string(app::Agent_get_GlobalID(reinterpret_cast<app::Agent*>(enemy), nullptr))).c_str(), damage));
+            }
+        }
+        Event("alive enemies " + std::to_string(alive));
+    }
+
+    // Fall damage for this player or everybody, which goes through the host like any other
+    void Hurt(app::LocalPlayerAgent* self, float amount, bool everybody)
+    {
+        auto* players = (*app::PlayerManager_2__TypeInfo)->static_fields->PlayerAgentsInLevel;
+        for (int i = 0; players && i < players->fields._size; i++)
+        {
+            auto* player = players->fields._items->vector[i];
+            if (player && player->fields.Damage && (everybody || player == reinterpret_cast<app::PlayerAgent*>(self)))
+                app::Dam_SyncedDamageBase_FallDamage(reinterpret_cast<app::Dam_SyncedDamageBase*>(player->fields.Damage), amount, nullptr);
+        }
+    }
+
+    // Infects this player like fog does
+    void Infect(app::LocalPlayerAgent* self, float amount)
+    {
+        app::pInfection data{};
+        data.amount = amount;
+        data.mode = app::pInfectionMode__Enum::Add;
+        app::Dam_PlayerDamageLocal_ModifyInfection(
+            reinterpret_cast<app::Dam_PlayerDamageLocal*>(self->fields._.Damage), data, true, true, nullptr);
+    }
+
+    // Looks to the side, and then writes down how far the view is from the scouted direction
+    double g_traceEnd = 0;
+    void TickTrace()
+    {
+        static std::string line;
+        static double start = 0, next = 0;
+        if (g_traceEnd == 0)
+            return;
+        auto* player = LocalPlayer();
+        const double now = Now();
+        if (start == 0)
+            start = next = now;
+        if (player && now >= next && now < g_traceEnd)
+        {
+            const auto dir = app::FPSCamera_get_Forward(player->fields.m_FPSCamera, nullptr);
+            const float flat = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+            const float dot = (std::min)(1.0f, (dir.x * g_forward.x + dir.z * g_forward.z) / flat);
+            char text[48];
+            std::snprintf(text, sizeof(text), " %.0f:%.2f", (now - start) * 1000, std::acos(dot) / kDegToRad);
+            line += text;
+            next += 0.05;
+        }
+        if (now < g_traceEnd)
+            return;
+        Event("trace" + line);
+        line.clear();
+        start = g_traceEnd = 0;
+    }
+
     // Returns false if it isn't one of these commands
     bool RunCombatCommand(const std::string& cmd)
     {
@@ -498,7 +604,8 @@ namespace
             in >> x >> y >> action;
             Mouse(x, y, action);
         }
-        else if (op == "scout" || op == "spawn" || op == "look" || op == "gear" || op == "wield" || op == "fire")
+        else if (op == "scout" || op == "spawn" || op == "look" || op == "gear" || op == "wield" || op == "fire"
+            || op == "info" || op == "hurt" || op == "infect" || op == "trace")
         {
             auto* player = LocalPlayer();
             if (!player)
@@ -523,6 +630,29 @@ namespace
                 float yaw = 0, pitch = 0;
                 in >> yaw >> pitch;
                 Look(player, yaw, pitch);
+            }
+            else if (op == "info")
+                Info(player);
+            else if (op == "hurt")
+            {
+                float amount = 0;
+                std::string who;
+                in >> amount >> who;
+                Hurt(player, amount, who == "all");
+            }
+            else if (op == "infect")
+            {
+                float amount = 0;
+                in >> amount;
+                Infect(player, amount);
+            }
+            else if (op == "trace")
+            {
+                float yaw = 0;
+                double seconds = 1;
+                in >> yaw >> seconds;
+                Look(player, yaw, 0);
+                g_traceEnd = Now() + seconds;
             }
             else if (op == "gear")
             {
@@ -593,6 +723,14 @@ namespace
             if (auto* lobby = CurrentState<app::GS_Lobby>(State::Lobby))
                 app::GS_Lobby_TryStartLevelTrigger(lobby, nullptr);
         }
+        else if (cmd == "chat on")
+            app::PlayerChatManager_EnterChatMode((*app::PlayerChatManager__TypeInfo)->static_fields->Current, nullptr);
+        else if (cmd == "chat off")
+            app::PlayerChatManager_ExitChatMode((*app::PlayerChatManager__TypeInfo)->static_fields->Current, nullptr);
+        else if (cmd == "terminal on" || cmd == "terminal off")
+            // Without a terminal in front of the player, only what the rest of the game sees of it
+            app::FocusStateManager_ChangeState(
+                cmd == "terminal on" ? app::eFocusState__Enum::ComputerTerminal : app::eFocusState__Enum::FPS, false, nullptr);
         else if (cmd == "fail")
         {
             // What the master sends when everyone is down
@@ -812,6 +950,7 @@ namespace
     {
         oUpdate(self, method);
         TickFrameTimes();
+        TickTrace();
         Tick();
     }
 

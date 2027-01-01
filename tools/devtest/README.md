@@ -64,6 +64,13 @@ These `send` commands test the aimbot and anything else that needs enemies and g
   2 the special one. `wield SLOT` takes it in hand.
 - `fire` shoots once. Every bullet that hits an enemy prints a `HIT` line with where it hit and which damage type
   the limb has.
+- `info` prints what the features of the mod change, as that game sees it: the shadow distance, the fog, the health
+  and infection of the players, and the enemies that are hurt or were hit last. Compare the host and the client to see
+  who decides about what.
+- `hurt AMOUNT [all]` hurts the player, or everybody. Don't use `--god` for this. `infect AMOUNT` infects the player;
+  1 is the most.
+- `trace YAW SECONDS` looks to the side, and then prints how many degrees the view is away from the scouted direction
+  every 50 ms. Shows how the aimbot moves the camera.
 - `mouse X Y [down|up]` moves the mouse in the window and presses or releases the left button.
 - `poke OFFSET BYTES` overwrites memory in the mod's DLL, to change a setting without clicking through the menu.
 - `offsets SHOWN POSITION LIMBTYPE` tells it where the mod keeps the hit point marker. `marker` then prints it,
