@@ -2264,6 +2264,20 @@ static bool IsMenuBlockedInputMessage(UINT uMsg, LPARAM lParam)
     }
 }
 
+// A message that ImGui doesn't get is lost: the key press does nothing, or the key stays down. The lock is only held
+// for a moment, except while the overlay is set up or removed. That can be waiting for this thread, so give up then.
+static bool LockImGuiForInput()
+{
+    const auto giveUp = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
+    while (!G::imguiMtx.try_lock())
+    {
+        if (std::chrono::steady_clock::now() > giveUp)
+            return false;
+        std::this_thread::yield();
+    }
+    return true;
+}
+
 LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     struct ScopedCall
@@ -2309,7 +2323,7 @@ LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     if (!menuOpen && (isTextInputMessage || uMsg == WM_SETCURSOR))
         return CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam);
 
-    if (G::imguiMtx.try_lock())
+    if (LockImGuiForInput())
     {
         if (G::initialized) // may have been shut down since the check above
             ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam);
@@ -2429,8 +2443,8 @@ static void OnMenuToggled(bool newShowMenu)
 static void BuildImGuiFrame()
 {
     SyncImGuiCursorFlag();
+    G::imguiMtx.lock(); // our WndProc adds input too
     ImGui_ImplWin32_NewFrame();
-    G::imguiMtx.lock();
     ImGui::NewFrame();
     G::imguiMtx.unlock();
 
