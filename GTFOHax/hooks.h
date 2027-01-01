@@ -66,6 +66,7 @@ namespace Hooks
     void hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_CameraData* cameraData, MethodInfo* method);
 
     void hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method);
+    void hkPLOC_Downed_Update(app::PLOC_Downed* __this, MethodInfo* method);
     void hkDam_PlayerDamageLocal_OnRevive(app::Dam_PlayerDamageLocal* __this, app::pSetHealthData data, MethodInfo* method);
     app::Vector3 hkPLOC_Base_GetHorizontalVelocityFromInput(app::PLOC_Base* __this, float moveSpeed, MethodInfo* method);
 }

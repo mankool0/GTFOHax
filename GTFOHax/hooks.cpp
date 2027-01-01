@@ -1012,6 +1012,7 @@ void Hooks::InitHooks()
     HOOKATTACH(CM_SettingsInputField_Update);
 
     HOOKATTACH(PLOC_Downed_Enter);
+    HOOKATTACH(PLOC_Downed_Update);
     HOOKATTACH(Dam_PlayerDamageLocal_OnRevive);
 
     g_hooksEnabled = true;
@@ -1096,28 +1097,72 @@ bool Hooks::hkDam_PlayerDamageBase_OnIncomingDamage(app::Dam_PlayerDamageBase* _
     return fpOFunc(__this, damage, originalDamage, source, method);
 }
 
+static bool s_revived = false; // the local player is still down, but already getting up
+static std::chrono::steady_clock::time_point s_nextAutoRevive;
+static int s_healthRefills = 0; // still to do after a revive
+static std::chrono::steady_clock::time_point s_nextHealthRefill;
+
+// The bots of a host go through the same code
+static bool IsLocalPlayer(app::PLOC_Downed* downed)
+{
+    auto* localPlayer = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
+    return localPlayer && downed->fields._.m_owner == localPlayer;
+}
+
 void Hooks::hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::PLOC_Downed*, MethodInfo*)>(hooks["PLOC_Downed_Enter"]);
     fpOFunc(__this, method);
 
-    if (!Player::autoSelfReviveToggleKey.isToggled()) return;
+    if (!IsLocalPlayer(__this))
+        return;
+    s_revived = false;
+    s_nextAutoRevive = {};
+    s_healthRefills = 0;
+}
 
-    auto owner = __this->fields._.m_owner;
-    auto localPlayer = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
-    if (!owner || owner != localPlayer) return;
+void Hooks::hkPLOC_Downed_Update(app::PLOC_Downed* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::PLOC_Downed*, MethodInfo*)>(hooks["PLOC_Downed_Update"]);
+    fpOFunc(__this, method);
 
-    app::Vector3 pos = localPlayer->fields._.m_position;
-    app::AgentReplicatedActions_PlayerReviveAction(localPlayer, localPlayer, pos, nullptr);
+    // The host decides, and refuses until it knows that we are down. So ask again until it works.
+    const auto now = std::chrono::steady_clock::now();
+    if (!Player::autoSelfReviveToggleKey.isToggled() || s_revived || now < s_nextAutoRevive || !IsLocalPlayer(__this))
+        return;
+    s_nextAutoRevive = now + std::chrono::milliseconds(300);
+    Player::SelfRevive();
+}
+
+// Every game sets the health of a revived player by itself, at the moment when the player is up again. So it can only be
+// filled after that. The host may hear of it a bit later than we do, and then only the second refill counts.
+static void UpdateFullHealthRevive(app::LocalPlayerAgent* player)
+{
+    const auto now = std::chrono::steady_clock::now();
+    auto* locomotion = player->fields._.Locomotion;
+    auto* damage = player->fields._.Damage;
+    if (s_healthRefills <= 0 || now < s_nextHealthRefill || !locomotion || !damage
+        || locomotion->fields.m_currentStateEnum == app::PlayerLocomotion_PLOC_State__Enum::Downed)
+        return;
+    s_healthRefills--;
+    s_nextHealthRefill = now + std::chrono::milliseconds(500);
+    app::Dam_SyncedDamageBase_AddHealth(reinterpret_cast<app::Dam_SyncedDamageBase*>(damage),
+        damage->fields._._HealthMax_k__BackingField, reinterpret_cast<app::Agent*>(player), nullptr);
 }
 
 void Hooks::hkDam_PlayerDamageLocal_OnRevive(app::Dam_PlayerDamageLocal* __this, app::pSetHealthData data, MethodInfo* method)
 {
-    if (Player::fullHpReviveToggleKey.isToggled())
+    s_revived = true;
+    const bool fullHealth = Player::fullHpReviveToggleKey.isToggled();
+    if (fullHealth)
         data.health.internalValue = 0xFFFF;
 
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageLocal*, app::pSetHealthData, MethodInfo*)>(hooks["Dam_PlayerDamageLocal_OnRevive"]);
     fpOFunc(__this, data, method);
+
+    // That is only what we see. The host has its own number, and that is the one that counts.
+    if (fullHealth)
+        s_healthRefills = 2;
 }
 
 void Hooks::hkDam_PlayerDamageBase_ModifyInfection(app::Dam_PlayerDamageBase* __this, app::pInfection data, bool sync, bool updatePageMap, MethodInfo* method)
@@ -1891,6 +1936,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     G::localPlayer = reinterpret_cast<app::PlayerAgent*>(__this);
 
     G::RunQueuedActions();
+    UpdateFullHealthRevive(__this);
 
     if (g_cursorSyncNeeded.exchange(false, std::memory_order_acq_rel))
         ApplyCursorStateOnMainThread();
