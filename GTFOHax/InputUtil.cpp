@@ -224,9 +224,11 @@ bool KeyBind::setToPressedKey() noexcept
     return false;
 }
 
-void KeyBindToggle::handleToggle() noexcept
+bool KeyBindToggle::handleToggle() noexcept
 {
-    if (isPressed())
-        toggledOn = !toggledOn;
+    if (!isPressed())
+        return false;
+    toggledOn = !toggledOn;
+    return true;
 }
 

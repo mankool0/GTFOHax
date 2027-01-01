@@ -149,7 +149,8 @@ public:
 
     bool toggledOn = false;
 
-    void handleToggle() noexcept;
+    // Returns true if its key was pressed
+    bool handleToggle() noexcept;
     [[nodiscard]] bool isToggled() const noexcept { return toggledOn; }
 
 private:

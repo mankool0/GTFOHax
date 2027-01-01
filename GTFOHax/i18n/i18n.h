@@ -26,6 +26,9 @@ namespace I18N {
     // Set language
     void SetLanguage(Language lang);
 
+    // The one chosen in the menu, for the shared settings. Empty to use the language of Windows.
+    extern std::string chosenLanguage;
+
     // Get translation text
     const char* T(const char* key);
 

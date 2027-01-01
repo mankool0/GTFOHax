@@ -121,13 +121,20 @@ namespace Aimbot
         FromPlayer,      // Shoot from player's direction toward enemy
     };
 
+    enum class AimMode
+    {
+        MoveCamera,
+        Silent,      // redirects the shots
+        MagicBullet, // also fires them from next to the target
+    };
+
     struct Settings
     {
         KeyBindToggle toggleKey;
         bool holdOnly = false;
         KeyBind holdKey;
         bool silentAim = true;
-        bool magicBullet = false;
+        bool magicBullet = false; // does nothing without silentAim, so use GetMode
         MagicBulletDirection magicBulletDirection = MagicBulletDirection::FromAbove;
         float magicBulletOffset = 0.5f;  // Distance offset from target
         bool hitGhostEnabled = true;      // Show hit ghost effect
@@ -156,6 +163,13 @@ namespace Aimbot
         bool renderFOV = true;
         //AimType aimType = AimType::Best;
         EnemyPriority priority = EnemyPriority::FOV;
+
+        AimMode GetMode() const { return !silentAim ? AimMode::MoveCamera : magicBullet ? AimMode::MagicBullet : AimMode::Silent; }
+        void SetMode(AimMode mode)
+        {
+            silentAim = mode != AimMode::MoveCamera;
+            magicBullet = mode == AimMode::MagicBullet;
+        }
     };
 
     extern app::Vector3 silentAimBone;

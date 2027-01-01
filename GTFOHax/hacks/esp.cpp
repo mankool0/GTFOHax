@@ -1,4 +1,5 @@
 #include "esp.h"
+#include "config/config.h"
 
 namespace ESP
 {
@@ -50,8 +51,8 @@ namespace ESP
 
     void UpdateInput()
     {
-        worldESPToggleKey.handleToggle();
-        enemyESP.toggleKey.handleToggle();
+        Config::HandleToggle(worldESPToggleKey, "esp_world_esp");
+        Config::HandleToggle(enemyESP.toggleKey, "esp_enemy_esp");
         // In the menu, it has to be clear what the settings do
         revealAll = revealKey.isDown() && !revealKey.isWaiting() && !G::showMenu;
     }

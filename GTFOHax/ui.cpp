@@ -7,6 +7,13 @@
 * Credits to: https://github.com/danielkrupinski/Osiris/blob/master/Source/imguiCustom.cpp
 */
 
+static int lastChoosingFrame = -2;
+
+bool ImGui::IsChoosingHotkey() noexcept
+{
+    return GetFrameCount() - lastChoosingFrame <= 1;
+}
+
 void ImGui::Hotkey(const char* label, KeyBind& key, float samelineOffset, const ImVec2& size) noexcept
 {
     const auto id = GetID(label);
@@ -19,6 +26,7 @@ void ImGui::Hotkey(const char* label, KeyBind& key, float samelineOffset, const 
     {
         if (!key.isWaiting())
             key.toggleWaiting();
+        lastChoosingFrame = GetFrameCount();
         PushStyleColor(ImGuiCol_Button, GetColorU32(ImGuiCol_ButtonActive));
         Button("...", size);
         PopStyleColor();

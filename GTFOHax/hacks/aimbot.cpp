@@ -6,6 +6,7 @@
 #include <string_view>
 #include "enemy.h"
 #include "player.h"
+#include "config/config.h"
 #include "utils/math.h"
 
 namespace Aimbot
@@ -14,6 +15,7 @@ namespace Aimbot
     app::Vector3 silentAimBone;
     bool isSilentAiming = false;
     app::EnemyAgent* targetEnemy = nullptr;
+    static std::atomic<app::EnemyAgent*> lockedEnemy{ nullptr }; // the same, but in every mode
     app::Dam_EnemyDamageLimb* targetLimb = nullptr;
     static app::Collider* targetCollider = nullptr;
     static int32_t targetColliderId = 0;
@@ -165,6 +167,7 @@ namespace Aimbot
         std::lock_guard<std::mutex> lock(G::enemyAimMtx);
         isSilentAiming = false;
         targetEnemy = nullptr;
+        lockedEnemy = nullptr;
         targetLimb = nullptr;
         targetCollider = nullptr;
         targetColliderId = 0;
@@ -217,7 +220,7 @@ namespace Aimbot
     
     void RenderHitGhosts()
     {
-        if (!settings.hitGhostEnabled || !settings.magicBullet)
+        if (!settings.hitGhostEnabled || settings.GetMode() != AimMode::MagicBullet)
             return;
             
         CleanupHitGhosts();
@@ -295,7 +298,7 @@ namespace Aimbot
     
     void RenderBulletRays()
     {
-        if (!settings.bulletRayEnabled || !settings.magicBullet)
+        if (!settings.bulletRayEnabled || settings.GetMode() != AimMode::MagicBullet)
             return;
             
         CleanupBulletRays();
@@ -393,7 +396,7 @@ namespace Aimbot
                 return false;
 
             app::Vector3 aimPt = center;
-            if (useOutward && !settings.magicBullet)
+            if (useOutward && settings.GetMode() != AimMode::MagicBullet)
             {
                 app::Vector3 outward = Math::Vector3Sub(center, matchedInfo->bodyCenter);
                 float outLenSq = outward.x * outward.x + outward.y * outward.y + outward.z * outward.z;
@@ -464,7 +467,7 @@ namespace Aimbot
 
             app::Vector3 candAim = center;
             bool candOutward = false;
-            if (!settings.magicBullet && G::localPlayer != nullptr)
+            if (settings.GetMode() != AimMode::MagicBullet && G::localPlayer != nullptr)
             {
                 if (!CheckBulletCanHitLimb(eyePos, matchedInfo, liveBone, allowArmor, rayMask, candAim, candOutward))
                     continue;
@@ -747,7 +750,7 @@ namespace Aimbot
             if (!snap.valid)
                 return false;
 
-            if (settings.magicBullet)
+            if (settings.GetMode() == AimMode::MagicBullet)
             {
                 const MagicBulletShot shot = FindMagicBulletShot(snap, rayMask);
                 origin = shot.origin;
@@ -814,7 +817,7 @@ namespace Aimbot
 
     void UpdateInput()
     {
-        settings.toggleKey.handleToggle();
+        Config::HandleToggle(settings.toggleKey, "aimbot_enemy_aimbot");
     }
 
     void RunAimbot()
@@ -978,7 +981,7 @@ namespace Aimbot
             {
                 const Enemy::Bone& bone = enemyInfo->damageableBones[limbCands[ci].index];
 
-                if (settings.magicBullet)
+                if (settings.GetMode() == AimMode::MagicBullet)
                 {
                     // Magic bullet teleports the shot origin near the target collider, so it does
                     // not need unobstructed LOS past the enemy's own front armor.
@@ -1008,6 +1011,7 @@ namespace Aimbot
                 continue;
 
             const Enemy::Bone& bestBone = enemyInfo->damageableBones[chosenIdx];
+            lockedEnemy = enemyInfo->enemyAgent;
 
             if (settings.silentAim)
             {
@@ -1051,8 +1055,6 @@ namespace Aimbot
     
     bool IsLockedTarget(app::EnemyAgent* enemy)
     {
-        if (enemy == nullptr)
-            return false;
-        return isSilentAiming && targetEnemy == enemy;
+        return enemy != nullptr && lockedEnemy == enemy;
     }
 }

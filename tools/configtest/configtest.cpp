@@ -6,6 +6,7 @@
 #include "esp.h"
 #include "player.h"
 #include "aimbot.h"
+#include "i18n/i18n.h"
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -340,6 +341,40 @@ static std::map<std::string, std::function<void()>> tests = {
     }
     ImGui::EndFrame();
     ImGui::DestroyContext();
+} },
+{ "language", [] {
+    Config::Load();
+    Config::UpdateInput();
+    CHECK(I18N::chosenLanguage.empty()); // the one of Windows
+#if ENABLE_CHINESE
+    I18N::SetLanguage(I18N::Language::Chinese);
+    Config::UpdateInput();
+    CHECK(ReadJson(SHARED)["Language"] == "Chinese");
+    WriteText(SHARED, json({ {"Version", 2}, {"Language", "English"} }).dump());
+    Config::Load();
+    CHECK(I18N::chosenLanguage == "English");
+    I18N::InitializeAfterFontLoad(true);
+    CHECK(I18N::GetCurrentLanguage() == I18N::Language::English);
+    I18N::chosenLanguage = "Chinese";
+    I18N::InitializeAfterFontLoad(false); // can't be shown, but stays chosen
+    CHECK(I18N::GetCurrentLanguage() == I18N::Language::English && I18N::chosenLanguage == "Chinese");
+    I18N::InitializeAfterFontLoad(true);
+    CHECK(I18N::GetCurrentLanguage() == I18N::Language::Chinese);
+#endif
+} },
+{ "aim_mode", [] {
+    using Aimbot::AimMode;
+    Aimbot::Settings settings;
+    CHECK(settings.GetMode() == AimMode::Silent);
+    for (const AimMode mode : { AimMode::MagicBullet, AimMode::MoveCamera, AimMode::Silent })
+    {
+        settings.SetMode(mode);
+        CHECK(settings.GetMode() == mode);
+    }
+    // Possible in older saves, where it turned off the check that shots can hit
+    settings.silentAim = false;
+    settings.magicBullet = true;
+    CHECK(settings.GetMode() == AimMode::MoveCamera);
 } },
 { "actions", [] {
     int ran = 0;

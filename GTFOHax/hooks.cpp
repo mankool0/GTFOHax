@@ -1,5 +1,6 @@
 #include "hooks.h"
 #include "menu.h"
+#include "ui.h"
 #include "hacks/player.h"
 #include "framework/helpers.h"
 #include "hacks/esp.h"
@@ -1269,7 +1270,7 @@ bool Hooks::hkWeapon_CastWeaponRay_1(app::Transform* alignTransform, app::Weapon
         Aimbot::ActiveTargetSnapshot snap = Aimbot::GetCurrentTargetSnapshot();
         if (snap.valid)
         {
-            if (Aimbot::settings.magicBullet)
+            if (Aimbot::settings.GetMode() == Aimbot::AimMode::MagicBullet)
             {
                 const int32_t maskBulletRay = (altRayCastMask > 0)
                     ? altRayCastMask
@@ -2434,8 +2435,9 @@ static void BuildImGuiFrame()
         RenderESP();
         RenderToast();
 
-        // Typing a save name must not press hotkeys, and Delete would even unload the mod
-        if (!ImGui::GetIO().WantTextInput)
+        // Typing a save name or choosing a new hotkey must not press hotkeys, and Delete would even unload the mod
+        const bool keysInUse = ImGui::GetIO().WantTextInput || ImGui::IsChoosingHotkey();
+        if (!keysInUse)
         {
             if (G::menuKey.isPressed())
             {
@@ -2444,7 +2446,7 @@ static void BuildImGuiFrame()
             }
         }
         // They have to be answered first. The next save key would even change what "Save and Switch" is about.
-        if (!ImGui::GetIO().WantTextInput && !IsMenuPopupOpen())
+        if (!keysInUse && !IsMenuPopupOpen())
         {
             if (G::unloadKey.isPressed())
             {
