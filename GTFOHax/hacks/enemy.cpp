@@ -342,8 +342,6 @@ namespace Enemy
                 enemyInfo->enemyDataID = enemyAgent->fields.EnemyDataID;
                 enemyInfo->isImmortal = (enemyAgent->fields.Damage != nullptr) ? enemyAgent->fields.Damage->fields.IsImortal : false;
                 enemyInfo->enemyObjectName = cacheEntry.enemyName;
-                // Only the host's game marks them
-                enemyInfo->isScout = enemyAgent->fields._IsScout_k__BackingField || cacheEntry.enemyName.find("Scout") != std::string::npos;
                 enemyInfo->distance = distance;
                 enemyInfo->bodyCenter = enemyPos;
                 enemyInfo->rootPosition = enemyPos;
@@ -677,16 +675,12 @@ namespace Enemy
 
             bool anyVisible = false;
 
-            // Only the ESP uses these. The others keep what was found out about them last: the ESP would treat them
-            // differently as soon as the player looks away.
-            if (espActive)
+            // Only the ESP uses these. The camera is the one of the previous frame, so leave room for turning.
+            if (espActive && MayBeOnScreen(enemyInfo.get(), G::viewMatrix, 1.5f))
             {
-                // The camera is the one of the previous frame, so leave room for turning
-                const bool isOnScreen = MayBeOnScreen(enemyInfo.get(), G::viewMatrix, 1.5f);
                 if (enemyInfo->useFallback)
                 {
-                    if (isOnScreen)
-                        isBoneVisible_cached(visCache.fallback, enemyInfo->fallbackBone.position, eyePos);
+                    isBoneVisible_cached(visCache.fallback, enemyInfo->fallbackBone.position, eyePos);
                     enemyInfo->fallbackBone.visible = visCache.fallback.lastVisible;
                     anyVisible = visCache.fallback.lastVisible;
                 }
@@ -696,8 +690,7 @@ namespace Enemy
                     {
                         int idx = static_cast<int>(boneType);
                         if (idx < 0 || idx >= 64 || !enemyInfo->hasBone[idx]) continue;
-                        if (isOnScreen)
-                            isBoneVisible_cached(visCache.bones[idx], enemyInfo->bones[idx].position, eyePos);
+                        isBoneVisible_cached(visCache.bones[idx], enemyInfo->bones[idx].position, eyePos);
                         enemyInfo->bones[idx].visible = visCache.bones[idx].lastVisible;
                         if (visCache.bones[idx].lastVisible) anyVisible = true;
                     }

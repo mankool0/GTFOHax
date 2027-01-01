@@ -107,43 +107,9 @@ namespace Rooms
             locations = FindLocations(ReadRooms(), id);
     }
 
-    bool IsReady()
+    Location GetLocation(const app::AIG_CourseNode* node)
     {
-        return !locations.empty();
-    }
-
-    Location GetLocation(int room)
-    {
-        return room >= 0 && room < (int)locations.size() ? locations[room] : Location();
-    }
-
-    int FindRoom(const app::Vector3& position)
-    {
-        const app::Dimension* dimension = app::Dimension_GetDimensionFromPos(position, nullptr);
-        if (!dimension)
-            return -1;
-        // Things are often on shelves or in boxes, where nobody can walk
-        for (const float distance : { 0.5f, 1.0f, 2.0f, 3.0f })
-        {
-            app::AIG_CourseNode* node = nullptr;
-            if (app::AIG_CourseNode_TryGetCourseNode(dimension->fields._DimensionIndex_k__BackingField, position, distance, &node, nullptr) && node)
-                return node->fields.NodeID;
-        }
-        return -1;
-    }
-
-    Location GetLocation(app::AIG_CourseNode* node)
-    {
-        return node ? GetLocation(node->fields.NodeID) : Location();
-    }
-
-    Location GetLocation(app::pCourseNode node)
-    {
-        return GetLocation((int)node.courseNodeIDPlusOne - 1);
-    }
-
-    Location GetLocation(app::LG_GenericTerminalItem* item)
-    {
-        return item ? GetLocation(item->fields.m_spawnNode) : Location();
+        const int id = node ? node->fields.NodeID : -1;
+        return id >= 0 && id < (int)locations.size() ? locations[id] : Location();
     }
 }

@@ -97,29 +97,27 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(Config::Switch("") && Noticed("notice_updated"));
     CHECK(!fs::exists("GTFOHax.backup-v1-2.json") && ReadJson(DEFAULT) == Converted());
 } },
-{ "declutter", [] {
+{ "esp_details", [] {
     WriteText(DEFAULT, Fixture()); // the new features are off, so everything looks like it did before
     Config::Load();
-    CHECK(!ESP::declutter.itemDots && !ESP::declutter.aimDetails && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
-    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High && ESP::espItemsMap["Glow Stick"]->importance == ESP::Importance::Low);
-    CHECK(ESP::espItemsMap["Terminal"]->importance == ESP::Importance::Normal);
-    ESP::declutter = { true, 80, ESP::Overlap::MoveApart, ESP::OutOfReach::Hidden, true };
-    ESP::espItemsMap["KEYCARD"]->importance = ESP::Importance::Low;
+    CHECK(!ESP::itemDots && !ESP::enemyESP.aimDetails && ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal);
+    CHECK(ESP::espItemsMap["KEYCARD"]->alwaysNamed && !ESP::espItemsMap["Glow Stick"]->alwaysNamed && !ESP::espItemsMap["Terminal"]->alwaysNamed);
+    ESP::itemDots = ESP::enemyESP.aimDetails = true;
+    ESP::itemDotDistance = 80;
+    ESP::enemyESP.outOfReach = ESP::OutOfReach::Hidden;
+    ESP::espItemsMap["KEYCARD"]->alwaysNamed = false;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::declutter.itemDots && !ESP::declutter.aimDetails && ESP::declutter.itemDotDistance == 60);
-    CHECK(ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
-    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(Config::Switch("New look") && ESP::declutter.itemDots && ESP::declutter.aimDetails && ESP::declutter.itemDotDistance == 80);
-    CHECK(ESP::declutter.overlap == ESP::Overlap::MoveApart && ESP::declutter.outOfReach == ESP::OutOfReach::Hidden);
-    CHECK(ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::Low);
+    CHECK(Config::Switch("") && !ESP::itemDots && !ESP::enemyESP.aimDetails && ESP::itemDotDistance == 60);
+    CHECK(ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal && ESP::espItemsMap["KEYCARD"]->alwaysNamed);
+    CHECK(Config::Switch("New look") && ESP::itemDots && ESP::enemyESP.aimDetails && ESP::itemDotDistance == 80);
+    CHECK(ESP::enemyESP.outOfReach == ESP::OutOfReach::Hidden && !ESP::espItemsMap["KEYCARD"]->alwaysNamed);
     // Values that don't exist
     json broken = ReadJson(SAVES / "New look.json");
-    broken["WorldESP"]["KEYCARD"]["Importance"] = 3;
-    broken["Declutter"]["OutOfReach"] = -1;
-    broken["Declutter"]["Overlap"] = 3;
+    broken["WorldESP"]["KEYCARD"]["AlwaysNamed"] = 3;
+    broken["EnemyESP"]["OutOfReach"] = -1;
     WriteText(SAVES / "Broken.json", broken.dump());
-    CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::espItemsMap["KEYCARD"]->importance == ESP::Importance::High);
-    CHECK(ESP::declutter.outOfReach == ESP::OutOfReach::Normal && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.itemDotDistance == 80);
+    CHECK(Config::Switch("Broken") && Noticed("notice_save_partly_damaged") && ESP::espItemsMap["KEYCARD"]->alwaysNamed);
+    CHECK(ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal && ESP::itemDotDistance == 80);
 } },
 { "enemy_parts", [] {
     // Each one is still stored where the released versions had it
@@ -186,12 +184,12 @@ static std::map<std::string, std::function<void()>> tests = {
 } },
 { "new_install", [] {
     Config::Load();
-    CHECK(ESP::declutter.itemDots && ESP::declutter.aimDetails && ESP::declutter.overlap == ESP::Overlap::Combine && ESP::declutter.outOfReach == ESP::OutOfReach::Dimmed && !Config::HasUnsavedChanges());
+    CHECK(ESP::itemDots && ESP::enemyESP.aimDetails && ESP::enemyESP.outOfReach == ESP::OutOfReach::Dimmed && !Config::HasUnsavedChanges());
     CHECK(ESP::enemyESP.visibleSec.box.maxDistance == 25 && ESP::enemyESP.nonVisibleSec.skeleton.maxDistance == 60 && ESP::enemyESP.visibleSec.name.maxDistance == ESP::EnemyPart::NO_LIMIT);
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look
     WriteText(SAVES / "Old.json", Fixture());
-    CHECK(Config::Switch("Old") && ESP::declutter.overlap == ESP::Overlap::Normal && ESP::declutter.outOfReach == ESP::OutOfReach::Normal);
+    CHECK(Config::Switch("Old") && !ESP::itemDots && ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal);
 } },
 { "backup_not_overwritten", [] {
     WriteText(DEFAULT, Fixture());

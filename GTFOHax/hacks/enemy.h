@@ -101,7 +101,6 @@ namespace Enemy
     {
         bool visible;
         bool isImmortal;
-        bool isScout = false;
         bool aimbotLimbsValid;    // ValidateAimbotLimbs ran since the last UpdateEnemyVisibility
         uint32_t enemyDataID;
         app::EnemyAgent* enemyAgent;

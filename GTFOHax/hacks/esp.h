@@ -1,7 +1,6 @@
 #pragma once
 #include "InputUtil.h"
 #include "globals.h"
-#include "rooms.h"
 #include <map>
 
 namespace ESP
@@ -48,20 +47,13 @@ namespace ESP
         { "Tool Refill Pack", "Tool Refill Pack" },
     };
 
-    enum class Importance
-    {
-        Low,    // the first one to go if there isn't enough space for all labels
-        Normal,
-        High,   // never grouped, faded, dimmed or only a dot
-    };
-
     struct WorldESPItem
     {
         bool enabled = false;
         int renderDistance = 250;
         ImVec4 renderColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 outlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-        Importance importance = Importance::Normal;
+        bool alwaysNamed = false; // also if far items are only dots
     };
 
     // True while the wrapped Unity object is still alive (op_Implicit also catches
@@ -77,7 +69,6 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
-        Rooms::Location location;
 
         WorldPickupItem(app::LG_PickupItem_Sync* pickupItem, float distance = -1.0f)
         {
@@ -89,7 +80,6 @@ namespace ESP
         {
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -109,9 +99,6 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
-        Rooms::Location location;
-        int room = -1;
-        bool isRoomSearched = false;
 
         WorldArtifactItem(app::ArtifactPickup_Core* artifactItem, float distance = -1.0f)
         {
@@ -124,13 +111,6 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(artifactItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
-            // The game doesn't tell the artifact its room
-            if (!this->isRoomSearched && Rooms::IsReady())
-            {
-                this->room = Rooms::FindRoom(this->state.placement.position);
-                this->isRoomSearched = true;
-            }
-            this->location = Rooms::GetLocation(this->room);
         }
 
         bool alive() const
@@ -150,7 +130,6 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
-        Rooms::Location location;
 
         WorldCarryItem(app::CarryItemPickup_Core* carryItem, float distance = -1.0f)
         {
@@ -163,7 +142,6 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(carryItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -183,7 +161,6 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
-        Rooms::Location location;
 
         WorldKeyItem(app::KeyItemPickup_Core* keyItem, float distance = -1.0f)
         {
@@ -196,7 +173,6 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(keyItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -216,7 +192,6 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
-        Rooms::Location location;
 
         WorldGenericItem(app::GenericSmallPickupItem_Core* genericItem, float distance = -1.0f)
         {
@@ -229,7 +204,6 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(genericItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -249,7 +223,6 @@ namespace ESP
         app::LG_PickupItem_Sync* pickupItem;
         app::pPickupItemState state;
         float distance;
-        Rooms::Location location;
         
         WorldResourceItem(app::ResourcePackPickup* resourceItem, float distance = -1.0f)
         {
@@ -262,7 +235,6 @@ namespace ESP
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(resourceItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
             this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->state.placement.node);
         }
 
         bool alive() const
@@ -280,7 +252,6 @@ namespace ESP
     {
         app::LG_ComputerTerminal* terminalItem;
         float distance;
-        Rooms::Location location;
 
         WorldTerminalItem(app::LG_ComputerTerminal* terminalItem, float distance = -1.0f)
         {
@@ -291,7 +262,6 @@ namespace ESP
         void update()
         {
             this->distance = app::Vector3_Distance(terminalItem->fields.m_position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(reinterpret_cast<app::LG_GenericTerminalItem*>(terminalItem->fields.m_terminalItem));
         }
 
         bool alive() const
@@ -311,7 +281,6 @@ namespace ESP
         app::LG_GenericTerminalItem* terminalItem;
         app::Vector3 position;
         float distance;
-        Rooms::Location location;
 
         WorldHSUItem(app::LG_HSU* hsuItem)
         {
@@ -323,7 +292,6 @@ namespace ESP
             this->terminalItem = reinterpret_cast<app::LG_GenericTerminalItem*>(hsuItem->fields.m_terminalItem);
             this->position = app::LG_GenericTerminalItem_get_LocatorBeaconPosition(this->terminalItem, NULL);
             this->distance = app::Vector3_Distance(this->position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->terminalItem);
         }
 
         bool alive() const
@@ -343,7 +311,6 @@ namespace ESP
         app::LG_GenericTerminalItem* terminalItem;
         app::Vector3 position;
         float distance;
-        Rooms::Location location;
 
         WorldBulkheadDC(app::LG_BulkheadDoorController_Core* bulkheadDC)
         {
@@ -355,7 +322,6 @@ namespace ESP
             this->terminalItem = reinterpret_cast<app::LG_GenericTerminalItem*>(bulkheadDC->fields.m_terminalItem);
             this->position = app::LG_GenericTerminalItem_get_LocatorBeaconPosition(this->terminalItem, NULL);
             this->distance = app::Vector3_Distance(this->position, G::localPlayer->fields.m_goodPosition, NULL);
-            this->location = Rooms::GetLocation(this->terminalItem);
         }
 
         bool alive() const
@@ -414,22 +380,7 @@ namespace ESP
         EnemyPart distance;
     };
 
-    struct AgentESP
-    {
-        KeyBindToggle toggleKey;
-        AgentESPSection visibleSec;
-        AgentESPSection nonVisibleSec;
-    };
-
-    // What happens to labels that would cover each other
-    enum class Overlap
-    {
-        Normal,
-        MoveApart, // up or down, or hidden if there is no space
-        Combine,   // into one label, and what still overlaps is moved apart
-    };
-
-    // What happens to enemies that can't reach the player, and to items that are where they are
+    // What happens to enemies that can't reach the player
     enum class OutOfReach
     {
         Normal,
@@ -437,22 +388,22 @@ namespace ESP
         Hidden,
     };
 
-    // Everything that makes a crowded screen readable. All of it is off by default.
-    struct Declutter
+    struct AgentESP
     {
-        bool itemDots = false; // far items are only dots
-        int itemDotDistance = 60;
-        Overlap overlap = Overlap::Normal;
+        KeyBindToggle toggleKey;
         OutOfReach outOfReach = OutOfReach::Normal;
         bool aimDetails = false; // what is aimed at shows everything that is turned on, at any distance
+        AgentESPSection visibleSec;
+        AgentESPSection nonVisibleSec;
     };
 
     extern std::map<std::string, std::string> espItemsReverse;
     extern std::map<std::string, WorldESPItem*> espItemsMap;
 
     extern KeyBindToggle worldESPToggleKey;
+    extern bool itemDots; // far items are only dots
+    extern int itemDotDistance;
     extern AgentESP enemyESP;
-    extern Declutter declutter;
 
     // While it's down, everything that is turned on is shown, at any distance and without what makes less of it visible
     extern KeyBind revealKey;
@@ -470,7 +421,6 @@ namespace ESP
     extern std::vector<WorldTerminalItem> worldTerminals;
 
     void Init();
-    Importance GetDefaultImportance(const std::string& itemCode);
     bool IsObjectiveItem(const std::string& itemCode); // needed to finish the level
     void UpdateInput();
 }

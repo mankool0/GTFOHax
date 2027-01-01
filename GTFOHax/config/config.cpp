@@ -24,8 +24,6 @@ namespace
     json Encode(const std::string& value) { return value; }
     json Encode(Aimbot::MagicBulletDirection value) { return (int)value; }
     json Encode(Aimbot::EnemyPriority value) { return (int)value; }
-    json Encode(ESP::Importance value) { return (int)value; }
-    json Encode(ESP::Overlap value) { return (int)value; }
     json Encode(ESP::OutOfReach value) { return (int)value; }
     json Encode(const KeyBind& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()} }); }
     json Encode(const KeyBindToggle& value) { return json::object({ {"KeyCode", (int)value.getKeyCode()}, {"ToggledOn", value.isToggled()} }); }
@@ -77,8 +75,6 @@ namespace
     }
     bool Decode(const json& j, Aimbot::MagicBulletDirection& value) { return DecodeEnum(j, value, Aimbot::FromPlayer); }
     bool Decode(const json& j, Aimbot::EnemyPriority& value) { return DecodeEnum(j, value, Aimbot::FOV); }
-    bool Decode(const json& j, ESP::Importance& value) { return DecodeEnum(j, value, (int)ESP::Importance::High); }
-    bool Decode(const json& j, ESP::Overlap& value) { return DecodeEnum(j, value, (int)ESP::Overlap::Combine); }
     bool Decode(const json& j, ESP::OutOfReach& value) { return DecodeEnum(j, value, (int)ESP::OutOfReach::Hidden); }
 
     template <typename T>
@@ -188,7 +184,7 @@ namespace
         v("Enabled", item.enabled);
         v("RenderDistance", item.renderDistance);
         v("RenderColor", item.renderColor);
-        v("Importance", item.importance);
+        v("AlwaysNamed", item.alwaysNamed);
     }
 
     void DescribeWorldItems(Writer& v)
@@ -220,7 +216,7 @@ namespace
         DescribeWorldItem(writer, defaultItem);
 
         auto describe = [&](const std::string& code, ESP::WorldESPItem& item) {
-            defaults["Importance"] = Encode(ESP::GetDefaultImportance(code));
+            defaults["AlwaysNamed"] = ESP::IsObjectiveItem(code);
             v.Object(code, defaults, [&item](Reader& v) { DescribeWorldItem(v, item); });
             if (v.apply)
                 item.outlineColor = defaultItem.outlineColor;
@@ -231,16 +227,6 @@ namespace
             for (auto& [code, item] : v.doc->items())
                 if (!ESP::espItemsMap.contains(code))
                     describe(code, defaultItem);
-    }
-
-    template <typename V>
-    void DescribeDeclutter(V& v, ESP::Declutter& settings)
-    {
-        v("ItemDots", settings.itemDots);
-        v("ItemDotDistance", settings.itemDotDistance);
-        v("Overlap", settings.overlap);
-        v("OutOfReach", settings.outOfReach);
-        v("AimDetails", settings.aimDetails);
     }
 
     template <typename V>
@@ -356,15 +342,18 @@ namespace
         v("FullHpReviveToggleKey", Player::fullHpReviveToggleKey);
 
         v("WorldESPToggleKey", ESP::worldESPToggleKey);
+        v("WorldESPDots", ESP::itemDots);
+        v("WorldESPDotDistance", ESP::itemDotDistance);
         v.Object("WorldESP", [](V& v) { DescribeWorldItems(v); });
 
         v.Object("EnemyESP", [](V& v) {
             v("ToggleKey", ESP::enemyESP.toggleKey);
+            v("OutOfReach", ESP::enemyESP.outOfReach);
+            v("AimDetails", ESP::enemyESP.aimDetails);
             v.Object("VisibleSection", [](V& v) { DescribeAgentSection(v, ESP::enemyESP.visibleSec); });
             v.Object("NonVisibleSection", [](V& v) { DescribeAgentSection(v, ESP::enemyESP.nonVisibleSec); });
         });
 
-        v.Object("Declutter", [](V& v) { DescribeDeclutter(v, ESP::declutter); });
         v("RevealKey", ESP::revealKey);
 
         v.Object("EnemyAimbot", [](V& v) { DescribeAimbot(v, Aimbot::settings); });
@@ -665,7 +654,9 @@ namespace Config
         {
             baseDir = fs::current_path();
             defaults = Snapshot();
-            ESP::declutter = { .itemDots = true, .overlap = ESP::Overlap::Combine, .outOfReach = ESP::OutOfReach::Dimmed, .aimDetails = true };
+            ESP::itemDots = true;
+            ESP::enemyESP.outOfReach = ESP::OutOfReach::Dimmed;
+            ESP::enemyESP.aimDetails = true;
             for (ESP::AgentESPSection* section : { &ESP::enemyESP.visibleSec, &ESP::enemyESP.nonVisibleSec })
             {
                 section->box.maxDistance = section->type.maxDistance = section->health.maxDistance = 25;

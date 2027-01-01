@@ -28,14 +28,6 @@ namespace Rooms
 
     // Follows the player
     void Update();
-    // Whether the player is in a level and its rooms are known
-    bool IsReady();
 
-    Location GetLocation(app::AIG_CourseNode* node);
-    Location GetLocation(app::pCourseNode node);
-    Location GetLocation(int room);
-    // Also finds the room of things that don't know it, or returns -1
-    int FindRoom(const app::Vector3& position);
-    // For everything that can be listed on a terminal
-    Location GetLocation(app::LG_GenericTerminalItem* item);
+    Location GetLocation(const app::AIG_CourseNode* node);
 }

@@ -7,8 +7,10 @@ namespace ESP
 
     KeyBindToggle worldESPToggleKey;
 
+    bool itemDots = false;
+    int itemDotDistance = 60;
+
     AgentESP enemyESP;
-    Declutter declutter;
 
     KeyBind revealKey;
     bool revealAll = false;
@@ -29,7 +31,7 @@ namespace ESP
         for (auto it = espItems.begin(); it != espItems.end(); ++it)
         {
             WorldESPItem* temp = new WorldESPItem();
-            temp->importance = GetDefaultImportance((*it).first);
+            temp->alwaysNamed = IsObjectiveItem((*it).first);
             espItemsMap.insert(std::pair<std::string, WorldESPItem*>((*it).first, temp));
 
             espItemsReverse.insert(std::pair<std::string, std::string>((*it).second, (*it).first));
@@ -44,16 +46,6 @@ namespace ESP
             if (itemCode == code)
                 return true;
         return false;
-    }
-
-    Importance GetDefaultImportance(const std::string& itemCode)
-    {
-        if (IsObjectiveItem(itemCode))
-            return Importance::High;
-        for (const char* code : { "Ammo Pack", "MediPack", "Tool Refill Pack", "Disinfection Pack", "Terminal" })
-            if (itemCode == code)
-                return Importance::Normal;
-        return espItems.contains(itemCode) ? Importance::Low : Importance::Normal; // artifacts and consumables
     }
 
     void UpdateInput()

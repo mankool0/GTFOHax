@@ -323,6 +323,34 @@ static void HelpMarker(const char* key)
     ImGui::EndTooltip();
 }
 
+static constexpr float FEATURE_VALUE_X = 250.0f;
+
+// A switch with its explanation. What belongs to it can follow in the same line, and is disabled while it's off.
+static void FeatureSwitch(const char* key, bool& enabled)
+{
+    ImGui::Checkbox(I18N::T(key), &enabled);
+    HelpMarker((std::string(key) + "_help").c_str());
+}
+
+static void FeatureSlider(const char* id, const char* formatKey, int& value, int min, int max, bool enabled)
+{
+    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SliderInt(id, &value, min, max, I18N::T(formatKey), ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
+}
+
+// The same without a switch: what follows is always available
+static void FeatureName(const char* key)
+{
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T(key));
+    HelpMarker((std::string(key) + "_help").c_str());
+    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
 static constexpr std::pair<const char*, ESP::EnemyPart ESP::AgentESPSection::*> ENEMY_PARTS[] = {
     { "esp_2d_boxes", &ESP::AgentESPSection::box },
     { "esp_healthbar", &ESP::AgentESPSection::healthBar },
@@ -371,6 +399,11 @@ static void SectionRow(const char* key, F renderSetting)
 static void RenderEnemySettings()
 {
     using Section = ESP::AgentESPSection;
+
+    FeatureName("esp_out_of_reach");
+    EnumCombo("##OutOfReach", ESP::enemyESP.outOfReach, { { "esp_out_of_reach_normal", ESP::OutOfReach::Normal },
+        { "esp_out_of_reach_dimmed", ESP::OutOfReach::Dimmed }, { "esp_out_of_reach_hidden", ESP::OutOfReach::Hidden } });
+    FeatureSwitch("esp_aim_details", ESP::enemyESP.aimDetails);
 
     if (BeginSectionTable("Basics"))
     {
@@ -429,28 +462,31 @@ static void RenderEnemySettings()
 
 static void RenderItemSettings()
 {
+    FeatureSwitch("esp_item_dots", ESP::itemDots);
+    FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", ESP::itemDotDistance, 10, 250, ESP::itemDots);
+
     static ImGuiTextFilter search;
     ImGui::SetNextItemWidth(205);
     if (ImGui::InputTextWithHint("##Search", I18N::T("esp_item_search"), search.InputBuf, IM_ARRAYSIZE(search.InputBuf)))
         search.Build();
     // For all items that were found
     ImGui::SameLine();
-    const bool showAll = ImGui::Button(I18N::T(search.IsActive() ? "esp_items_show_found" : "esp_items_show"));
+    const bool enableAll = ImGui::Button(I18N::T(search.IsActive() ? "esp_items_enable_found" : "esp_items_enable"));
     ImGui::SameLine();
-    const bool hideAll = ImGui::Button(I18N::T(search.IsActive() ? "esp_items_hide_found" : "esp_items_hide"));
+    const bool disableAll = ImGui::Button(I18N::T(search.IsActive() ? "esp_items_disable_found" : "esp_items_disable"));
 
     if (!ImGui::BeginTable("Items", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg))
         return;
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("Color");
     ImGui::TableSetupColumn("Distance", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-    ImGui::TableSetupColumn("Importance", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    ImGui::TableSetupColumn("AlwaysNamed");
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(2);
     ImGui::TextUnformatted(I18N::T("esp_render_distance"));
     ImGui::TableNextColumn();
-    ImGui::TextUnformatted(I18N::T("esp_importance"));
-    HelpMarker("esp_importance_help");
+    ImGui::TextUnformatted(I18N::T("esp_always_named"));
+    HelpMarker("esp_always_named_help");
 
     bool found = false;
     for (const auto& [name, code] : ESP::espItemsReverse)
@@ -459,8 +495,8 @@ static void RenderItemSettings()
             continue;
         found = true;
         ESP::WorldESPItem& item = *ESP::espItemsMap[code];
-        if (showAll || hideAll)
-            item.enabled = showAll;
+        if (enableAll || disableAll)
+            item.enabled = enableAll;
 
         ImGui::PushID(code.c_str());
         ImGui::TableNextRow();
@@ -473,55 +509,14 @@ static void RenderItemSettings()
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::SliderInt("##Distance", &item.renderDistance, 0, 500, "%d m");
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        EnumCombo("##Importance", item.importance, { { "esp_importance_low", ESP::Importance::Low }, { "esp_importance_normal", ESP::Importance::Normal },
-            { "esp_importance_high", ESP::Importance::High } });
+        ImGui::BeginDisabled(!ESP::itemDots);
+        ImGui::Checkbox("##AlwaysNamed", &item.alwaysNamed);
+        ImGui::EndDisabled();
         ImGui::PopID();
     }
     ImGui::EndTable();
     if (!found)
         ImGui::TextDisabled("%s", I18N::T("esp_items_none"));
-}
-
-static constexpr float FEATURE_VALUE_X = 250.0f;
-
-// A switch with its explanation. What belongs to it can follow in the same line, and is disabled while it's off.
-static void FeatureSwitch(const char* key, bool& enabled)
-{
-    ImGui::Checkbox(I18N::T(key), &enabled);
-    HelpMarker((std::string(key) + "_help").c_str());
-}
-
-static void FeatureSlider(const char* id, const char* formatKey, int& value, int min, int max, bool enabled)
-{
-    ImGui::SameLine(FEATURE_VALUE_X);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::BeginDisabled(!enabled);
-    ImGui::SliderInt(id, &value, min, max, I18N::T(formatKey), ImGuiSliderFlags_AlwaysClamp);
-    ImGui::EndDisabled();
-}
-
-// The same without a switch: what follows is always available
-static void FeatureName(const char* key)
-{
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(I18N::T(key));
-    HelpMarker((std::string(key) + "_help").c_str());
-    ImGui::SameLine(FEATURE_VALUE_X);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-}
-
-static void RenderDeclutter(ESP::Declutter& settings)
-{
-    FeatureName("esp_overlap");
-    EnumCombo("##Overlap", settings.overlap, { { "esp_overlap_normal", ESP::Overlap::Normal }, { "esp_overlap_move", ESP::Overlap::MoveApart },
-        { "esp_overlap_combine", ESP::Overlap::Combine } });
-    FeatureName("esp_out_of_reach");
-    EnumCombo("##OutOfReach", settings.outOfReach, { { "esp_out_of_reach_normal", ESP::OutOfReach::Normal },
-        { "esp_out_of_reach_dimmed", ESP::OutOfReach::Dimmed }, { "esp_out_of_reach_hidden", ESP::OutOfReach::Hidden } });
-    FeatureSwitch("esp_item_dots", settings.itemDots);
-    FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", settings.itemDotDistance, 10, 250, settings.itemDots);
-    FeatureSwitch("esp_aim_details", settings.aimDetails);
 }
 
 void RenderTabESP()
@@ -556,13 +551,6 @@ void RenderTabESP()
     {
         ImGui::PushID("Items");
         RenderItemSettings();
-        ImGui::PopID();
-    }
-
-    if (ImGui::CollapsingHeader(I18N::T("esp_declutter")))
-    {
-        ImGui::PushID("Declutter");
-        RenderDeclutter(ESP::declutter);
         ImGui::PopID();
     }
 }
@@ -827,28 +815,33 @@ static std::string FormatText(const char* key, const std::string& arg)
     return Config::Format({ key, { arg } });
 }
 
-// The menu's popups and the messages over the game share one look: square windows like the menu's, but larger and
-// growing with the screen, because they have to be readable at a glance. All their sizes are multiples of a unit.
+// The menu's popups and the messages over the game share one look: square windows with text as large as the menu's. All
+// their sizes are multiples of a unit.
 constexpr ImU32 TEXT_MAIN = IM_COL32_WHITE;
 constexpr ImU32 TEXT_SECONDARY = IM_COL32(190, 190, 190, 255);
 constexpr ImU32 TEXT_WARNING = IM_COL32(255, 176, 46, 255);
 constexpr ImU32 TEXT_ERROR = IM_COL32(255, 128, 112, 255);
 
-static float PopupUnit()
+// How much of the font size an upper case letter fills. It differs a lot between the fonts we can have.
+static float GetCapHeight(ImFont* font)
 {
-    return std::round(std::clamp(ImGui::GetIO().DisplaySize.y * 0.0175f, 15.0f, 40.0f));
+    const ImFontGlyph* glyph = font->GetFontBaked(100.0f)->FindGlyph('H');
+    const float height = (glyph->Y1 - glyph->Y0) / 100.0f;
+    return height > 0.3f && height < 1.0f ? height : 0.6f;
 }
 
-// Letters fill a different part of the font size in every font that G::espFont can be. This makes them equally large.
+static constexpr float UNIT_CAP_HEIGHT = 0.72f;
+
+static float PopupUnit()
+{
+    static const float unit = std::round(G::defaultFont->LegacySize * GetCapHeight(G::defaultFont) / UNIT_CAP_HEIGHT);
+    return unit;
+}
+
 static float PopupFontSize(float unit)
 {
-    static const float capHeight = []
-    {
-        const ImFontGlyph* glyph = G::espFont->GetFontBaked(100.0f)->FindGlyph('H');
-        const float height = (glyph->Y1 - glyph->Y0) / 100.0f;
-        return height > 0.3f && height < 1.0f ? height : 0.6f;
-    }();
-    return std::round(unit * 0.72f / capHeight);
+    static const float capHeight = GetCapHeight(G::espFont);
+    return std::round(unit * UNIT_CAP_HEIGHT / capHeight);
 }
 
 static float TextWidth(const std::string& text)
