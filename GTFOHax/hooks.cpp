@@ -943,8 +943,8 @@ void Hooks::InitHooks()
         auto blockName = il2cppi_to_string(block->fields._._name_k__BackingField);
         auto blockPersID = block->fields._._persistentID_k__BackingField;
         if (blockName == "Striker_Boss" || blockName == "Cocoon"
-            || blockName == "Squidward" || blockName == "SquidBoss_Big" 
-            || blockName == "SquidBoss Big Complex" || blockName == "SquidBoss VS")
+            || blockName == "Squidward" || blockName == "SquidBoss_Big"
+            || blockName == "SquidBoss_Big_Complex" || blockName == "SquidBoss_VS")
         {
             continue; //Ignore enemies that can't be spawned
         }
