@@ -460,15 +460,15 @@ namespace
     // With the settings of this section
     EnemyParts GetParts(const Entry& entry, const ESP::AgentESPSection& section)
     {
-        const float distance = ShowsAllDetails(entry) ? 0.0f : entry.distance;
+        const float distance = ESP::revealAll || ShowsAllDetails(entry) ? 0.0f : entry.distance;
         EnemyParts parts;
         parts.box = section.box.IsShownAt(distance);
         parts.healthBar = section.healthBar.IsShownAt(distance);
         parts.skeleton = section.skeleton.IsShownAt(distance);
-        parts.name = ESP::revealAll ? section.name.enabled : section.name.IsShownAt(distance);
+        parts.name = section.name.IsShownAt(distance);
         parts.type = section.type.IsShownAt(distance);
         parts.health = section.health.IsShownAt(distance);
-        parts.distance = ESP::revealAll ? section.distance.enabled : section.distance.IsShownAt(distance);
+        parts.distance = section.distance.IsShownAt(distance);
         return parts;
     }
 
