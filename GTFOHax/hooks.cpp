@@ -3,6 +3,7 @@
 #include "hacks/player.h"
 #include "framework/helpers.h"
 #include "hacks/esp.h"
+#include "hacks/esp_render.h"
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
 
@@ -20,6 +21,7 @@
 #include "utils/math.h"
 #include "hacks/aimbot.h"
 #include "i18n/i18n.h"
+#include "config/config.h"
 
 #include "MinHook.h"
 
@@ -1640,8 +1642,10 @@ void Hooks::hkLG_HSU_Setup(app::LG_HSU* __this, MethodInfo* method)
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_HSU*, MethodInfo*)>(hooks["LG_HSU_Setup"]);
     fpOFunc(__this, method);
 
+    // The game sets up the one that is the objective twice
     G::worldHSUMtx.lock();
-    ESP::worldHSUItems.push_back(ESP::WorldHSUItem(__this));
+    if (std::none_of(ESP::worldHSUItems.begin(), ESP::worldHSUItems.end(), [__this](const ESP::WorldHSUItem& item) { return item.hsuItem == __this; }))
+        ESP::worldHSUItems.push_back(ESP::WorldHSUItem(__this));
     G::worldHSUMtx.unlock();
     return;
 }
@@ -1839,10 +1843,10 @@ static void CaptureCamera()
     G::cameraFov = app::Camera_get_fieldOfView(G::mainCamera, NULL);
     G::cameraAspect = app::Camera_get_aspect(G::mainCamera, NULL);
 
-    std::lock_guard<std::mutex> lock(G::matrixMtx);
     G::w2CamMatrix = app::Camera_get_worldToCameraMatrix(G::mainCamera, NULL);
     G::projMatrix = app::Camera_get_projectionMatrix(G::mainCamera, NULL);
     G::viewMatrix = Math::MatrixMult(G::projMatrix, G::w2CamMatrix);
+    Enemy::CaptureRenderFrame(G::viewMatrix);
 }
 
 void Hooks::hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method)
@@ -1977,6 +1981,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
         fullBrightLight = nullptr;
     }
 
+    Rooms::Update();
     RefreshWorldVec(ESP::worldItems, G::worldItemsMtx);
     RefreshWorldVec(ESP::worldArtifacts, G::worldArtifMtx);
     RefreshWorldVec(ESP::worldCarryItems, G::worldCarryMtx);
@@ -2333,6 +2338,7 @@ static void OnMenuToggled(bool newShowMenu)
     g_cursorSyncNeeded.store(true, std::memory_order_release);
     if (!newShowMenu)
     {
+        CloseMenuPopups();
         g_pendingReleaseCapture.store(true, std::memory_order_release);
         if (G::windowHwnd)
             PostMessageW(G::windowHwnd, WM_NULL, 0, 0);
@@ -2351,25 +2357,35 @@ static void BuildImGuiFrame()
     {
         RenderWatermark();
         RenderESP();
+        RenderToast();
 
-        if (G::menuKey.isPressed())
+        // Typing a save name must not press hotkeys, and Delete would even unload the mod
+        if (!ImGui::GetIO().WantTextInput)
         {
-            G::showMenu = !G::showMenu;
-            OnMenuToggled(G::showMenu);
-        }
-        if (G::unloadKey.isPressed())
-        {
-            if (G::showMenu)
+            if (G::menuKey.isPressed())
             {
-                G::showMenu = false;
-                OnMenuToggled(false);
+                G::showMenu = !G::showMenu;
+                OnMenuToggled(G::showMenu);
             }
-            G::running = false;
         }
+        // They have to be answered first. The next save key would even change what "Save and Switch" is about.
+        if (!ImGui::GetIO().WantTextInput && !IsMenuPopupOpen())
+        {
+            if (G::unloadKey.isPressed())
+            {
+                if (G::showMenu)
+                {
+                    G::showMenu = false;
+                    OnMenuToggled(false);
+                }
+                G::running = false;
+            }
 
-        Player::UpdateInput();
-        ESP::UpdateInput();
-        Aimbot::UpdateInput();
+            Player::UpdateInput();
+            ESP::UpdateInput();
+            Aimbot::UpdateInput();
+            Config::UpdateInput();
+        }
 
         if (G::showMenu)
             DrawMenu();

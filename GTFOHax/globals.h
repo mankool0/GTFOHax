@@ -51,7 +51,6 @@ namespace G {
     extern std::mutex worldBulkheadMtx;
     extern std::mutex imguiMtx;
     extern std::mutex enemyAimMtx;
-    extern std::mutex matrixMtx;
 
     // Held shared by RenderESP and the enemy refresh thread while they read level objects (only if inLevel),
     // and exclusively to clear inLevel. See hkGameStateManager_ChangeState.
@@ -75,8 +74,12 @@ namespace G {
     extern bool inLevel;
     extern float cameraFov;
     extern float cameraAspect;
+    // The resolution of the game. The window can be larger, so don't draw with it.
     extern int32_t screenHeight;
     extern int32_t screenWidth;
+    // Where the picture of the game is in the window, for drawing. Only valid while the ESP is drawn.
+    extern ImVec2 viewPos;
+    extern ImVec2 viewSize;
 
     extern ImFont* defaultFont;
     extern ImFont* espFont;

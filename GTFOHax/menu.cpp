@@ -6,13 +6,15 @@
 #include "hacks/aimbot.h"
 #include "config/config.h"
 #include "ui.h"
+#include "imgui_internal.h"
 #include "i18n/i18n.h"
 #include <algorithm>
 #include <iostream>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <cmath>
 #include <helpers.h>
-#include "utils/math.h"
 
 // Use functions instead of static arrays to support dynamic translation
 const char* GetTab(int index) {
@@ -25,22 +27,6 @@ const char* GetCorner(int index) {
     const char* keys[] = {"corner_top_left", "corner_top_right", "corner_bottom_left", "corner_bottom_right"};
     if (index >= 0 && index < 4) return I18N::T(keys[index]);
     return "";
-}
-
-ImVec2 RenderESPText(ImVec2 drawPos, ImU32 color, ImU32 outlineColor, std::string text, bool centered = true, bool swapHeight = false)
-{
-    ImGui::PushFont(G::espFont);
-    ImVec2 textSize = ImGui::CalcTextSize(text.c_str());
-    float horizOffset = centered ? textSize.x / 2 : 0.0f;
-    float vertOffset = swapHeight ? textSize.y : 0.0f;
-    ImGui::GetBackgroundDrawList()->AddText(ImVec2(drawPos.x - horizOffset + 1, drawPos.y - vertOffset + 1), outlineColor, text.c_str());
-    ImGui::GetBackgroundDrawList()->AddText(ImVec2(drawPos.x - horizOffset - 1, drawPos.y - vertOffset - 1), outlineColor, text.c_str());
-    ImGui::GetBackgroundDrawList()->AddText(ImVec2(drawPos.x - horizOffset + 1, drawPos.y - vertOffset - 1), outlineColor, text.c_str());
-    ImGui::GetBackgroundDrawList()->AddText(ImVec2(drawPos.x - horizOffset - 1, drawPos.y - vertOffset + 1), outlineColor, text.c_str());
-    ImGui::GetBackgroundDrawList()->AddText(ImVec2(drawPos.x - horizOffset, drawPos.y - vertOffset), color, text.c_str());
-    ImGui::PopFont();
-
-    return textSize;
 }
 
 void RenderWatermark()
@@ -290,150 +276,282 @@ void RenderTabPlayer()
     ImGui::PopID();
 }
 
-void RenderAgentESPSection(ESP::AgentESPSection& section)
+// A slider below its name
+static void NamedSlider(const char* key, int* value, int min, int max, const char* format = "%d")
 {
-    // Store concatenated strings in local variables to avoid use-after-free with temporaries
-    const std::string& type = section.type;
-    
-    std::string enabledLabel = std::string(I18N::T("esp_enabled")) + "##EnemyCheckbox" + type;
-    ImGui::Checkbox(enabledLabel.c_str(), &section.show);
+    ImGui::Text("%s", I18N::T(key));
+    ImGui::SetNextItemWidth(-21);
+    ImGui::SliderInt((std::string("##") + key).c_str(), value, min, max, format);
+}
 
-    if (ImGui::TreeNode(I18N::T("esp_boxes")))
+static void NamedSlider(const char* key, float* value, float min, float max, const char* format)
+{
+    ImGui::Text("%s", I18N::T(key));
+    ImGui::SetNextItemWidth(-21);
+    ImGui::SliderFloat((std::string("##") + key).c_str(), value, min, max, format);
+}
+
+static void ColorButton(const char* id, ImVec4& color)
+{
+    ImGui::ColorEdit4(id, (float*)&color, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+}
+
+template <typename T>
+static void EnumCombo(const char* id, T& value, std::initializer_list<std::pair<const char*, T>> choices)
+{
+    const char* current = "";
+    for (const auto& [key, choice] : choices)
+        if (choice == value)
+            current = I18N::T(key);
+    if (!ImGui::BeginCombo(id, current))
+        return;
+    for (const auto& [key, choice] : choices)
+        if (ImGui::Selectable(I18N::T(key), choice == value))
+            value = choice;
+    ImGui::EndCombo();
+}
+
+static void HelpMarker(const char* key)
+{
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    if (!ImGui::BeginItemTooltip())
+        return;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
+    ImGui::TextUnformatted(I18N::T(key));
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
+static constexpr float FEATURE_VALUE_X = 250.0f;
+
+// A switch with its explanation. What belongs to it can follow in the same line, and is disabled while it's off.
+static void FeatureSwitch(const char* key, bool& enabled)
+{
+    ImGui::Checkbox(I18N::T(key), &enabled);
+    HelpMarker((std::string(key) + "_help").c_str());
+}
+
+static void FeatureSlider(const char* id, const char* formatKey, int& value, int min, int max, bool enabled)
+{
+    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SliderInt(id, &value, min, max, I18N::T(formatKey), ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
+}
+
+// The same without a switch: what follows is always available
+static void FeatureName(const char* key)
+{
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T(key));
+    HelpMarker((std::string(key) + "_help").c_str());
+    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+static constexpr std::pair<const char*, ESP::EnemyPart ESP::AgentESPSection::*> ENEMY_PARTS[] = {
+    { "esp_2d_boxes", &ESP::AgentESPSection::box },
+    { "esp_healthbar", &ESP::AgentESPSection::healthBar },
+    { "esp_skeleton", &ESP::AgentESPSection::skeleton },
+    { "esp_name", &ESP::AgentESPSection::name },
+    { "esp_type", &ESP::AgentESPSection::type },
+    { "esp_health", &ESP::AgentESPSection::health },
+    { "esp_distance", &ESP::AgentESPSection::distance },
+};
+
+// A table with the settings of visible enemies next to those of the others
+static bool BeginSectionTable(const char* id)
+{
+    if (!ImGui::BeginTable(id, 3, ImGuiTableFlags_SizingStretchSame))
+        return false;
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 140.0f);
+    ImGui::TableSetupColumn("Visible");
+    ImGui::TableSetupColumn("NonVisible");
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(1);
+    ImGui::TextUnformatted(I18N::T("esp_visible"));
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(I18N::T("esp_non_visible"));
+    return true;
+}
+
+template <typename F>
+static void SectionRow(const char* key, F renderSetting)
+{
+    ImGui::PushID(key);
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T(key));
+    for (ESP::AgentESPSection* section : { &ESP::enemyESP.visibleSec, &ESP::enemyESP.nonVisibleSec })
     {
-        std::string boxesLabel = std::string(I18N::T("esp_2d_boxes")) + "##Enemy" + type;
-        std::string boxesColorId = "##EnemyBoxesColor" + type;
-        ImGui::Checkbox(boxesLabel.c_str(), &section.showBoxes);
-        ImGui::SameLine();
-        ImGui::ColorEdit4(boxesColorId.c_str(), (float*)&section.boxesColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-        section.boxesOutlineColor.w = section.boxesColor.w;
+        ImGui::TableNextColumn();
+        ImGui::PushID(section);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        renderSetting(*section);
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+}
 
-        std::string healthBarLabel = std::string(I18N::T("esp_healthbar")) + "##Enemy" + type;
-        std::string healthBarThicknessId = "##SliderEnemyHealthBarThickness" + type;
-        ImGui::Checkbox(healthBarLabel.c_str(), &section.showHealthBar);
-        ImGui::Text(I18N::T("esp_bar_thickness"));
-        ImGui::PushItemWidth(-21);
-        ImGui::SliderInt(healthBarThicknessId.c_str(), &section.healthBarThickness, 1, 20);
+static void RenderEnemySettings()
+{
+    using Section = ESP::AgentESPSection;
 
-        std::string healthBarTextLabel = std::string(I18N::T("esp_healthbar_text")) + "##Enemy" + type;
-        std::string healthBarTextColorId = "##EnemyHealthBarTextColor" + type;
-        std::string healthBarFullTextLabel = std::string(I18N::T("esp_healthbar_full_text")) + "##Enemy" + type;
-        ImGui::Checkbox(healthBarTextLabel.c_str(), &section.healthBarText);
-        ImGui::SameLine();
-        ImGui::ColorEdit4(healthBarTextColorId.c_str(), (float*)&section.healthBarTextColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-        section.healthBarTextOutlineColor.w = section.healthBarTextColor.w;
-        ImGui::Checkbox(healthBarFullTextLabel.c_str(), &section.healthBarTextFull);
-        
-        ImGui::TreePop();
+    FeatureName("esp_out_of_reach");
+    EnumCombo("##OutOfReach", ESP::enemyESP.outOfReach, { { "esp_out_of_reach_normal", ESP::OutOfReach::Normal },
+        { "esp_out_of_reach_dimmed", ESP::OutOfReach::Dimmed }, { "esp_out_of_reach_hidden", ESP::OutOfReach::Hidden } });
+    FeatureSwitch("esp_aim_details", ESP::enemyESP.aimDetails);
+
+    if (BeginSectionTable("Basics"))
+    {
+        SectionRow("esp_show", [](Section& section) { ImGui::Checkbox("##Show", &section.show); });
+        SectionRow("esp_texts", [](Section& section) { ImGui::Checkbox("##Texts", &section.showInfo); });
+        SectionRow("esp_render_distance", [](Section& section) { ImGui::SliderInt("##Distance", &section.renderDistance, 0, 500, "%d m"); });
+        // Each of them with how far away it's shown
+        for (const auto& [key, part] : ENEMY_PARTS)
+            SectionRow(key, [part = part](Section& section) {
+                ESP::EnemyPart& settings = section.*part;
+                ImGui::Checkbox("##Shown", &settings.enabled);
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::BeginDisabled(!settings.enabled);
+                // It can't be more than the distance of the enemies, and stays at the end when that one is changed
+                int distance = (std::min)(settings.maxDistance, section.renderDistance);
+                const bool isMax = distance >= section.renderDistance;
+                if (ImGui::SliderInt("##Distance", &distance, 0, section.renderDistance, isMax ? I18N::T("esp_no_limit") : "%d m", ImGuiSliderFlags_AlwaysClamp))
+                    settings.maxDistance = distance >= section.renderDistance ? ESP::EnemyPart::NO_LIMIT : distance;
+                ImGui::EndDisabled();
+            });
+        ImGui::EndTable();
     }
 
-    if (ImGui::TreeNode(I18N::T("esp_enemy_info")))
+    if (ImGui::TreeNode(I18N::T("esp_colors_and_lines")))
     {
-        std::string infoEnabledLabel = std::string(I18N::T("esp_enabled")) + "##EnemyInfo" + type;
-        std::string textColorId = "##EnemyTextColor" + type;
-        ImGui::Checkbox(infoEnabledLabel.c_str(), &section.showInfo);
-        ImGui::SameLine();
-        ImGui::ColorEdit4(textColorId.c_str(), (float*)&section.textColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-        section.textOutlineColor.w = section.textColor.w;
-                
-        std::string nameLabel = std::string(I18N::T("esp_name")) + "##EnemyName" + type;
-        std::string typeLabel = std::string(I18N::T("esp_type")) + "##EnemyType" + type;
-        std::string healthLabel = std::string(I18N::T("esp_health")) + "##EnemyHealth" + type;
-        std::string distanceLabel = std::string(I18N::T("esp_distance")) + "##EnemyDistance" + type;
-        ImGui::Checkbox(nameLabel.c_str(), &section.showName);
-        ImGui::Checkbox(typeLabel.c_str(), &section.showType);
-        ImGui::Checkbox(healthLabel.c_str(), &section.showHealth);
-        ImGui::Checkbox(distanceLabel.c_str(), &section.showDistance);
-
+        if (BeginSectionTable("Colors"))
+        {
+            SectionRow("esp_texts", [](Section& section) {
+                ColorButton("##Color", section.textColor);
+                section.textOutlineColor.w = section.textColor.w;
+            });
+            SectionRow("esp_2d_boxes", [](Section& section) {
+                ColorButton("##Color", section.boxesColor);
+                section.boxesOutlineColor.w = section.boxesColor.w;
+            });
+            SectionRow("esp_skeleton", [](Section& section) { ColorButton("##Color", section.skeletonColor); });
+            SectionRow("esp_line_thickness", [](Section& section) { ImGui::SliderFloat("##Thickness", &section.skeletonThickness, 0.0f, 10.0f, "%.1f"); });
+            SectionRow("esp_bar_thickness", [](Section& section) { ImGui::SliderInt("##Thickness", &section.healthBarThickness, 1, 20); });
+            SectionRow("esp_healthbar_text", [](Section& section) {
+                ImGui::Checkbox("##Shown", &section.healthBarText);
+                ImGui::SameLine();
+                ColorButton("##Color", section.healthBarTextColor);
+                section.healthBarTextOutlineColor.w = section.healthBarTextColor.w;
+            });
+            SectionRow("esp_healthbar_full_text", [](Section& section) {
+                ImGui::BeginDisabled(!section.healthBarText);
+                ImGui::Checkbox("##Full", &section.healthBarTextFull);
+                ImGui::EndDisabled();
+            });
+            ImGui::EndTable();
+        }
         ImGui::TreePop();
     }
+}
 
-    if (ImGui::TreeNode(I18N::T("esp_skeleton")))
+static void RenderItemSettings()
+{
+    FeatureSwitch("esp_item_dots", ESP::itemDots);
+    FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", ESP::itemDotDistance, 10, 250, ESP::itemDots);
+
+    static ImGuiTextFilter search;
+    ImGui::SetNextItemWidth(205);
+    if (ImGui::InputTextWithHint("##Search", I18N::T("esp_item_search"), search.InputBuf, IM_ARRAYSIZE(search.InputBuf)))
+        search.Build();
+    // For all items that were found
+    ImGui::SameLine();
+    const bool enableAll = ImGui::Button(I18N::T(search.IsActive() ? "esp_items_enable_found" : "esp_items_enable"));
+    ImGui::SameLine();
+    const bool disableAll = ImGui::Button(I18N::T(search.IsActive() ? "esp_items_disable_found" : "esp_items_disable"));
+
+    if (!ImGui::BeginTable("Items", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg))
+        return;
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Color");
+    ImGui::TableSetupColumn("Distance", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    ImGui::TableSetupColumn("AlwaysNamed");
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(2);
+    ImGui::TextUnformatted(I18N::T("esp_render_distance"));
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(I18N::T("esp_always_named"));
+    HelpMarker("esp_always_named_help");
+
+    bool found = false;
+    for (const auto& [name, code] : ESP::espItemsReverse)
     {
-        std::string skeletonEnabledLabel = std::string(I18N::T("esp_enabled")) + "##EnemySkeleton" + type;
-        std::string skeletonColorId = "##EnemySkeletonColor" + type;
-        std::string skeletonDistanceId = "##SliderEnemySkeletonDistance" + type;
-        std::string skeletonThicknessId = "##SliderEnemySkeletonThickness" + type;
-        ImGui::Checkbox(skeletonEnabledLabel.c_str(), &section.showSkeleton);
-        ImGui::SameLine();
-        ImGui::ColorEdit4(skeletonColorId.c_str(), (float*)&section.skeletonColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+        if (!search.PassFilter(name.c_str()))
+            continue;
+        found = true;
+        ESP::WorldESPItem& item = *ESP::espItemsMap[code];
+        if (enableAll || disableAll)
+            item.enabled = enableAll;
 
-        ImGui::Text(I18N::T("esp_render_distance"));
-        ImGui::PushItemWidth(-21);
-        ImGui::SliderInt(skeletonDistanceId.c_str(), &section.skeletonRenderDistance, 0, 500);
-
-        ImGui::Text(I18N::T("esp_line_thickness"));
-        ImGui::PushItemWidth(-21);
-        ImGui::SliderFloat(skeletonThicknessId.c_str(), &section.skeletonThickness, 0.0f, 10.0f);
-
-        ImGui::TreePop();
+        ImGui::PushID(code.c_str());
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Checkbox(name.c_str(), &item.enabled);
+        ImGui::TableNextColumn();
+        ColorButton("##Color", item.renderColor);
+        item.outlineColor.w = item.renderColor.w;
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SliderInt("##Distance", &item.renderDistance, 0, 500, "%d m");
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!ESP::itemDots);
+        ImGui::Checkbox("##AlwaysNamed", &item.alwaysNamed);
+        ImGui::EndDisabled();
+        ImGui::PopID();
     }
-
-    ImGui::Text(I18N::T("esp_render_distance"));
-    ImGui::PushItemWidth(-21);
-    std::string renderDistanceId = "##SliderEnemyDistance" + type;
-    ImGui::SliderInt(renderDistanceId.c_str(), &section.renderDistance, 0, 500);
+    ImGui::EndTable();
+    if (!found)
+        ImGui::TextDisabled("%s", I18N::T("esp_items_none"));
 }
 
 void RenderTabESP()
 {
-    ImGui::Checkbox(I18N::T("esp_world_esp"), &ESP::worldESPToggleKey.toggledOn);
+    for (const auto& [key, toggle] : { std::pair("esp_enemy_esp", &ESP::enemyESP.toggleKey), std::pair("esp_world_esp", &ESP::worldESPToggleKey) })
+    {
+        ImGui::PushID(key);
+        ImGui::Checkbox(I18N::T(key), &toggle->toggledOn);
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(205);
+        ImGui::Hotkey("", *toggle);
+        ImGui::PopID();
+    }
+
+    ImGui::PushID("Reveal");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T("esp_reveal_key"));
+    HelpMarker("esp_reveal_help");
     ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("WorldESPHotkey");
-    ImGui::Hotkey("", ESP::worldESPToggleKey);
+    ImGui::SetCursorPosX(205);
+    ImGui::Hotkey("", ESP::revealKey);
     ImGui::PopID();
 
-    ImGui::Checkbox(I18N::T("esp_enemy_esp"), &ESP::enemyESP.toggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("EnemyESPHotkey");
-    ImGui::Hotkey("", ESP::enemyESP.toggleKey);
-    ImGui::PopID();
+    if (ImGui::CollapsingHeader(I18N::T("esp_enemy")))
+    {
+        ImGui::PushID("Enemies");
+        RenderEnemySettings();
+        ImGui::PopID();
+    }
 
     if (ImGui::CollapsingHeader(I18N::T("esp_world")))
     {
-        ImGui::SetCursorPosX(205);
-        ImGui::Text(I18N::T("esp_render_distance"));
-
-        
-        for (auto it = ESP::espItemsReverse.begin(); it != ESP::espItemsReverse.end(); ++it)
-        {
-            std::string name = (*it).first;
-            std::string code = (*it).second;
-            ESP::WorldESPItem* itemSetting = ESP::espItemsMap[code];
-            ImGui::Text(name.c_str());
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(177);
-            ImGui::Checkbox(("##Checkbox" + name).c_str(), &itemSetting->enabled);
-            ImGui::SameLine();
-            ImGui::PushItemWidth(-25);
-            ImGui::SliderInt(("##Slider" + name).c_str(), &itemSetting->renderDistance, 0, 500);
-            ImGui::SameLine();
-            ImGui::ColorEdit4(("##Color" + name).c_str(), (float*)&itemSetting->renderColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-            itemSetting->outlineColor.w = itemSetting->renderColor.w;
-        }
-    }
-    
-    if (ImGui::CollapsingHeader(I18N::T("esp_enemy")))
-    {
-        // TODO: Add options to show different enemy types:
-        //Weakling = 0x00000000,
-        //Standard = 0x00000001,
-        //Special = 0x00000002,
-        //MiniBoss = 0x00000003,
-        //Boss = 0x00000004,
-
-        if (ImGui::TreeNode(I18N::T("esp_visible")))
-        {
-            RenderAgentESPSection(ESP::enemyESP.visibleSec);
-            ImGui::TreePop();
-        }
-
-        if (ImGui::TreeNode(I18N::T("esp_non_visible")))
-        {
-            RenderAgentESPSection(ESP::enemyESP.nonVisibleSec);
-            ImGui::TreePop();
-        }
+        ImGui::PushID("Items");
+        RenderItemSettings();
+        ImGui::PopID();
     }
 }
 
@@ -678,622 +796,639 @@ void RenderTabMisc()
         Enemy::SpawnEnemy(Enemy::enemyIDs[Enemy::enemyNames[selectedIndex]], app::AgentMode__Enum::Hibernate); // TODO: Fix map issue
 }
 
-void RenderTabConfig()
+enum class ConfigDialog
 {
+    None,
+    New,
+    Duplicate,
+    Rename,
+    Delete,
+    Switch, // the active save has unsaved changes
+};
+
+static ConfigDialog configDialog = ConfigDialog::None;
+static std::string configDialogSave; // the save it's about
+static std::string selectedSave;
+
+static std::string FormatText(const char* key, const std::string& arg)
+{
+    return Config::Format({ key, { arg } });
+}
+
+// The menu's popups and the messages over the game share one look: square windows with text as large as the menu's. All
+// their sizes are multiples of a unit.
+constexpr ImU32 TEXT_MAIN = IM_COL32_WHITE;
+constexpr ImU32 TEXT_SECONDARY = IM_COL32(190, 190, 190, 255);
+constexpr ImU32 TEXT_WARNING = IM_COL32(255, 176, 46, 255);
+constexpr ImU32 TEXT_ERROR = IM_COL32(255, 128, 112, 255);
+
+// How much of the font size an upper case letter fills. It differs a lot between the fonts we can have.
+static float GetCapHeight(ImFont* font)
+{
+    const ImFontGlyph* glyph = font->GetFontBaked(100.0f)->FindGlyph('H');
+    const float height = (glyph->Y1 - glyph->Y0) / 100.0f;
+    return height > 0.3f && height < 1.0f ? height : 0.6f;
+}
+
+static constexpr float UNIT_CAP_HEIGHT = 0.72f;
+
+static float PopupUnit()
+{
+    static const float unit = std::round(G::defaultFont->LegacySize * GetCapHeight(G::defaultFont) / UNIT_CAP_HEIGHT);
+    return unit;
+}
+
+static float PopupFontSize(float unit)
+{
+    static const float capHeight = GetCapHeight(G::espFont);
+    return std::round(unit * UNIT_CAP_HEIGHT / capHeight);
+}
+
+static float TextWidth(const std::string& text)
+{
+    return ImGui::CalcTextSize(text.c_str()).x;
+}
+
+// ImGui also wraps after punctuation, which would split file names. This only does that to words that are longer than
+// a line, like Chinese sentences.
+static std::vector<std::string> WrapText(const std::string& text, float width)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    size_t start = 0;
+    while (start < text.size())
+    {
+        const size_t end = (std::min)(text.find(' ', start + 1), text.size()); // the word includes the space before it
+        std::string word = text.substr(start, end - start);
+        start = end;
+        if (TextWidth(line + word) <= width)
+        {
+            line += word;
+            continue;
+        }
+        if (!line.empty() && TextWidth(word) <= width)
+        {
+            lines.push_back(line);
+            line = word.substr((std::min)(word.find_first_not_of(' '), word.size()));
+            continue;
+        }
+        line += word;
+        while (TextWidth(line) > width)
+        {
+            const char* begin = line.c_str();
+            const size_t fits = ImGui::GetFont()->CalcWordWrapPosition(ImGui::GetFontSize(), begin, begin + line.size(), width) - begin;
+            if (fits == 0 || fits >= line.size())
+                break;
+            lines.push_back(line.substr(0, fits));
+            line.erase(0, fits);
+        }
+    }
+    lines.push_back(line);
+    return lines;
+}
+
+static void Gap(float height)
+{
+    ImGui::Dummy(ImVec2(0.0f, std::round(height)));
+}
+
+static void PopupText(const std::string& text, ImU32 color = TEXT_MAIN)
+{
+    const float fontSize = ImGui::GetFontSize();
+    const float lineGap = (std::max)(0.0f, std::round(PopupUnit() * 1.45f - fontSize));
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    bool first = true;
+    for (const std::string& line : WrapText(text, ImGui::GetContentRegionAvail().x))
+    {
+        if (!first)
+            Gap(lineGap);
+        first = false;
+        ImGui::TextUnformatted(line.c_str());
+    }
+    ImGui::PopStyleColor();
+}
+
+enum class ButtonStyle
+{
+    Primary,
+    Secondary,
+    Destructive,
+};
+
+struct PopupButton
+{
+    const char* label;
+    ButtonStyle style;
+    bool enabled = true;
+};
+
+// A row at the bottom right, with the main action last. Returns the index of the clicked one, or -1.
+static int PopupButtons(std::initializer_list<PopupButton> buttons)
+{
+    const float unit = PopupUnit();
+    const float gap = std::round(unit * 0.5f);
+    const float available = ImGui::GetContentRegionAvail().x;
+    float total = gap * (buttons.size() - 1);
+    for (const PopupButton& button : buttons)
+        total += std::round((std::max)(unit * 5.5f, TextWidth(button.label) + unit * 1.8f));
+    // Long labels can get narrower paddings
+    const float shrink = (std::max)(0.0f, std::ceil((total - available) / buttons.size()));
+
+    Gap(unit * 1.25f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(0.0f, available - total));
+
+    int clicked = -1;
+    int index = 0;
+    for (const PopupButton& button : buttons)
+    {
+        if (index > 0)
+            ImGui::SameLine(0.0f, gap);
+        switch (button.style)
+        {
+        case ButtonStyle::Primary:
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(41, 98, 176, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(52, 116, 204, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(33, 82, 150, 255));
+            break;
+        case ButtonStyle::Secondary:
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 255, 255, 26));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 46));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 60));
+            break;
+        case ButtonStyle::Destructive:
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(153, 61, 61, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(179, 71, 71, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(128, 48, 48, 255));
+            break;
+        }
+        ImGui::BeginDisabled(!button.enabled);
+        const float width = std::round((std::max)(unit * 5.5f, TextWidth(button.label) + unit * 1.8f)) - shrink;
+        if (ImGui::Button(button.label, ImVec2(width, std::round(unit * 2.1f))))
+            clicked = index;
+        ImGui::EndDisabled();
+        ImGui::PopStyleColor(3);
+        index++;
+    }
+    return clicked;
+}
+
+static double popupOpenTime = 0.0;
+
+static bool IsConfirmKeyPressed()
+{
+    return !ImGui::IsWindowAppearing() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+}
+
+static bool IsCancelKeyPressed()
+{
+    return !ImGui::IsWindowAppearing() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
+static void PopPopupStyle()
+{
+    ImGui::PopStyleVar(5);
+    ImGui::PopStyleColor(3);
+    ImGui::PopFont();
+}
+
+static bool BeginMenuPopup(const char* title, const char* id)
+{
+    const std::string name = std::string(title) + id;
+    if (!ImGui::IsPopupOpen(name.c_str()))
+    {
+        ImGui::OpenPopup(name.c_str());
+        popupOpenTime = ImGui::GetTime();
+    }
+
+    // ImGui reads this color at the end of the frame, so it can't be pushed
+    ImGui::GetStyle().Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
+
+    const float unit = PopupUnit();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::PushFont(G::espFont, PopupFontSize(unit));
+    const float frameHeightPadding = (std::max)(0.0f, std::round((unit * 2.1f - ImGui::GetFontSize()) / 2));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(15, 15, 15, 250));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(110, 110, 128, 128));
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImGui::GetColorU32(ImGuiCol_TitleBgActive));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::clamp((float)(ImGui::GetTime() - popupOpenTime) / 0.12f, 0.05f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(unit * 1.25f), std::round(unit * 1.25f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(unit * 1.25f), frameHeightPadding)); // of the title
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(std::round(unit * 0.5f), 0.0f));
+
+    // The top edge stays where it is when a line of text appears
+    const float width = std::round((std::min)(unit * 32.0f, screen.x * 0.9f));
+    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+    ImGui::SetNextWindowPos(ImVec2(std::round((screen.x - width) / 2), std::round(screen.y * 0.34f)));
+    if (!ImGui::BeginPopupModal(name.c_str(), NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings))
+    {
+        PopPopupStyle();
+        return false;
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(unit * 0.6f), frameHeightPadding));
+    return true;
+}
+
+static void EndMenuPopup(bool close)
+{
+    ImGui::PopStyleVar();
+    if (close)
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    PopPopupStyle();
+}
+
+static bool IsActiveSave(const std::string& name)
+{
+    return name == Config::Active();
+}
+
+// Returns true if the name was confirmed and used, or the dialog was canceled
+static bool RenderNameDialog()
+{
+    static char nameInput[256];
+    static bool useDefaults;
+    const float unit = PopupUnit();
+
+    if (ImGui::IsWindowAppearing())
+    {
+        const std::string suggestion = configDialog == ConfigDialog::New ? "" :
+            configDialog == ConfigDialog::Rename ? configDialogSave : Config::SuggestName(configDialogSave);
+        snprintf(nameInput, sizeof(nameInput), "%s", suggestion.c_str());
+        useDefaults = false;
+    }
+
+    const char* problem = Config::CheckName(nameInput, configDialog == ConfigDialog::Rename ? configDialogSave : "");
+    const std::string problemText = problem && *nameInput ? I18N::T(problem) : "";
+    const float available = ImGui::GetContentRegionAvail().x;
+    const bool problemFits = TextWidth(I18N::T("config_name")) + unit + TextWidth(problemText) <= available;
+
+    // The problem is next to the label if possible, so that nothing moves when it appears
+    const float left = ImGui::GetCursorPosX();
+    PopupText(I18N::T("config_name"), TEXT_SECONDARY);
+    if (!problemText.empty() && problemFits)
+    {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(left + available - std::ceil(TextWidth(problemText)));
+        ImGui::PushStyleColor(ImGuiCol_Text, TEXT_ERROR);
+        ImGui::TextUnformatted(problemText.c_str());
+        ImGui::PopStyleColor();
+    }
+    Gap(unit * 0.35f);
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputText("##Name", nameInput, sizeof(nameInput), ImGuiInputTextFlags_AutoSelectAll);
+    if (!problemText.empty() && !problemFits)
+    {
+        Gap(unit * 0.35f);
+        PopupText(problemText, TEXT_ERROR);
+    }
+
+    if (configDialog == ConfigDialog::New)
+    {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, (std::max)(0.0f, std::round((unit * 1.35f - ImGui::GetFontSize()) / 2))));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(std::round(unit * 0.6f), 0.0f));
+        const float indent = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+        Gap(unit);
+        if (ImGui::RadioButton(I18N::T("config_new_from_current"), !useDefaults))
+            useDefaults = false;
+        Gap(unit * 0.45f);
+        if (ImGui::RadioButton(I18N::T("config_new_from_defaults"), useDefaults))
+            useDefaults = true;
+        ImGui::PopStyleVar(2);
+        if (useDefaults && Config::HasUnsavedChanges())
+        {
+            Gap(unit * 0.2f);
+            ImGui::Indent(indent);
+            PopupText(FormatText("config_new_loses_changes", Config::Active()), TEXT_WARNING);
+            ImGui::Unindent(indent);
+        }
+    }
+
+    // The field may have changed since the check above
+    const std::string name = nameInput;
+    const bool valid = !Config::CheckName(name, configDialog == ConfigDialog::Rename ? configDialogSave : "");
+    const char* confirmKey = configDialog == ConfigDialog::New ? "config_create" : configDialog == ConfigDialog::Rename ? "config_rename" : "config_duplicate";
+    const int clicked = PopupButtons({ { I18N::T("config_cancel"), ButtonStyle::Secondary }, { I18N::T(confirmKey), ButtonStyle::Primary, valid } });
+    if (clicked == 1 || (valid && IsConfirmKeyPressed()))
+    {
+        const bool done = configDialog == ConfigDialog::New ? Config::Create(name, useDefaults) :
+            configDialog == ConfigDialog::Rename ? Config::Rename(configDialogSave, name) : Config::Duplicate(configDialogSave, name);
+        if (done)
+            selectedSave = name;
+        return true;
+    }
+    return clicked == 0;
+}
+
+static const char* GetConfigDialogTitle()
+{
+    switch (configDialog)
+    {
+    case ConfigDialog::New: return I18N::T("config_title_new");
+    case ConfigDialog::Duplicate: return I18N::T("config_title_duplicate");
+    case ConfigDialog::Rename: return I18N::T("config_title_rename");
+    case ConfigDialog::Delete: return I18N::T("config_title_delete");
+    default: return I18N::T("config_title_unsaved");
+    }
+}
+
+static void RenderConfigDialog()
+{
+    if (configDialog == ConfigDialog::None || !BeginMenuPopup(GetConfigDialogTitle(), "###ConfigDialog"))
+        return;
+
+    bool close = false;
+    const PopupButton cancel{ I18N::T("config_cancel"), ButtonStyle::Secondary };
+    if (configDialog == ConfigDialog::Delete)
+    {
+        PopupText(FormatText("config_confirm_delete", configDialogSave));
+        if (IsActiveSave(configDialogSave))
+        {
+            Gap(PopupUnit() * 0.4f);
+            PopupText(I18N::T("config_confirm_delete_active"), TEXT_SECONDARY);
+        }
+        const int clicked = PopupButtons({ cancel, { I18N::T("config_delete"), ButtonStyle::Destructive } });
+        if (clicked == 1 && Config::Delete(configDialogSave))
+            selectedSave = Config::Active();
+        close = clicked >= 0;
+    }
+    else if (configDialog == ConfigDialog::Switch && IsActiveSave(configDialogSave))
+    {
+        PopupText(FormatText("config_confirm_reload", configDialogSave));
+        const int clicked = PopupButtons({ cancel, { I18N::T("config_discard"), ButtonStyle::Destructive } });
+        if (clicked == 1)
+            Config::Switch(configDialogSave);
+        close = clicked >= 0;
+    }
+    else if (configDialog == ConfigDialog::Switch)
+    {
+        PopupText(Config::Format({ "config_confirm_switch", { Config::Active(), configDialogSave } }));
+        const int clicked = PopupButtons({ cancel, { I18N::T("config_switch_without_saving"), ButtonStyle::Secondary }, { I18N::T("config_save_and_switch"), ButtonStyle::Primary } });
+        const bool save = clicked == 2 || IsConfirmKeyPressed();
+        if (clicked == 1 || (save && Config::Save()))
+            Config::Switch(configDialogSave);
+        close = save || clicked >= 0;
+    }
+    else
+        close = RenderNameDialog();
+
+    close |= IsCancelKeyPressed();
+    if (close)
+        configDialog = ConfigDialog::None;
+    EndMenuPopup(close);
+}
+
+bool IsMenuPopupOpen()
+{
+    return G::showMenu && (configDialog != ConfigDialog::None || !Config::notices.empty());
+}
+
+void CloseMenuPopups()
+{
+    // Notices are shown again the next time the menu is open
+    configDialog = ConfigDialog::None;
+    if (!ImGui::GetCurrentContext()->OpenPopupStack.empty())
+        ImGui::ClosePopupToLevel(0, false);
+}
+
+static void OpenConfigDialog(ConfigDialog dialog, const std::string& save)
+{
+    configDialog = dialog;
+    configDialogSave = save;
+}
+
+static void SwitchSave(const std::string& name)
+{
+    if (Config::HasUnsavedChanges())
+        OpenConfigDialog(ConfigDialog::Switch, name);
+    else
+        Config::Switch(name);
+}
+
+static void RenderTabConfig()
+{
+    // Reading the folder and comparing all settings every frame would be a waste
+    static std::vector<std::string> saves;
+    static bool unsaved = false;
+    static double nextRefresh = 0.0;
+    if (ImGui::GetTime() >= nextRefresh)
+    {
+        saves = Config::List();
+        unsaved = Config::HasUnsavedChanges();
+        nextRefresh = ImGui::GetTime() + 0.25;
+    }
+
+    // Follow the active save when something else changes it, like the hotkey
+    static std::optional<std::string> lastActive;
+    if (lastActive != Config::Active())
+    {
+        lastActive = Config::Active();
+        selectedSave = Config::Active();
+        nextRefresh = 0.0;
+    }
+
+    ImGui::Text("%s: %s", I18N::T("config_current_save"), Config::Format({ "{0}", { Config::Active() } }).c_str());
+    if (unsaved)
+    {
+        ImGui::SameLine();
+        ImGui::TextUnformatted(I18N::T("config_unsaved"));
+    }
     if (ImGui::Button(I18N::T("config_save")))
+    {
         Config::Save();
-
+        nextRefresh = 0.0;
+    }
     ImGui::SameLine();
+    if (ImGui::Button(I18N::T("config_new")))
+        OpenConfigDialog(ConfigDialog::New, "");
 
+    ImGui::Separator();
+    ImGui::TextUnformatted(I18N::T("config_saves"));
+    bool selectedExists = selectedSave.empty();
+    if (ImGui::BeginListBox("##Saves", ImVec2(-FLT_MIN, 8 * ImGui::GetTextLineHeightWithSpacing())))
+    {
+        auto renderSave = [](const std::string& name)
+        {
+            ImGui::PushID(name.c_str());
+            // The ID keeps names with ## in them intact
+            if (ImGui::Selectable("##Save", selectedSave == name, ImGuiSelectableFlags_AllowDoubleClick))
+            {
+                selectedSave = name;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    SwitchSave(name);
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted(((IsActiveSave(name) ? "> " : "  ") + Config::Format({ "{0}", { name } })).c_str());
+            ImGui::PopID();
+        };
+        renderSave("");
+        for (const std::string& name : saves)
+        {
+            selectedExists |= name == selectedSave;
+            renderSave(name);
+        }
+        ImGui::EndListBox();
+    }
+
+    const std::string selected = selectedSave;
+    ImGui::BeginDisabled(!selectedExists);
     if (ImGui::Button(I18N::T("config_load")))
-        Config::Load();
+        SwitchSave(selected);
+    ImGui::SameLine();
+    if (ImGui::Button(I18N::T("config_duplicate")))
+        OpenConfigDialog(ConfigDialog::Duplicate, selected);
+    ImGui::SameLine();
+    // The Default save is always there
+    ImGui::BeginDisabled(selected.empty());
+    if (ImGui::Button(I18N::T("config_rename")))
+        OpenConfigDialog(ConfigDialog::Rename, selected);
+    ImGui::SameLine();
+    if (ImGui::Button(I18N::T("config_delete")))
+        OpenConfigDialog(ConfigDialog::Delete, selected);
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+
+    ImGui::Separator();
+    ImGui::Hotkey(I18N::T("config_cycle_key"), Config::cycleKey);
+
+    if (configDialog != ConfigDialog::None)
+    {
+        RenderConfigDialog();
+        if (configDialog == ConfigDialog::None)
+            nextRefresh = 0.0;
+    }
 }
 
-void RenderPickupItem(app::LG_PickupItem_Sync* pickupItem, app::pPickupItemState itemState, float distance, std::string itemCode, std::string terminalKey)
+static void RenderNotices()
 {
-    static std::vector<std::string> nonexistantItems;
-
-    if (itemState.status != app::ePickupItemStatus__Enum::PlacedInLevel)
+    // One popup at a time
+    if (Config::notices.empty() || configDialog != ConfigDialog::None || !BeginMenuPopup("GTFO Hax", "###Notice"))
         return;
 
-    if (!G::mainCamera || (itemState.placement.position.x == 0.0f && itemState.placement.position.y == 0.0f && itemState.placement.position.z == 0.0f))
-        return;
+    const Config::Notice notice = Config::notices.front();
+    PopupText(Config::Format(notice.message));
 
-    ImVec2 w2sPos;
-    if (!Math::WorldToScreen(itemState.placement.position, w2sPos))
-        return;
-
-    std::string itemName = il2cppi_to_string(pickupItem->fields.item->fields._PublicName_k__BackingField);
-    if (itemName == "NEONATE HSU")
-        itemName = "NEONATE_HSU";
-    else if (itemName == "GLP Hormone mk 2")
-        itemName = "GLP Hormone";
-
-    if (itemCode.empty())
-        itemCode = itemName;
-
-    if (itemCode == "BACKUP_DATA_CUBE")
-        itemCode = "DATA_CUBE";
-
-    auto it = ESP::espItemsMap.find(itemCode);
-    if (it == ESP::espItemsMap.end())
+    const PopupButton ok{ I18N::T("notice_ok"), ButtonStyle::Primary };
+    bool restore = false;
+    bool close = false;
+    if (notice.backup.empty())
+        close = PopupButtons({ ok }) == 0;
+    else
     {
-        if (std::find(nonexistantItems.begin(), nonexistantItems.end(), itemName) == nonexistantItems.end())
+        const int clicked = PopupButtons({ { I18N::T("notice_restore"), ButtonStyle::Secondary }, ok });
+        restore = clicked == 0;
+        close = clicked >= 0;
+    }
+    // A key that was already on its way down when the popup appeared shouldn't close it unread
+    if (ImGui::GetTime() - popupOpenTime > 0.25)
+        close |= IsConfirmKeyPressed() || IsCancelKeyPressed();
+
+    if (close)
+        Config::notices.pop_front();
+    if (restore)
+        Config::RestoreBackup(notice);
+    EndMenuPopup(close);
+}
+
+// Shortens text to the width, without cutting a UTF-8 character in half
+static std::string Ellipsize(std::string text, float width)
+{
+    if (TextWidth(text) <= width)
+        return text;
+    while (!text.empty() && TextWidth(text + "...") > width)
+    {
+        while (text.size() > 1 && (text.back() & 0xC0) == 0x80)
+            text.pop_back();
+        text.pop_back();
+    }
+    return text + "...";
+}
+
+void RenderToast()
+{
+    const Config::Toast* toast = Config::GetToast();
+    if (!toast)
+        return;
+
+    const auto now = std::chrono::steady_clock::now();
+    const float age = std::chrono::duration<float>(now - toast->start).count();
+    const float left = (std::max)(0.0f, std::chrono::duration<float>(toast->end - now).count());
+    const float alpha = (std::min)({ toast->replaced ? 1.0f : age / 0.1f, left / 0.2f, 1.0f });
+    auto fade = [alpha](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * alpha)); };
+    const ImU32 white = fade(255, 255, 255, 255);
+    const ImU32 gray = fade(200, 200, 200, 255);
+
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const float unit = std::round(PopupUnit() * 1.15f);
+    ImGui::PushFont(G::espFont, PopupFontSize(unit));
+    const float fontSize = ImGui::GetFontSize();
+    const ImVec2 padding(std::round(unit * 1.1f), std::round(unit * 0.6f - (fontSize - unit * 1.2f) / 2));
+    const float lineHeight = (std::max)(fontSize, std::round(unit * 1.45f));
+    const float maxTextWidth = (std::min)(unit * 34.0f, screen.x * 0.9f) - 2 * padding.x;
+
+    // Only the name gets shortened, so find out how much space the rest of its line leaves
+    constexpr char NAME = '\x01';
+    struct Line
+    {
+        std::string before, name, after;
+        float width;
+    };
+    std::vector<Line> lines;
+    Config::Message message = toast->message;
+    std::string name;
+    if (!message.args.empty())
+    {
+        name = Config::Format({ "{0}", { message.args[0] } });
+        message.args[0] = NAME;
+    }
+    std::istringstream text(Config::Format(message));
+    float textWidth = 0.0f;
+    for (std::string line; std::getline(text, line);)
+    {
+        Line parts{ line };
+        if (const size_t pos = line.find(NAME); pos != std::string::npos)
         {
-            nonexistantItems.push_back(itemName);
-            std::string error = "ERROR: " + itemName + " does not exist in espItemsMap. Please report this.";
-            il2cppi_log_write(error);
+            parts.before = line.substr(0, pos);
+            parts.after = line.substr(pos + 1);
+            parts.name = Ellipsize(name, maxTextWidth - TextWidth(parts.before) - TextWidth(parts.after));
         }
-#ifdef _DEBUG
-        std::string espStr = itemName + " [" + std::to_string(llround(distance)) + "m]";
-        ImU32 color = ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-        ImU32 outlineColor = ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
-        RenderESPText(w2sPos, color, outlineColor, espStr);
-#endif // _DEBUG
-        return;
+        parts.width = TextWidth(parts.before) + TextWidth(parts.name) + TextWidth(parts.after);
+        textWidth = (std::max)(textWidth, parts.width);
+        lines.push_back(std::move(parts));
     }
 
-    auto espItemSetting = it->second;
+    const float accent = (std::max)(2.0f, std::round(screen.y / 540.0f));
+    const float boxWidth = std::ceil(textWidth) + 2 * padding.x;
+    const float textHeight = fontSize + lineHeight * (lines.size() - 1);
+    const ImVec2 boxMin(std::round((screen.x - boxWidth) / 2), std::round(screen.y * 0.12f));
+    const ImVec2 boxMax(boxMin.x + boxWidth, boxMin.y + textHeight + 2 * padding.y + accent);
 
-    if (!espItemSetting->enabled || distance > espItemSetting->renderDistance)
-        return;
+    // In front of everything, so that ESP labels and the menu can't cover it
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(boxMin, boxMax, fade(15, 15, 15, 235));
+    drawList->AddRect(ImVec2(boxMin.x - 1, boxMin.y - 1), ImVec2(boxMax.x + 1, boxMax.y + 1), fade(0, 0, 0, 140));
 
-    if (itemCode == "Partial Decoder" || itemCode == "Personnel ID")
-        itemName = itemCode;
-    else if (!terminalKey.empty())
-        itemName = terminalKey;
-    std::string espStr = itemName + " [" + std::to_string(llround(distance)) + "m]";
+    // The bar at the top runs out together with the time. With an orange one, that's the time to press the key again.
+    const float remaining = left / std::chrono::duration<float>(toast->end - toast->start).count();
+    const ImU32 accentColor = toast->confirm ? fade(255, 176, 46, 255) : fade(66, 150, 250, 255);
+    drawList->AddRectFilled(boxMin, ImVec2(boxMax.x, boxMin.y + accent), fade(255, 255, 255, 30));
+    drawList->AddRectFilled(boxMin, ImVec2(boxMin.x + boxWidth * remaining, boxMin.y + accent), accentColor);
 
-    ImU32 color = ImGui::GetColorU32(espItemSetting->renderColor);
-    ImU32 outlineColor = ImGui::GetColorU32(espItemSetting->outlineColor);
-    RenderESPText(w2sPos, color, outlineColor, espStr);
-}
-
-void RenderWorldItems()
-{
-    G::worldItemsMtx.lock();
-    for (std::vector<ESP::WorldPickupItem>::iterator it = ESP::worldItems.begin(); it != ESP::worldItems.end(); ++it)
+    for (size_t i = 0; i < lines.size(); i++)
     {
-        RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, "", "");
+        const Line& line = lines[i];
+        // Save: Name | Name has unsaved changes. / Press F7 again...
+        const ImU32 color = i > 0 || (!line.name.empty() && !toast->confirm) ? gray : white;
+        ImVec2 pos(std::round((screen.x - line.width) / 2), boxMin.y + accent + padding.y + lineHeight * i);
+        drawList->AddText(pos, color, line.before.c_str());
+        pos.x += TextWidth(line.before);
+        drawList->AddText(pos, white, line.name.c_str());
+        pos.x += TextWidth(line.name);
+        drawList->AddText(pos, color, line.after.c_str());
     }
-    G::worldItemsMtx.unlock();
-}
-
-void RenderArtifacts()
-{
-    G::worldArtifMtx.lock();
-    for (std::vector<ESP::WorldArtifactItem>::iterator it = ESP::worldArtifacts.begin(); it != ESP::worldArtifacts.end(); ++it)
-    {
-        if ((*it).pickupItem == nullptr) {
-            continue;
-        }
-
-        std::string itemCode;
-        switch ((*it).artifactItem->fields.m_artifactCategory)
-        {
-            case app::ArtifactCategory__Enum::Common:
-                itemCode = "artifact_muted";
-                break;
-            case app::ArtifactCategory__Enum::Uncommon:
-                itemCode = "artifact_bold";
-                break;
-            case app::ArtifactCategory__Enum::Rare:
-                itemCode = "artifact_aggressive";
-                break;
-            case app::ArtifactCategory__Enum::_COUNT:
-                // Should never happen, but we don't want to continue if it's invalid
-                return;
-        }
-
-        RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, itemCode, ESP::espItems[itemCode]);
-    }
-    G::worldArtifMtx.unlock();
-}
-
-void RenderCarryItems()
-{
-    G::worldCarryMtx.lock();
-    for (std::vector<ESP::WorldCarryItem>::iterator it = ESP::worldCarryItems.begin(); it != ESP::worldCarryItems.end(); ++it)
-    {
-        if ((*it).pickupItem == nullptr) {
-            continue;
-        }
-        RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, "", il2cppi_to_string((*it).carryItem->fields.m_itemKey));
-    }
-    G::worldCarryMtx.unlock();
-}
-
-void RenderKeys()
-{
-    G::worldKeyMtx.lock();
-    for (std::vector<ESP::WorldKeyItem>::iterator it = ESP::worldKeys.begin(); it != ESP::worldKeys.end(); ++it)
-    {
-        if ((*it).pickupItem == nullptr) {
-            continue;
-        }
-        std::string keyName = il2cppi_to_string((*it).keyItem->fields.m_keyItem->fields.m_keyName);
-        std::string terminalName = keyName + "_" + std::to_string((*it).keyItem->fields.m_keyItem->fields.m_keyNum);
-        if (keyName.find("KEY_") != std::string::npos)
-            keyName = "KEYCARD";
-        RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, keyName, terminalName);
-    }
-    G::worldKeyMtx.unlock();
-}
-
-void RenderGenerics()
-{
-    G::worldGenericMtx.lock();
-    for (std::vector<ESP::WorldGenericItem>::iterator it = ESP::worldGenerics.begin(); it != ESP::worldGenerics.end(); ++it)
-    {
-        if ((*it).pickupItem == nullptr) {
-            continue;
-        }
-        std::string itemKey = (*it).genericItem->fields.m_itemKey != NULL ? il2cppi_to_string((*it).genericItem->fields.m_itemKey) : "";
-        switch ((*it).genericItem->fields.m_type)
-        {
-            case app::eSmallGenericPickupType__Enum::Generic:
-                RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, "", itemKey);
-                break;
-            case app::eSmallGenericPickupType__Enum::Personnel_Id:
-                RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, "Personnel ID", itemKey);
-                break;
-        }
-    }
-    G::worldGenericMtx.unlock();
-}
-
-void RenderResourcePacks()
-{
-    G::worldResourcePackMtx.lock();
-    for (std::vector<ESP::WorldResourceItem>::iterator it = ESP::worldResourcePacks.begin(); it != ESP::worldResourcePacks.end(); ++it)
-    {
-        if ((*it).pickupItem == nullptr) {
-            continue;
-        }
-        RenderPickupItem((*it).pickupItem, (*it).state, (*it).distance, "", il2cppi_to_string((*it).resourceItem->fields.m_itemKey));
-    }
-    G::worldResourcePackMtx.unlock();
-}
-
-void RenderTerminals()
-{
-    auto espTerminalSetting = ESP::espItemsMap["Terminal"];
-    if (!espTerminalSetting->enabled)
-        return;
-
-    G::worldTerminalsMtx.lock();
-    for (std::vector<ESP::WorldTerminalItem>::iterator it = ESP::worldTerminals.begin(); it != ESP::worldTerminals.end(); ++it)
-    {
-        if (!G::mainCamera || ((*it).terminalItem->fields.m_position.x == 0.0f && (*it).terminalItem->fields.m_position.y == 0.0f && (*it).terminalItem->fields.m_position.z == 0.0f))
-            continue;
-
-        if ((*it).distance > espTerminalSetting->renderDistance)
-            continue;
-
-        ImVec2 w2sPos;
-        if (!Math::WorldToScreen((*it).terminalItem->fields.m_position, w2sPos))
-            continue;
-
-        std::string terminalName = il2cppi_to_string((*it).terminalItem->fields._ItemKey_k__BackingField);
-        std::string terminalPass = (*it).terminalItem->fields._IsPasswordProtected_k__BackingField ? "\n" + std::string(I18N::T("ingame_password")) + ": " + il2cppi_to_string((*it).terminalItem->fields.m_password) : "";
-        std::string espStr = terminalName + " [" + std::to_string(llround((*it).distance)) + "m]" + terminalPass;
-
-        ImU32 color = ImGui::GetColorU32(espTerminalSetting->renderColor);
-        ImU32 outlineColor = ImGui::GetColorU32(espTerminalSetting->outlineColor);
-        RenderESPText(w2sPos, color, outlineColor, espStr);
-    }
-    G::worldTerminalsMtx.unlock();
-}
-
-void RenderHSUs()
-{
-    auto espHSUSetting = ESP::espItemsMap["HSU"];
-    if (!espHSUSetting->enabled)
-        return;
-
-    G::worldHSUMtx.lock();
-    for (std::vector<ESP::WorldHSUItem>::iterator it = ESP::worldHSUItems.begin(); it != ESP::worldHSUItems.end(); ++it)
-    {
-        if (!G::mainCamera || !(*it).hsuItem->fields.m_isWardenObjective || ((*it).position.x == 0.0f && (*it).position.y == 0.0f && (*it).position.z == 0.0f))
-            continue;
-
-        if ((*it).distance > espHSUSetting->renderDistance)
-            continue;
-
-        ImVec2 w2sPos;
-        if (!Math::WorldToScreen((*it).position, w2sPos))
-            continue;
-
-        std::string espStr = il2cppi_to_string((*it).hsuItem->fields.m_itemKey) + " [" + std::to_string(llround((*it).distance)) + "m]";
-
-        ImU32 color = ImGui::GetColorU32(espHSUSetting->renderColor);
-        ImU32 outlineColor = ImGui::GetColorU32(espHSUSetting->outlineColor);
-        RenderESPText(w2sPos, color, outlineColor, espStr);
-    }
-    G::worldHSUMtx.unlock();
-}
-
-void RenderBulkheads()
-{
-    auto espBulkheadSetting = ESP::espItemsMap["Bulkhead"];
-    if (!espBulkheadSetting->enabled)
-        return;
-
-    G::worldBulkheadMtx.lock();
-    for (std::vector<ESP::WorldBulkheadDC>::iterator it = ESP::worldBulkheadDCs.begin(); it != ESP::worldBulkheadDCs.end(); ++it)
-    {
-        if (!G::mainCamera || ((*it).position.x == 0.0f && (*it).position.y == 0.0f && (*it).position.z == 0.0f))
-            continue;
-
-        if ((*it).distance > espBulkheadSetting->renderDistance)
-            continue;
-
-        ImVec2 w2sPos;
-        if (!Math::WorldToScreen((*it).position, w2sPos))
-            continue;
-
-        std::string espStr = il2cppi_to_string((*it).bulkheadDC->fields.m_itemKey) + " [" + std::to_string(llround((*it).distance)) + "m]";
-
-        ImU32 color = ImGui::GetColorU32(espBulkheadSetting->renderColor);
-        ImU32 outlineColor = ImGui::GetColorU32(espBulkheadSetting->outlineColor);
-        RenderESPText(w2sPos, color, outlineColor, espStr);
-    }
-    G::worldBulkheadMtx.unlock();
-}
-
-void RenderWorldESP()
-{
-    RenderWorldItems();
-    RenderResourcePacks();
-    RenderArtifacts();
-    RenderTerminals();
-    RenderKeys();
-    RenderGenerics();
-    RenderCarryItems();
-    RenderHSUs();
-    RenderBulkheads();
-}
-
-void DrawBone(ImU32 color, Enemy::EnemyInfo* info, app::HumanBodyBones__Enum startBone, app::HumanBodyBones__Enum endBone, float thickness)
-{
-    int startIdx = static_cast<int>(startBone);
-    int endIdx = static_cast<int>(endBone);
-    
-    if (startIdx < 0 || startIdx >= 64 || endIdx < 0 || endIdx >= 64) return;
-    if (!info->hasBone[startIdx] || !info->hasBone[endIdx]) return;
-
-    ImVec2 drawPosStart, drawPosEnd;
-    
-    if (info->screenPositionsValid[startIdx])
-        drawPosStart = info->screenPositions[startIdx];
-    else {
-        if (!Math::WorldToScreen(info->bones[startIdx].position, drawPosStart)) return;
-        info->screenPositions[startIdx] = drawPosStart;
-        info->screenPositionsValid[startIdx] = true;
-    }
-
-    if (info->screenPositionsValid[endIdx])
-        drawPosEnd = info->screenPositions[endIdx];
-    else {
-        if (!Math::WorldToScreen(info->bones[endIdx].position, drawPosEnd)) return;
-        info->screenPositions[endIdx] = drawPosEnd;
-        info->screenPositionsValid[endIdx] = true;
-    }
-
-    ImGui::GetBackgroundDrawList()->AddLine(drawPosStart, drawPosEnd, color, thickness);
-}
-
-void DrawSkeleton(Enemy::EnemyInfo* fullInfo)
-{
-    for (const auto& boneGroup : Enemy::skeletonBones)
-    { 
-        app::HumanBodyBones__Enum prevBoneType = (app::HumanBodyBones__Enum)-1;
-        for (const auto& curBoneType : boneGroup)
-        {
-            if (prevBoneType == (app::HumanBodyBones__Enum)-1)
-            {
-                prevBoneType = curBoneType;
-                continue;
-            }
-            
-            const Enemy::Bone* prevBone = fullInfo->getBone(prevBoneType);
-            const Enemy::Bone* curBone = fullInfo->getBone(curBoneType);
-            
-            if (!prevBone || !curBone) continue;
-
-            bool isVisible = prevBone->visible || curBone->visible;
-            auto& espSec = isVisible ? ESP::enemyESP.visibleSec : ESP::enemyESP.nonVisibleSec;
-
-            if (espSec.showSkeleton && fullInfo->distance <= espSec.skeletonRenderDistance)
-            {
-                DrawBone(ImGui::GetColorU32(espSec.skeletonColor), fullInfo, prevBoneType, curBoneType, espSec.skeletonThickness);
-            }
-
-            prevBoneType = curBoneType;
-        }
-    }
-}
-
-void RenderEnemyAgent(Enemy::EnemyInfo* enemyInfo, ESP::AgentESPSection* espSettings)
-{
-    if (enemyInfo->distance > espSettings->renderDistance)
-        return;
-
-    // Check if this enemy is the current aimbot target
-    bool isLockedTarget = Aimbot::settings.targetHighlight && 
-                          Aimbot::settings.toggleKey.isToggled() &&
-                          Aimbot::IsLockedTarget(enemyInfo->enemyAgent);
-
-    const Enemy::Bone* headBone = enemyInfo->useFallback ? &enemyInfo->fallbackBone : enemyInfo->getBone(app::HumanBodyBones__Enum::Head);
-    if (!headBone) return;
-
-    ImVec2 w2sHead;
-    if (!Math::WorldToScreen(headBone->position, w2sHead))
-        return;
-
-    ImVec2 min = w2sHead, max = w2sHead;
-    bool valid = true;
-    
-    if (!enemyInfo->useFallback)
-    {
-        min.y = min.x = (std::numeric_limits<float>::max)();
-        max.y = max.x = -(std::numeric_limits<float>::max)();
-
-        int validBones = 0;
-        for (int i = 0; i < 64; i++)
-        {
-            if (!enemyInfo->hasBone[i]) continue;
-            
-            ImVec2 curPos;
-            if (enemyInfo->screenPositionsValid[i])
-                curPos = enemyInfo->screenPositions[i];
-            else {
-                if (!Math::WorldToScreen(enemyInfo->bones[i].position, curPos)) {
-                    continue; // Skip this bone for bounding box, but keep the enemy
-                }
-                enemyInfo->screenPositions[i] = curPos;
-                enemyInfo->screenPositionsValid[i] = true;
-            }
-            min.x = (std::min)(min.x, curPos.x);
-            min.y = (std::min)(min.y, curPos.y);
-            max.x = (std::max)(max.x, curPos.x);
-            max.y = (std::max)(max.y, curPos.y);
-            validBones++;
-        }
-        if (validBones == 0) valid = false;
-    }
-
-    if (espSettings->showBoxes && !enemyInfo->useFallback && valid)
-    {    
-        ImU32 boxColor = isLockedTarget ? ImGui::GetColorU32(Aimbot::settings.targetHighlightColor) 
-                                        : ImGui::GetColorU32(espSettings->boxesColor);
-        ImU32 outlineColor = ImGui::GetColorU32(espSettings->boxesOutlineColor);
-        
-        ImGui::GetBackgroundDrawList()->AddRect(ImVec2{ min.x - 1.0f, min.y - 1.0f }, ImVec2{ max.x + 1.0f, max.y + 1.0f }, outlineColor);
-        ImGui::GetBackgroundDrawList()->AddRect(ImVec2{ min.x + 1.0f, min.y + 1.0f }, ImVec2{ max.x - 1.0f, max.y - 1.0f }, outlineColor);
-        ImGui::GetBackgroundDrawList()->AddRect(min, max, boxColor);
-    }
-
-
-
-    auto enemyDamage = reinterpret_cast<app::Dam_SyncedDamageBase*>(enemyInfo->enemyAgent->fields.Damage);
-    std::string enemyHealth = std::to_string(llround(enemyDamage->fields._Health_k__BackingField));
-    if (espSettings->showHealthBar && !enemyInfo->useFallback && valid)
-    {
-        float health = enemyDamage->fields._Health_k__BackingField;
-        float healthMax = enemyDamage->fields._HealthMax_k__BackingField;
-        float healthRatio = health / healthMax;
-
-        float maxHeight = max.y - min.y;
-        float barWidth = espSettings->healthBarThickness + 4.0f;
-        ImVec2 barTopRight = { min.x - 2, min.y };
-        ImVec2 barBotLeft = { min.x - barWidth, min.y + maxHeight };
-
-
-        ImVec2 healthBotLeft = { barBotLeft.x + 1, barBotLeft.y };
-        float healthHeight = (maxHeight - 2) * healthRatio;
-        ImVec2 healthTopRight = { barTopRight.x - 1, healthBotLeft.y - healthHeight - 2.0f};
-        ImVec4 healthColor = { (std::min)((2.0f * (100 - (healthRatio * 100.0f))) / 100.0f, 1.0f),
-            (std::min)((2.0f * (healthRatio * 100.0f)) / 100.0f, 1.0f),
-            0.0f, 1.0f };
-
-        ImGui::GetBackgroundDrawList()->AddRect(barBotLeft, barTopRight, IM_COL32_BLACK); //Draw healthbar outline
-        ImGui::GetBackgroundDrawList()->AddRectFilled(healthBotLeft, healthTopRight, ImGui::GetColorU32(healthColor)); //Draw healthbar
-
-        if (espSettings->healthBarText && !(healthRatio == 1.0f && !espSettings->healthBarTextFull))
-            RenderESPText(ImVec2(healthTopRight.x - (espSettings->healthBarThickness / 2), healthTopRight.y), ImGui::GetColorU32(espSettings->healthBarTextColor), ImGui::GetColorU32(espSettings->healthBarTextOutlineColor), enemyHealth, true, true);
-    }
-
-    if (espSettings->showInfo)
-    {
-        
-        std::string enemyName = "";
-        if (espSettings->showName)
-        {
-            enemyName = std::string(enemyInfo->enemyObjectName);
-            auto gPrefabIndex = enemyName.find("GeneratedPrefab");
-            if (gPrefabIndex != std::string::npos)
-            {
-                enemyName = enemyName.substr(0, gPrefabIndex);
-                std::replace(enemyName.begin(), enemyName.end(), '_', ' ');
-                enemyName.erase(enemyName.find_last_not_of(' ') + 1);
-            }
-        }
-
-        std::string enemyType = "";
-        if (espSettings->showType)
-        {
-            switch (enemyInfo->enemyAgent->fields.EnemyData->fields._EnemyType_k__BackingField)
-            {
-            case app::eEnemyType__Enum::Weakling:
-                enemyType = I18N::T("ingame_weakling");
-                break;
-            case app::eEnemyType__Enum::Standard:
-                enemyType = I18N::T("ingame_standard");
-                break;
-            case app::eEnemyType__Enum::Special:
-                enemyType = I18N::T("ingame_special");
-                break;
-            case app::eEnemyType__Enum::MiniBoss:
-                enemyType = I18N::T("ingame_miniboss");
-                break;
-            case app::eEnemyType__Enum::Boss:
-                enemyType = I18N::T("ingame_boss");
-                break;
-            }
-        }
-
-        ImU32 color = ImGui::GetColorU32(espSettings->textColor);
-        ImU32 outlineColor = ImGui::GetColorU32(espSettings->textOutlineColor);
-
-        float center = (min.x + max.x) / 2.0f;
-        ImVec2 topCenter = { center, min.y };
-        ImVec2 bottomCenter = { center, max.y };
-        
-        // Calculate text positions from top of box upward
-        float currentY = topCenter.y;
-        
-        ImVec2 typeTextSize = ImVec2();
-        if (espSettings->showType)
-        {
-            typeTextSize = RenderESPText(ImVec2(topCenter.x, currentY), color, outlineColor, enemyType, true, true);
-            currentY -= typeTextSize.y;
-        }
-        if (espSettings->showName)
-        {
-            ImVec2 nameTextSize = RenderESPText(ImVec2(topCenter.x, currentY), color, outlineColor, enemyName, true, true);
-            currentY -= nameTextSize.y;
-        }
-        
-        // Show [LOCKED] marker above everything else
-        if (isLockedTarget && Aimbot::settings.targetHighlightMarker)
-        {
-            ImU32 lockedColor = ImGui::GetColorU32(Aimbot::settings.targetHighlightColor);
-            RenderESPText(ImVec2(topCenter.x, currentY), lockedColor, outlineColor, 
-                std::string("[") + I18N::T("esp_locked") + "]", true, true);
-        }
-
-
-        ImVec2 distanceTextSize = ImVec2();
-        if (espSettings->showDistance)
-            distanceTextSize = RenderESPText(bottomCenter, color, outlineColor, "[" + std::to_string(llround(enemyInfo->distance)) + "m]", true, false);
-        if (espSettings->showHealth)
-            RenderESPText(ImVec2(bottomCenter.x, bottomCenter.y + distanceTextSize.y), color, outlineColor, std::string(I18N::T("ingame_hp")) + ": " + enemyHealth, true, false);
-
-    }
-
-    DrawSkeleton(enemyInfo);
-}
-
-void RenderEnemyESP()
-{
-    auto enemiesSnap = Enemy::enemiesReady.load();
-    if (!enemiesSnap || enemiesSnap->empty()) return;
-
-    // Use a temporary vector of pointers for sorting to avoid copying shared_ptrs
-    static std::vector<Enemy::EnemyInfo*> sortedEnemies;
-    sortedEnemies.clear();
-    sortedEnemies.reserve(enemiesSnap->size());
-
-    for (auto& enemy : *enemiesSnap)
-        sortedEnemies.push_back(enemy.get());
-
-    // Sorting by distance ensures enemies further away are drawn first (if we cared about transparency)
-    std::sort(sortedEnemies.begin(), sortedEnemies.end(), [](Enemy::EnemyInfo* lhs, Enemy::EnemyInfo* rhs) {
-        return lhs->distance > rhs->distance;
-    });
-
-    for (auto enemyInfo : sortedEnemies)
-    {
-        if (!G::mainCamera || !(enemyInfo->enemyAgent->fields.m_alive))
-            continue;
-        if (!Enemy::MayBeOnScreen(enemyInfo, G::renderViewMatrix, 1.2f))
-            continue;
-
-        if (enemyInfo->visible && ESP::enemyESP.visibleSec.show)
-            RenderEnemyAgent(enemyInfo, &ESP::enemyESP.visibleSec);
-        else if (!enemyInfo->visible && ESP::enemyESP.nonVisibleSec.show)
-            RenderEnemyAgent(enemyInfo, &ESP::enemyESP.nonVisibleSec);
-    }
-}
-
-void RenderAimbotESP()
-{
-    if (Aimbot::settings.renderFOV && G::cameraFov > 1.0f && G::cameraAspect > 0.1f)
-    {
-        float vertFOV = G::cameraFov;
-        float vFOVRad = (float)ANG_RAD(vertFOV);
-        float camHeight = tanf(vFOVRad * 0.5f);
-        float camAspect = G::cameraAspect;
-        float hFOVRad = atanf(camHeight * camAspect) * 2.0f;
-
-        float radAimbotFOV = (float)ANG_RAD(Aimbot::settings.aimFov);
-        float circleRadius = (tanf(radAimbotFOV / 2.0f) / tanf(hFOVRad / 2.0f)) * (G::screenWidth / 2.0f);
-        ImGui::GetBackgroundDrawList()->AddCircle({ G::screenWidth / 2.0f, G::screenHeight / 2.0f }, circleRadius, ImGui::GetColorU32(Aimbot::settings.aimFovColor));
-    }
-
-    if (Aimbot::settings.hitPointMarker)
-    {
-        app::Vector3 hitWorldPos{};
-        app::eLimbDamageType__Enum hitLimbType = app::eLimbDamageType__Enum::Normal;
-        if (Aimbot::GetExpectedHitPoint(hitWorldPos, hitLimbType))
-        {
-            ImVec2 hitScreenPos;
-            if (Math::WorldToScreen(hitWorldPos, hitScreenPos))
-            {
-                ImVec4 colorVec = Aimbot::settings.hitPointNormalColor;
-                if (hitLimbType == app::eLimbDamageType__Enum::Weakspot)
-                    colorVec = Aimbot::settings.hitPointWeakspotColor;
-                else if (hitLimbType == app::eLimbDamageType__Enum::Armor)
-                    colorVec = Aimbot::settings.hitPointArmorColor;
-
-                const float half = Aimbot::settings.hitPointSize;
-                const float thickness = Aimbot::settings.hitPointThickness;
-                const ImU32 color = ImGui::GetColorU32(colorVec);
-                const ImU32 outlineColor = IM_COL32(0, 0, 0, static_cast<int>(colorVec.w * 220.0f));
-
-                ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-                const ImVec2 p1(hitScreenPos.x - half, hitScreenPos.y - half);
-                const ImVec2 p2(hitScreenPos.x + half, hitScreenPos.y + half);
-                const ImVec2 p3(hitScreenPos.x - half, hitScreenPos.y + half);
-                const ImVec2 p4(hitScreenPos.x + half, hitScreenPos.y - half);
-
-                drawList->AddLine(p1, p2, outlineColor, thickness + 2.0f);
-                drawList->AddLine(p3, p4, outlineColor, thickness + 2.0f);
-                drawList->AddLine(p1, p2, color, thickness);
-                drawList->AddLine(p3, p4, color, thickness);
-            }
-        }
-    }
-}
-
-void RenderESP()
-{
-    std::shared_lock<std::shared_mutex> levelLock(G::levelMtx);
-
-    // All Unity main-thread-only queries (GameState, Camera, Screen, FOV) are cached in
-    // hkLocalPlayerAgent_Update so RenderESP stays crash-safe on D3D12 / FrameGen pacing threads.
-    if (!G::inLevel || !G::localPlayer || !G::mainCamera)
-        return;
-
-    if (G::screenWidth <= 0 || G::screenHeight <= 0)
-        return;
-
-    {
-        std::lock_guard<std::mutex> lock(G::matrixMtx);
-        G::renderViewMatrix = G::viewMatrix;
-    }
-
-    if (ESP::enemyESP.toggleKey.isToggled())
-        RenderEnemyESP();
-    if (ESP::worldESPToggleKey.isToggled())
-        RenderWorldESP();
-    if (Aimbot::settings.toggleKey.isToggled())
-    {
-        RenderAimbotESP();
-        Aimbot::RenderHitGhosts();   // Render magic bullet hit ghost effects
-        Aimbot::RenderBulletRays();  // Render magic bullet trajectory rays
-    }
+    ImGui::PopFont();
 }
 
 void DrawMenu()
@@ -1340,6 +1475,8 @@ void DrawMenu()
         RenderTabConfig();
         break;
     }
+
+    RenderNotices();
 
     ImGui::End();
 }

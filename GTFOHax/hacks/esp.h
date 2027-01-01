@@ -2,7 +2,6 @@
 #include "InputUtil.h"
 #include "globals.h"
 #include <map>
-#include <array>
 
 namespace ESP
 {
@@ -54,6 +53,7 @@ namespace ESP
         int renderDistance = 250;
         ImVec4 renderColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 outlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
+        bool alwaysNamed = false; // also if far items are only dots
     };
 
     // True while the wrapped Unity object is still alive (op_Implicit also catches
@@ -335,55 +335,79 @@ namespace ESP
         }
     };
 
+    // Something that is shown of an enemy
+    struct EnemyPart
+    {
+        static constexpr int NO_LIMIT = 500; // it's shown as far away as the enemy is
+
+        bool enabled = true;
+        int maxDistance = NO_LIMIT;
+
+        bool IsShownAt(float enemyDistance) const
+        {
+            return enabled && (maxDistance >= NO_LIMIT || enemyDistance <= maxDistance);
+        }
+    };
+
     struct AgentESPSection
     {
-        std::string type;
         bool show = true;
         
-        bool showBoxes = true;
         ImVec4 boxesColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 boxesOutlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
 
-        bool showHealthBar = true;
         int healthBarThickness = 3;
         bool healthBarText = true;
         bool healthBarTextFull = true;
         ImVec4 healthBarTextColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 healthBarTextOutlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
         
-        bool showInfo = true;
-        bool showName = true;
-        bool showType = true;
-        bool showHealth = true;
-        bool showDistance = true;
+        bool showInfo = true; // all texts except the one at the health bar
         ImVec4 textColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
         ImVec4 textOutlineColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
         
         int renderDistance = 250;
 
-        bool showSkeleton = true;
         ImVec4 skeletonColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-        int skeletonRenderDistance = 250;
         float skeletonThickness = 1.0f;
 
-        AgentESPSection(std::string type)
-        {
-            this->type = type;
-        }
+        EnemyPart box;
+        EnemyPart healthBar;
+        EnemyPart skeleton = { .maxDistance = 250 };
+        EnemyPart name;
+        EnemyPart type;
+        EnemyPart health;
+        EnemyPart distance;
+    };
+
+    // What happens to enemies that can't reach the player
+    enum class OutOfReach
+    {
+        Normal,
+        Dimmed,
+        Hidden,
     };
 
     struct AgentESP
     {
         KeyBindToggle toggleKey;
-        AgentESPSection visibleSec = AgentESPSection("Visible");
-        AgentESPSection nonVisibleSec = AgentESPSection("NonVisible");
+        OutOfReach outOfReach = OutOfReach::Normal;
+        bool aimDetails = false; // what is aimed at shows everything that is turned on, at any distance
+        AgentESPSection visibleSec;
+        AgentESPSection nonVisibleSec;
     };
 
     extern std::map<std::string, std::string> espItemsReverse;
     extern std::map<std::string, WorldESPItem*> espItemsMap;
 
     extern KeyBindToggle worldESPToggleKey;
+    extern bool itemDots; // far items are only dots
+    extern int itemDotDistance;
     extern AgentESP enemyESP;
+
+    // While it's down, everything that is turned on is shown, at any distance and without what makes less of it visible
+    extern KeyBind revealKey;
+    extern bool revealAll;
 
     extern std::vector<WorldPickupItem> worldItems;
     extern std::vector<WorldArtifactItem> worldArtifacts;
@@ -397,5 +421,6 @@ namespace ESP
     extern std::vector<WorldTerminalItem> worldTerminals;
 
     void Init();
+    bool IsObjectiveItem(const std::string& itemCode); // needed to finish the level
     void UpdateInput();
 }

@@ -44,8 +44,11 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/framework/helpers.cpp
     ${SRC_DIR}/framework/il2cpp-init.cpp
     ${SRC_DIR}/config/config.cpp
+    ${SRC_DIR}/config/savefile.cpp
     ${SRC_DIR}/fonts/fonts.cpp
     ${SRC_DIR}/hacks/esp.cpp
+    ${SRC_DIR}/hacks/esp_render.cpp
+    ${SRC_DIR}/hacks/rooms.cpp
     ${SRC_DIR}/hacks/aimbot.cpp
     ${SRC_DIR}/hacks/enemy.cpp
     ${SRC_DIR}/hacks/player.cpp

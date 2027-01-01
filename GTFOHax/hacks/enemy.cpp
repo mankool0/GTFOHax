@@ -1,4 +1,5 @@
 #include "enemy.h"
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <unordered_map>
@@ -48,6 +49,8 @@ namespace Enemy
 
     std::atomic<std::shared_ptr<EnemyVec>> enemies;
     std::atomic<std::shared_ptr<EnemyVec>> enemiesReady;
+    std::atomic<std::shared_ptr<const RenderFrame>> renderFrame;
+    static std::array<std::shared_ptr<RenderFrame>, 4> g_renderFrames; // reused
     std::map<std::string, int> enemyIDs;
     std::vector<std::string> enemyNames;
 
@@ -236,14 +239,14 @@ namespace Enemy
     {
         if (visible)
         {
-            if (ESP::enemyESP.visibleSec.show && distance < ESP::enemyESP.visibleSec.renderDistance)
+            if (ESP::enemyESP.visibleSec.show && (ESP::revealAll || distance < ESP::enemyESP.visibleSec.renderDistance))
                 return true;
             if (Aimbot::settings.toggleKey.isToggled() && distance < Aimbot::settings.maxDistance)
                 return true;
         }
         else
         {
-            if (ESP::enemyESP.nonVisibleSec.show && distance < ESP::enemyESP.nonVisibleSec.renderDistance)
+            if (ESP::enemyESP.nonVisibleSec.show && (ESP::revealAll || distance < ESP::enemyESP.nonVisibleSec.renderDistance))
                 return true;
             if (Aimbot::settings.toggleKey.isToggled() && !Aimbot::settings.visibleOnly && distance < Aimbot::settings.maxDistance)
                 return true;
@@ -294,7 +297,7 @@ namespace Enemy
                 float distance = sqrtf(distanceSq);
 
                 float maxDist = (std::max<float>)((std::max<float>)((float)ESP::enemyESP.visibleSec.renderDistance, (float)ESP::enemyESP.nonVisibleSec.renderDistance), (float)Aimbot::settings.maxDistance);
-                if (distance > maxDist)
+                if (distance > maxDist && !ESP::revealAll)
                 {
                     if (distance > maxDist + 50.0f) linecastCache.erase(enemyAgent);
                     continue;
@@ -405,6 +408,7 @@ namespace Enemy
 
                     Bone bone;
                     app::Transform_get_position_Injected(boneTransform, &bone.position, NULL);
+                    bone.transform = boneTransform;
                     growLimbRadius(bone.position);
 
                     app::Dam_EnemyDamageLimb* matchedLimb = cacheEntry.boneLimb[idx];
@@ -661,6 +665,8 @@ namespace Enemy
                 continue;
             }
 
+            enemyInfo->location = Rooms::GetLocation(agent->fields.m_courseNode);
+
             // Refresh live immortality flag on main thread (catches screaming Scouts immediately)
             enemyInfo->isImmortal = (agent->fields.Damage != nullptr) ? agent->fields.Damage->fields.IsImortal : false;
 
@@ -710,6 +716,54 @@ namespace Enemy
         enemiesReady.store(snapshot);
     }
 
+    // Like op_Implicit, but cheap enough for every bone
+    static bool IsUnityObjectAlive(const void* object)
+    {
+        return object && reinterpret_cast<const app::Object_1*>(object)->fields.m_CachedPtr;
+    }
+
+    void CaptureRenderFrame(const app::Matrix4x4& viewMatrix)
+    {
+        std::shared_ptr<RenderFrame> frame;
+        for (auto& candidate : g_renderFrames)
+        {
+            if (!candidate)
+                candidate = std::make_shared<RenderFrame>();
+            // Nobody else can get one that isn't in renderFrame
+            if (candidate.use_count() == 1)
+            {
+                std::atomic_thread_fence(std::memory_order_acquire);
+                frame = candidate;
+                break;
+            }
+        }
+        if (!frame)
+            frame = std::make_shared<RenderFrame>();
+
+        frame->viewMatrix = viewMatrix;
+        frame->enemies = ESP::enemyESP.toggleKey.isToggled() ? enemiesReady.load() : nullptr;
+        frame->poses.resize(frame->enemies ? frame->enemies->size() : 0);
+        for (size_t i = 0; i < frame->poses.size(); i++)
+        {
+            const EnemyInfo& info = *(*frame->enemies)[i];
+            RenderFrame::Pose& pose = frame->poses[i];
+            const bool isAlive = IsUnityObjectAlive(info.enemyAgent) && info.enemyAgent->fields.m_alive;
+            const bool isRead = isAlive && MayBeOnScreen(&info, viewMatrix, 1.2f);
+            pose.fallback = isAlive ? info.enemyAgent->fields._.m_position : info.fallbackBone.position;
+            for (const auto boneType : WantedBones)
+            {
+                const int bone = static_cast<int>(boneType);
+                if (!info.hasBone[bone])
+                    continue;
+                if (isRead && IsUnityObjectAlive(info.bones[bone].transform))
+                    app::Transform_get_position_Injected(info.bones[bone].transform, &pose.bones[bone], NULL);
+                else
+                    pose.bones[bone] = info.bones[bone].position;
+            }
+        }
+        renderFrame.store(std::move(frame));
+    }
+
     void RefreshEnemyAgents()
     {
         static std::once_flag s_startOnce;
@@ -740,6 +794,9 @@ namespace Enemy
     {
         enemies.store(nullptr);
         enemiesReady.store(nullptr);
+        renderFrame.store(nullptr);
+        for (auto& frame : g_renderFrames)
+            frame.reset();
         linecastCache.clear();
         g_gameVisCache.clear();
     }

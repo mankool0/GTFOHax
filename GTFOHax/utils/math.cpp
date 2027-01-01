@@ -39,7 +39,7 @@ namespace Math
         return matrix4x4;
     }
 
-    bool WorldToScreen(const app::Vector3& worldPos, ImVec2& screenPos)
+    bool WorldToScreen(const app::Vector3& worldPos, ImVec2& screenPos, float minDepth)
     {
         auto matrix = G::renderViewMatrix;
         app::Vector3 screenPosTemp;
@@ -49,21 +49,21 @@ namespace Math
             return false;
 
 
-        float num = 1.0f / ((matrix.m30 * worldPos.x + matrix.m31 * worldPos.y + matrix.m32 * worldPos.z) + matrix.m33);
+        const float depth = (matrix.m30 * worldPos.x + matrix.m31 * worldPos.y + matrix.m32 * worldPos.z) + matrix.m33;
+        if (depth < minDepth)
+            return false;
+        float num = 1.0f / depth;
         screenPosTemp.x = (matrix.m00 * worldPos.x + matrix.m01 * worldPos.y + matrix.m02 * worldPos.z) + matrix.m03;
         screenPosTemp.y = (matrix.m10 * worldPos.x + matrix.m11 * worldPos.y + matrix.m12 * worldPos.z) + matrix.m13;
         screenPosTemp.x *= num;
         screenPosTemp.y *= num;
 
-        screenPosTemp.x = ((screenPosTemp.x + 1.0f) * 0.5f) * G::screenWidth;
-        screenPosTemp.y = ((screenPosTemp.y + 1.0f) * 0.5f) * G::screenHeight;
+        screenPosTemp.x = ((screenPosTemp.x + 1.0f) * 0.5f) * G::viewSize.x;
+        screenPosTemp.y = ((screenPosTemp.y + 1.0f) * 0.5f) * G::viewSize.y;
 
 
-        screenPos.x = screenPosTemp.x;
-        screenPos.y = (float)G::screenHeight - screenPosTemp.y;
-
-        //if (screenPos.x < 0 || screenPos.y < 0 || screenPos.x > G::screenWidth || screenPos.y > G::screenHeight)
-        //    return false;
+        screenPos.x = G::viewPos.x + screenPosTemp.x;
+        screenPos.y = G::viewPos.y + G::viewSize.y - screenPosTemp.y;
 
         return true;
     }

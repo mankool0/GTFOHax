@@ -79,7 +79,16 @@
     <ClCompile Include="hacks\esp.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\esp_render.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
+    <ClCompile Include="hacks\rooms.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="config\config.cpp">
+      <Filter>gtfohax\config</Filter>
+    </ClCompile>
+    <ClCompile Include="config\savefile.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
     <ClCompile Include="fonts\fonts.cpp">
@@ -210,7 +219,16 @@
     <ClInclude Include="hacks\esp.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
+    <ClInclude Include="hacks\esp_render.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\rooms.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
     <ClInclude Include="config\config.h">
+      <Filter>gtfohax\config</Filter>
+    </ClInclude>
+    <ClInclude Include="config\savefile.h">
       <Filter>gtfohax\config</Filter>
     </ClInclude>
     <ClInclude Include="fonts\fonts.h">

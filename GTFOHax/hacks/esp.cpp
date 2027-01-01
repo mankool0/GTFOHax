@@ -7,7 +7,13 @@ namespace ESP
 
     KeyBindToggle worldESPToggleKey;
 
+    bool itemDots = false;
+    int itemDotDistance = 60;
+
     AgentESP enemyESP;
+
+    KeyBind revealKey;
+    bool revealAll = false;
 
     std::vector<WorldPickupItem> worldItems;
     std::vector<WorldArtifactItem> worldArtifacts;
@@ -25,15 +31,28 @@ namespace ESP
         for (auto it = espItems.begin(); it != espItems.end(); ++it)
         {
             WorldESPItem* temp = new WorldESPItem();
+            temp->alwaysNamed = IsObjectiveItem((*it).first);
             espItemsMap.insert(std::pair<std::string, WorldESPItem*>((*it).first, temp));
 
             espItemsReverse.insert(std::pair<std::string, std::string>((*it).second, (*it).first));
         }
     }
 
+    bool IsObjectiveItem(const std::string& itemCode)
+    {
+        for (const char* code : { "BULKHEAD_KEY", "KEYCARD", "HSU", "Personnel ID", "Partial Decoder", "Cryo Hardcase", "Power Cell", "Cargo Crate",
+                 "Cargo Crate High Security", "Collection Case", "DATA_CUBE", "DATA SPHERE", "Hard drive", "Micro Drive", "GLP Hormone", "OSIP Hormone",
+                 "Plant Sample", "NEONATE_HSU", "IMPRINTED NEONATE HSU", "MATTER_WAVE_PROJECTOR", "Bulkhead" })
+            if (itemCode == code)
+                return true;
+        return false;
+    }
+
     void UpdateInput()
     {
         worldESPToggleKey.handleToggle();
         enemyESP.toggleKey.handleToggle();
+        // In the menu, it has to be clear what the settings do
+        revealAll = revealKey.isDown() && !revealKey.isWaiting() && !G::showMenu;
     }
 }

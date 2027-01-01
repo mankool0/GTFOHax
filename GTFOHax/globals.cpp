@@ -25,7 +25,6 @@ namespace G {
     std::mutex worldBulkheadMtx;
     std::mutex imguiMtx;
     std::mutex enemyAimMtx;
-    std::mutex matrixMtx;
     std::shared_mutex levelMtx;
 
     std::atomic<bool> initialized{ false };
@@ -48,6 +47,8 @@ namespace G {
     float cameraAspect = 16.0f / 9.0f;
     int32_t screenHeight = 0;
     int32_t screenWidth = 0;
+    ImVec2 viewPos;
+    ImVec2 viewSize;
 
     ImFont* defaultFont;
     ImFont* espFont;
