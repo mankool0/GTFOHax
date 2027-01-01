@@ -362,7 +362,7 @@ namespace
         app::Vector3 dir, app::Vector3 normal, bool allowBonus, float stagger, float precision, uint32_t gear,
         MethodInfo* method)
     {
-        Event("HIT " + ToText(pos) + " screen " + ToScreenText(pos) + " type "
+        Event("HIT " + ToText(pos) + " damage " + std::to_string(damage) + " screen " + ToScreenText(pos) + " type "
             + std::to_string(static_cast<int>(limb->fields.m_type)) + " | " + MarkerText());
         g_lastHit = limb->fields.m_base ? limb->fields.m_base->fields._Owner_k__BackingField : nullptr;
         oBulletDamage(limb, damage, source, pos, dir, normal, allowBonus, stagger, precision, gear, method);
@@ -504,7 +504,7 @@ namespace
             const std::string name = player == reinterpret_cast<app::PlayerAgent*>(self) ? "me"
                 : owner && app::SNet_Player_get_IsBot(owner, nullptr) ? "bot" : "other";
             Event("player " + HealthText(name.c_str(), player->fields.Damage->fields._) + " infection "
-                + std::to_string(player->fields.Damage->fields.Infection));
+                + std::to_string(player->fields.Damage->fields.Infection) + " at " + ToText(player->fields._.m_position));
         }
 
         auto* nodes = (*app::StaticUpdateManager__TypeInfo)->static_fields->courseNodes;
@@ -675,10 +675,16 @@ namespace
         return true;
     }
 
+}
+
+#include "features.h"
+
+namespace
+{
     void RunCommand(const std::string& cmd)
     {
         Event("command " + cmd);
-        if (RunCombatCommand(cmd))
+        if (RunCombatCommand(cmd) || RunFeatureCommand(cmd))
             return;
         if (cmd == "quit")
             app::Application_Quit_1(nullptr);
@@ -754,7 +760,12 @@ namespace
         else if (cmd.rfind("recall ", 0) == 0)
             g_recallsLeft = std::atoi(cmd.c_str() + 7);
         else if (cmd == "mod")
+        {
+            // A second load would only make Windows count it twice, and the mod couldn't unload itself anymore
+            if (ModBase())
+                return Event("mod is already loaded");
             Event(LoadLibraryA(g_modPath.c_str()) ? "mod loaded" : "mod FAILED to load");
+        }
         else
             Event("unknown command");
     }
@@ -924,7 +935,7 @@ namespace
         static double nextPoll = 0;
         if (Now() >= nextPoll)
         {
-            nextPoll = Now() + 0.25;
+            nextPoll = Now() + 0.05;
             PollCommands();
         }
 
@@ -948,10 +959,13 @@ namespace
     void (*oUpdate)(app::GameStateManager*, MethodInfo*);
     void hkUpdate(app::GameStateManager* self, MethodInfo* method)
     {
-        oUpdate(self, method);
+        // First, because the game leaves its update with an exception when a spawned enemy is broken
         TickFrameTimes();
         TickTrace();
+        TickHeld();
+        TickRecording();
         Tick();
+        oUpdate(self, method);
     }
 
     void Install()
@@ -967,6 +981,7 @@ namespace
                 reinterpret_cast<void*>(&hkTimerData), reinterpret_cast<void**>(&oTimerData)) == MH_OK
             && MH_CreateHook(reinterpret_cast<void*>(app::Dam_EnemyDamageLimb_BulletDamage),
                 reinterpret_cast<void*>(&hkBulletDamage), reinterpret_cast<void**>(&oBulletDamage)) == MH_OK
+            && InstallFeatureHooks()
             && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
         Event(ok ? "harness loaded" : "harness FAILED to hook");
     }

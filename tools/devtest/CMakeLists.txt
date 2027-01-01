@@ -27,8 +27,9 @@ set(API_INC ${CMAKE_CURRENT_BINARY_DIR}/game_api.inc)
 add_custom_command(
     OUTPUT ${API_INC}
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/harness/gen_game_api.py
-        ${CMAKE_CURRENT_SOURCE_DIR}/harness/harness.cpp ${APPDATA} ${API_INC}
-    DEPENDS harness/harness.cpp harness/gen_game_api.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/harness/harness.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/harness/features.h ${APPDATA} ${API_INC}
+    DEPENDS harness/harness.cpp harness/features.h harness/gen_game_api.py
 )
 
 add_library(harness SHARED harness/harness.cpp ${API_INC})

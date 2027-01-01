@@ -597,7 +597,9 @@ def main():
     s.add_argument("command", choices=("leave", "quit", "close", "eject", "hosttimeout", "start", "fail",
                                         "checkpoint", "reload", "mod", "key", "resize", "frametimes", "scout",
                                         "look", "spawn", "gear", "wield", "fire", "mouse", "marker", "offsets",
-                                        "poke", "info", "hurt", "infect", "trace", "chat", "terminal"),
+                                        "poke", "info", "hurt", "infect", "trace", "chat", "terminal", "hold", "record",
+                                        "probe", "gears", "load", "item", "warp", "lookat", "find", "enemies", "killall",
+                                        "types", "puzzle", "scans", "hack", "realterminal", "page", "settingsfield", "keydown", "keyup"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
                         "fail: fail the expedition; checkpoint: store one (send it to both games); reload: go back to it; "
                         "eject: drop out of the level as if the host was lost for good; "

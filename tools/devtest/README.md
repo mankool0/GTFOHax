@@ -78,6 +78,30 @@ These `send` commands test the aimbot and anything else that needs enemies and g
   key, or has no enemy inside its FOV. The game copies come with the mod settings of your GTFO folder, in
   `GTFOHax.json`, so check those first. Sleeping enemies crouch, so `look 0 -4` at 6 metres needs a wide FOV.
 
+These are for the other features. Distances are in metres, positions are the game's:
+
+- `hold ACTION SECONDS VALUE...` holds one or more of the game's actions, such as 8 (fire), 7 (aim), 6 (use), 2 (walk
+  forward, with a value of 1) or 10 (crouch). The game's `InputAction` has them all. Windows that are in the
+  background don't get real input, so this is the way to press the trigger for longer than one shot.
+- `record SECONDS [ACTION SECONDS VALUE...]` does the same, and prints every shot (`ray own` for the player's, with its
+  origin, direction and spread), and how far the player moved, how much ammo it took, the recoil and the screen shakes.
+- `probe` prints the item in hand, the ammo, the health, infection and state of the player.
+- `gears SLOT` lists the weapons for `gear`. New ones start empty: `load` fills the magazine. `item ID AMMO` puts a
+  consumable or resource pack in the backpack (102 is a medi pack, 100 a full one).
+- `warp X Y Z` teleports, `lookat X Y Z` aims at a position.
+- `find NAMESPACE CLASS MAX` lists the closest objects of a class, and where they are on the screen. `-` is for classes
+  without a namespace. Use it to check the ESP. `enemies DISTANCE` lists the enemies, where they face, and how many
+  normal, weakspot and armor limbs they have. `killall DISTANCE` kills them, on the host. `types` lists all enemy types
+  with their ids.
+- `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are.
+- `hack goto|start|info|status` goes to the closest lock that can be hacked and plays the minigame.
+- `realterminal on|off` uses the closest terminal, `page N` opens a page of the game's menu (0 closes it) and
+  `settingsfield on|off` opens a text box in it. Hotkeys of the mod must not trigger while typing there.
+- `keydown CODE` and `keyup CODE` hold a key, for hotkeys that only work while they are down.
+
+Some enemy types are leftovers that break the level when they spawn or get hit, such as 19 (`Striker_Boss`): the game
+then throws an exception in every frame. The mod's menu doesn't offer those.
+
 Offsets are hexadecimal and change with every build. They are the address `x86_64-w64-mingw32-nm GTFOHax.dll`
 prints minus the DLL's image base, for example for `_ZN6AimbotL19hasExpectedHitPointE`,
 `_ZN6AimbotL16expectedHitPointE` and `_ZN6AimbotL19expectedHitLimbTypeE`. Use a Debug build for this, Release

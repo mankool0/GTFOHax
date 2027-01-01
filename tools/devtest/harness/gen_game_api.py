@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Pick the bindings harness.cpp uses out of the mod's generated il2cpp headers."""
+"""Pick the bindings the harness uses out of the mod's generated il2cpp headers."""
 import re
 import sys
 
-src, appdata, out = sys.argv[1:]
-code = open(src, encoding="utf-8").read()
+*sources, appdata, out = sys.argv[1:]
+code = "\n".join(open(src, encoding="utf-8").read() for src in sources)
 used = set(re.findall(r"\bapp::(\w+)", code))
 used_api = set(re.findall(r"\b(il2cpp_\w+)", code))
 
