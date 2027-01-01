@@ -1627,15 +1627,72 @@ void Hooks::hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, M
     fpOFunc(__this, method);
 }
 
+// Objects can be set up twice, such as the HSU that is the objective
+template <typename Item, typename Object>
+static void AddWorldObject(std::vector<Item>& items, std::mutex& mtx, Object* Item::* member, Object* object)
+{
+    std::lock_guard<std::mutex> lock(mtx);
+    if (std::none_of(items.begin(), items.end(), [&](const Item& item) { return item.*member == object; }))
+        items.push_back(Item(object));
+}
+
+static void AddWorldObject(app::ConsumablePickup_Core* object)
+{
+    if (auto* pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(object->fields.m_sync))
+        AddWorldObject(ESP::worldItems, G::worldItemsMtx, &ESP::WorldPickupItem::pickupItem, pickupItem);
+}
+static void AddWorldObject(app::ArtifactPickup_Core* object) { AddWorldObject(ESP::worldArtifacts, G::worldArtifMtx, &ESP::WorldArtifactItem::artifactItem, object); }
+static void AddWorldObject(app::CarryItemPickup_Core* object) { AddWorldObject(ESP::worldCarryItems, G::worldCarryMtx, &ESP::WorldCarryItem::carryItem, object); }
+static void AddWorldObject(app::KeyItemPickup_Core* object) { AddWorldObject(ESP::worldKeys, G::worldKeyMtx, &ESP::WorldKeyItem::keyItem, object); }
+static void AddWorldObject(app::GenericSmallPickupItem_Core* object) { AddWorldObject(ESP::worldGenerics, G::worldGenericMtx, &ESP::WorldGenericItem::genericItem, object); }
+static void AddWorldObject(app::ResourcePackPickup* object) { AddWorldObject(ESP::worldResourcePacks, G::worldResourcePackMtx, &ESP::WorldResourceItem::resourceItem, object); }
+static void AddWorldObject(app::LG_HSU* object) { AddWorldObject(ESP::worldHSUItems, G::worldHSUMtx, &ESP::WorldHSUItem::hsuItem, object); }
+static void AddWorldObject(app::LG_BulkheadDoorController_Core* object) { AddWorldObject(ESP::worldBulkheadDCs, G::worldBulkheadMtx, &ESP::WorldBulkheadDC::bulkheadDC, object); }
+static void AddWorldObject(app::LG_ComputerTerminal* object) { AddWorldObject(ESP::worldTerminals, G::worldTerminalsMtx, &ESP::WorldTerminalItem::terminalItem, object); }
+
+// The *_Setup hooks see all objects while the level is built. If the mod is loaded later than that, they have to be
+// searched for once.
+static bool s_missedSetup = true;
+
+template <typename T>
+static void AddExistingObjects(const char* ns, const char* name)
+{
+    size_t count = 0;
+    const Il2CppAssembly** assemblies = il2cpp_domain_get_assemblies(il2cpp_domain_get(), &count);
+    for (size_t i = 0; i < count; i++)
+    {
+        Il2CppClass* klass = il2cpp_class_from_name(il2cpp_assembly_get_image(assemblies[i]), ns, name);
+        if (!klass)
+            continue;
+        auto* type = reinterpret_cast<app::Type*>(il2cpp_type_get_object(il2cpp_class_get_type(klass)));
+        auto* objects = app::Object_1_FindObjectsOfType(type, NULL);
+        for (size_t j = 0; objects && j < objects->max_length; j++)
+            if (objects->vector[j])
+                AddWorldObject(reinterpret_cast<T*>(objects->vector[j]));
+        return;
+    }
+    il2cppi_log_write(std::string("ERROR: Class ") + name + " not found");
+}
+
+static void AddAllExistingObjects()
+{
+    AddExistingObjects<app::ConsumablePickup_Core>("", "ConsumablePickup_Core");
+    AddExistingObjects<app::ArtifactPickup_Core>("", "ArtifactPickup_Core");
+    AddExistingObjects<app::CarryItemPickup_Core>("", "CarryItemPickup_Core");
+    AddExistingObjects<app::KeyItemPickup_Core>("", "KeyItemPickup_Core");
+    AddExistingObjects<app::GenericSmallPickupItem_Core>("", "GenericSmallPickupItem_Core");
+    AddExistingObjects<app::ResourcePackPickup>("Gear", "ResourcePackPickup");
+    AddExistingObjects<app::LG_HSU>("", "LG_HSU");
+    AddExistingObjects<app::LG_BulkheadDoorController_Core>("LevelGeneration", "LG_BulkheadDoorController_Core");
+    AddExistingObjects<app::LG_ComputerTerminal>("LevelGeneration", "LG_ComputerTerminal");
+}
+
 void Hooks::hkArtifactPickup_Core_Setup(app::ArtifactPickup_Core* __this, app::ArtifactCategory__Enum category, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::ArtifactPickup_Core*, app::ArtifactCategory__Enum, MethodInfo*)>(hooks["ArtifactPickup_Core_Setup"]);
     fpOFunc(__this, category, method);
 
-    G::worldArtifMtx.lock();
-    ESP::worldArtifacts.push_back(ESP::WorldArtifactItem(__this));
-    G::worldArtifMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkCommodityPickup_Core_Setup(app::CommodityPickup_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1649,11 +1706,7 @@ void Hooks::hkConsumablePickup_Core_Setup(app::ConsumablePickup_Core* __this, ap
     static auto fpOFunc = reinterpret_cast<void (*)(app::ConsumablePickup_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["ConsumablePickup_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    auto pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(__this->fields.m_sync);
-    G::worldItemsMtx.lock();
-    ESP::worldItems.push_back(ESP::WorldPickupItem(pickupItem));
-    G::worldItemsMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkCarryItemPickup_Core_Setup(app::CarryItemPickup_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1661,10 +1714,7 @@ void Hooks::hkCarryItemPickup_Core_Setup(app::CarryItemPickup_Core* __this, app:
     static auto fpOFunc = reinterpret_cast<void (*)(app::CarryItemPickup_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["CarryItemPickup_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldCarryMtx.lock();
-    ESP::worldCarryItems.push_back(ESP::WorldCarryItem(__this));
-    G::worldCarryMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkKeyItemPickup_Core_Setup(app::KeyItemPickup_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1672,10 +1722,7 @@ void Hooks::hkKeyItemPickup_Core_Setup(app::KeyItemPickup_Core* __this, app::Ite
     static auto fpOFunc = reinterpret_cast<void (*)(app::KeyItemPickup_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["KeyItemPickup_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldKeyMtx.lock();
-    ESP::worldKeys.push_back(ESP::WorldKeyItem(__this));
-    G::worldKeyMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkGenericSmallPickupItem_Core_Setup(app::GenericSmallPickupItem_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1683,10 +1730,7 @@ void Hooks::hkGenericSmallPickupItem_Core_Setup(app::GenericSmallPickupItem_Core
     static auto fpOFunc = reinterpret_cast<void (*)(app::GenericSmallPickupItem_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["GenericSmallPickupItem_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldGenericMtx.lock();
-    ESP::worldGenerics.push_back(ESP::WorldGenericItem(__this));
-    G::worldGenericMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkResourcePackPickup_Setup(app::ResourcePackPickup* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1694,10 +1738,7 @@ void Hooks::hkResourcePackPickup_Setup(app::ResourcePackPickup* __this, app::Ite
     static auto fpOFunc = reinterpret_cast<void (*)(app::ResourcePackPickup*, app::ItemDataBlock*, MethodInfo*)>(hooks["ResourcePackPickup_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldResourcePackMtx.lock();
-    ESP::worldResourcePacks.push_back(ESP::WorldResourceItem(__this));
-    G::worldResourcePackMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkLG_HSU_Setup(app::LG_HSU* __this, MethodInfo* method)
@@ -1705,12 +1746,7 @@ void Hooks::hkLG_HSU_Setup(app::LG_HSU* __this, MethodInfo* method)
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_HSU*, MethodInfo*)>(hooks["LG_HSU_Setup"]);
     fpOFunc(__this, method);
 
-    // The game sets up the one that is the objective twice
-    G::worldHSUMtx.lock();
-    if (std::none_of(ESP::worldHSUItems.begin(), ESP::worldHSUItems.end(), [__this](const ESP::WorldHSUItem& item) { return item.hsuItem == __this; }))
-        ESP::worldHSUItems.push_back(ESP::WorldHSUItem(__this));
-    G::worldHSUMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkLG_BulkheadDoorController_Core_Setup(app::LG_BulkheadDoorController_Core* __this, MethodInfo* method)
@@ -1718,9 +1754,7 @@ void Hooks::hkLG_BulkheadDoorController_Core_Setup(app::LG_BulkheadDoorControlle
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_BulkheadDoorController_Core*, MethodInfo*)>(hooks["LG_BulkheadDoorController_Core_Setup"]);
     fpOFunc(__this, method);
 
-    G::worldBulkheadMtx.lock();
-    ESP::worldBulkheadDCs.push_back(ESP::WorldBulkheadDC(__this));
-    G::worldBulkheadMtx.unlock();
+    AddWorldObject(__this);
 }
 
 // For terminals
@@ -1729,9 +1763,7 @@ void Hooks::hkLG_ComputerTerminal_Setup(app::LG_ComputerTerminal* __this, app::T
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_ComputerTerminal*, app::TerminalStartStateData*, app::TerminalPlacementData*, MethodInfo*)>(hooks["LG_ComputerTerminal_Setup"]);
     fpOFunc(__this, startStateData, terminalPlacementData, method);
 
-    G::worldTerminalsMtx.lock();
-    ESP::worldTerminals.push_back(ESP::WorldTerminalItem(__this));
-    G::worldTerminalsMtx.unlock();
+    AddWorldObject(__this);
 }
 
 void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, MethodInfo* method)
@@ -1748,6 +1780,10 @@ void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, 
         G::mainCamera = NULL;
         Enemy::ClearLevelCaches();
     }
+
+    // From here on, no object of the next level can be missed
+    if (nextState <= app::eGameStateName__Enum::Generating)
+        s_missedSetup = false;
 
     fpOFunc(nextState, method);
 
@@ -2039,6 +2075,12 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
         if (app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL))
             app::Object_1_Destroy_1(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL);
         fullBrightLight = nullptr;
+    }
+
+    if (G::inLevel && s_missedSetup)
+    {
+        s_missedSetup = false;
+        AddAllExistingObjects();
     }
 
     Rooms::Update();
