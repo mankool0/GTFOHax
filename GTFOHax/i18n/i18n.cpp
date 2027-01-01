@@ -133,6 +133,7 @@ namespace I18N {
         {"host_tag", {{Language::English, "(Host)"} ZH("(房主)")}},
         {"host_tag_help", {{Language::English, "Only works if you are the host."} ZH("仅当你是房主时有效。")}},
         {"host_tag_not_host", {{Language::English, "You aren't the host, so this does nothing."} ZH("你不是房主，因此无效。")}},
+        {"player_godmode_client", {{Language::English, "If you aren't the host, this only protects you from infection."} ZH("如果你不是房主，则只能防止感染。")}},
         {"player_godmode_help", {{Language::English, "You take no damage and get no infection. To protect the others too, set Received (Team/Bot) to 0."} ZH("你不会受到伤害或感染。要同时保护其他人，请将“受到伤害(队友/机器人)”设为 0。")}},
         {"player_instant_scan_help", {{Language::English, "A scan finishes as soon as enough players are in it."} ZH("扫描区内人数足够时立即完成扫描。")}},
         {"player_solo_scan_help", {{Language::English, "One player is enough for scans that need the whole team."} ZH("需要全队的扫描只需一名玩家。")}},

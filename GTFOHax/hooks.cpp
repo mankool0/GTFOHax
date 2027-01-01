@@ -1122,10 +1122,15 @@ void Hooks::hkDam_PlayerDamageLocal_OnRevive(app::Dam_PlayerDamageLocal* __this,
 
 void Hooks::hkDam_PlayerDamageBase_ModifyInfection(app::Dam_PlayerDamageBase* __this, app::pInfection data, bool sync, bool updatePageMap, MethodInfo* method)
 {
+    if (Player::godmodeToggleKey.isToggled() && IsLocalPlayer(__this))
+    {
+        // Every player decides about their own infection and tells the others. The host has to know that there is
+        // none, because its game takes the health.
+        data.amount = 0.0f;
+        data.mode = app::pInfectionMode__Enum::Set;
+    }
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageBase*, app::pInfection, bool, bool, MethodInfo*)>(hooks["Dam_PlayerDamageBase_ModifyInfection"]);
     fpOFunc(__this, data, sync, updatePageMap, method);
-    if (Player::godmodeToggleKey.isToggled() && IsLocalPlayer(__this))
-        __this->fields.Infection = 0.0f;
 }
 
 void Hooks::hkDam_PlayerDamageLocal_Hitreact(app::Dam_PlayerDamageLocal* __this, float damage, app::Vector3 direction, bool triggerCameraShake, bool triggerGenericDialog, bool pushPlayer, MethodInfo* method)

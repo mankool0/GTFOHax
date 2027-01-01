@@ -108,16 +108,20 @@ enum RowFlags
 {
     ROW_HELP = 1, // explained by the text with the same name and _help
     ROW_HOST = 2, // only the host's game decides about this
+    ROW_HOST_PARTLY = 4, // not about everything. What still works has the same name and _client.
 };
 
 static void RowTags(const char* key, int flags)
 {
-    if (flags & ROW_HOST)
+    if (flags & (ROW_HOST | ROW_HOST_PARTLY))
     {
         const bool notHost = G::inLevel && !(*app::SNet__TypeInfo)->static_fields->_IsMaster_k__BackingField;
         ImGui::SameLine();
         ImGui::TextColored(notHost ? ImVec4(1.0f, 0.6f, 0.2f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%s", I18N::T("host_tag"));
-        ImGui::SetItemTooltip("%s", I18N::T(notHost ? "host_tag_not_host" : "host_tag_help"));
+        if (flags & ROW_HOST_PARTLY)
+            ImGui::SetItemTooltip("%s", I18N::T((std::string(key) + "_client").c_str()));
+        else
+            ImGui::SetItemTooltip("%s", I18N::T(notHost ? "host_tag_not_host" : "host_tag_help"));
     }
     if (flags & ROW_HELP)
         HelpMarker((std::string(key) + "_help").c_str());
@@ -163,7 +167,7 @@ static void MultiplierRow(const char* key, KeyBindToggle& toggle, float& value, 
 
 void RenderTabPlayer()
 {
-    ToggleRow("player_godmode", Player::godmodeToggleKey, ROW_HOST | ROW_HELP);
+    ToggleRow("player_godmode", Player::godmodeToggleKey, ROW_HOST_PARTLY | ROW_HELP);
     ToggleRow("player_infinite_ammo", Player::infiAmmoToggleKey);
     ToggleRow("player_gluegun_no_cooldown", Player::glueInstantToggleKey);
     ToggleRow("player_instant_hack", Player::instaHackToggleKey);
