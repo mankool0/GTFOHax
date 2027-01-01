@@ -11,11 +11,13 @@
 #include <vector>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 #include <misc/freetype/imgui_freetype.h>
 #include "utils/math.h"
@@ -282,6 +284,12 @@ struct ScopedBoolFlag
 // off. File scope (not a function static) because hkGameStateManager_ChangeState also clears them.
 static std::map<app::CP_PlayerScanner*, int>   g_origScanReq;        // Solo Scan: original m_playerRequirement
 static std::map<app::CP_PlayerScanner*, float> g_origScanRadiusSqr;  // Auto Scan: original m_scanRadiusSqr
+
+// For what has to be undone when it's turned off: unloading the mod turns it off too. Run() waits for that.
+static bool IsActive(const KeyBindToggle& toggle)
+{
+    return G::running && toggle.isToggled();
+}
 
 // Dual D3D11 / D3D12 rendering backend state (supports vanilla D3D11 and DX12 present bridges
 // such as ForgeFrameGen with DLSS / AMD FSR Frame Generation).
@@ -1000,6 +1008,7 @@ void Hooks::InitHooks()
 
     HOOKATTACH(PreLitVolume_Update);
     HOOKATTACH(RenderPipe_CameraUpdate);
+    HOOKATTACH(CM_SettingsInputField_Update);
 
     HOOKATTACH(PLOC_Downed_Enter);
     HOOKATTACH(Dam_PlayerDamageLocal_OnRevive);
@@ -1060,27 +1069,30 @@ void Hooks::RemoveHooks(bool fullCleanup)
     il2cppi_log_write("Detached Hooks");
 }
 
+// The host also gets the damage and infection of the other players and the bots
+static bool IsLocalPlayer(app::Dam_PlayerDamageBase* damageBase)
+{
+    return app::Dam_PlayerDamageBase_GetBaseAgent(damageBase, nullptr) == reinterpret_cast<app::Agent*>(G::localPlayer);
+}
+
 bool Hooks::hkDam_PlayerDamageBase_OnIncomingDamage(app::Dam_PlayerDamageBase* __this, float damage, float originalDamage, app::Agent* source, MethodInfo* method)
 {
-    if (!Player::godmodeToggleKey.isToggled())
-    {
-        auto agent = app::Dam_PlayerDamageBase_GetBaseAgent(__this, nullptr);
-        bool isLocal = (agent == reinterpret_cast<app::Agent*>(G::localPlayer));
-        if (isLocal && Player::localDamageToggleKey.isToggled())
-        {
-            damage *= Player::localDamageMulti;
-            originalDamage *= Player::localDamageMulti;
-        }
-        else if (!isLocal && Player::teamDamageToggleKey.isToggled())
-        {
-            damage *= Player::teamDamageMulti;
-            originalDamage *= Player::teamDamageMulti;
-        }
-        static auto fpOFunc = reinterpret_cast<bool(*)(app::Dam_PlayerDamageBase*, float, float, app::Agent*, MethodInfo*)>(hooks["Dam_PlayerDamageBase_OnIncomingDamage"]);
-        return fpOFunc(__this, damage, originalDamage, source, method);
-    }
+    const bool isLocal = IsLocalPlayer(__this);
+    if (isLocal && Player::godmodeToggleKey.isToggled())
+        return false;
 
-    return false;
+    if (isLocal && Player::localDamageToggleKey.isToggled())
+    {
+        damage *= Player::localDamageMulti;
+        originalDamage *= Player::localDamageMulti;
+    }
+    else if (!isLocal && Player::teamDamageToggleKey.isToggled())
+    {
+        damage *= Player::teamDamageMulti;
+        originalDamage *= Player::teamDamageMulti;
+    }
+    static auto fpOFunc = reinterpret_cast<bool(*)(app::Dam_PlayerDamageBase*, float, float, app::Agent*, MethodInfo*)>(hooks["Dam_PlayerDamageBase_OnIncomingDamage"]);
+    return fpOFunc(__this, damage, originalDamage, source, method);
 }
 
 void Hooks::hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method)
@@ -1111,7 +1123,7 @@ void Hooks::hkDam_PlayerDamageBase_ModifyInfection(app::Dam_PlayerDamageBase* __
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageBase*, app::pInfection, bool, bool, MethodInfo*)>(hooks["Dam_PlayerDamageBase_ModifyInfection"]);
     fpOFunc(__this, data, sync, updatePageMap, method);
-    if (Player::godmodeToggleKey.isToggled())
+    if (Player::godmodeToggleKey.isToggled() && IsLocalPlayer(__this))
         __this->fields.Infection = 0.0f;
 }
 
@@ -1484,7 +1496,7 @@ void Hooks::hkCP_Bioscan_Core_Update(app::CP_Bioscan_Core* __this, MethodInfo* m
         auto scanner = reinterpret_cast<app::CP_PlayerScanner*>(__this->fields.m_playerScanner);
         if (scanner)
         {
-            if (Player::soloScanToggleKey.isToggled())
+            if (IsActive(Player::soloScanToggleKey))
             {
                 if (g_origScanReq.find(scanner) == g_origScanReq.end())
                     g_origScanReq[scanner] = (int)scanner->fields.m_playerRequirement;
@@ -1503,7 +1515,7 @@ void Hooks::hkCP_Bioscan_Core_Update(app::CP_Bioscan_Core* __this, MethodInfo* m
             // Auto Scan: balloon the radius so the player always counts as inside. Player scans
             // only - objective scans (m_reqItemsEnabled) gauge the item's distance; leave it alone.
             constexpr float kAutoScanRadiusSqr = 1.0e20f; // dwarfs any in-level distance^2
-            bool applyAuto = Player::autoScanToggleKey.isToggled() && !__this->fields.m_reqItemsEnabled;
+            bool applyAuto = IsActive(Player::autoScanToggleKey) && !__this->fields.m_reqItemsEnabled;
             if (applyAuto)
             {
                 if (g_origScanRadiusSqr.find(scanner) == g_origScanRadiusSqr.end())
@@ -1872,11 +1884,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
 
     G::localPlayer = reinterpret_cast<app::PlayerAgent*>(__this);
 
-    while (!G::callbacks.empty())
-    {
-        G::callbacks.front()();
-        G::callbacks.pop();
-    }
+    G::RunQueuedActions();
 
     if (g_cursorSyncNeeded.exchange(false, std::memory_order_acq_rel))
         ApplyCursorStateOnMainThread();
@@ -1901,7 +1909,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     // Handle custom fullbright light
     static app::Light* fullBrightLight = nullptr;
 
-    if (Player::fullBrightToggleKey.isToggled())
+    if (IsActive(Player::fullBrightToggleKey))
     {
         // Create the light if it doesn't exist
         if (fullBrightLight == nullptr && G::mainCamera != nullptr)
@@ -2122,6 +2130,30 @@ float Hooks::hkDam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers(app::Da
     return result;
 }
 
+// When one of the text boxes in the game's settings was last being typed in
+static std::chrono::steady_clock::time_point s_settingsTyping;
+
+void Hooks::hkCM_SettingsInputField_Update(app::CM_SettingsInputField* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::CM_SettingsInputField*, MethodInfo*)>(hooks["CM_SettingsInputField_Update"]);
+    fpOFunc(__this, method);
+
+    // There are many of these, and a closed page stops updating them without ending the typing
+    if (__this->fields.m_readingActive)
+        s_settingsTyping = std::chrono::steady_clock::now();
+}
+
+static bool IsTypingInGame()
+{
+    // Also covers the chat of the lobby, where there is no focus state for it
+    if (app::PlayerChatManager_get_InChatMode(NULL))
+        return true;
+    if (*app::FocusStateManager__TypeInfo && (*app::FocusStateManager__TypeInfo)->static_fields->Current
+        && app::FocusStateManager_get_CurrentState(NULL) == app::eFocusState__Enum::ComputerTerminal)
+        return true;
+    return std::chrono::steady_clock::now() - s_settingsTyping < std::chrono::milliseconds(250);
+}
+
 void Hooks::hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_CameraData* cameraData, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::Camera*, app::RenderPipe_CameraData*, MethodInfo*)>(hooks["RenderPipe_CameraUpdate"]);
@@ -2129,25 +2161,68 @@ void Hooks::hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_Camer
     // Call original
     fpOFunc(camera, cameraData, method);
 
-    // Disable shadows when fullbright is on
-    if (Player::fullBrightToggleKey.isToggled())
+    // Disable shadows when fullbright is on. Only for the camera of the level, because the lobby and the loadout page
+    // have their own shadow distance and we would put the wrong one back.
+    static std::optional<float> shadowDistance;
+    if (camera == G::mainCamera)
     {
-        app::QualitySettings_set_shadowDistance(0.0f, NULL);
+        if (IsActive(Player::fullBrightToggleKey))
+        {
+            if (!shadowDistance)
+                shadowDistance = app::QualitySettings_get_shadowDistance(NULL);
+            app::QualitySettings_set_shadowDistance(0.0f, NULL);
+        }
+        else if (shadowDistance)
+        {
+            app::QualitySettings_set_shadowDistance(*shadowDistance, NULL);
+            shadowDistance.reset();
+        }
     }
+
+    // The player doesn't exist in the lobby, but there is always a camera
+    KeyBind::typingInGame = IsTypingInGame();
 
     if (g_cursorSyncNeeded.exchange(false, std::memory_order_acq_rel))
         ApplyCursorStateOnMainThread();
 }
 
+// Replaces a value of the game until Restore. Our value has to be one that the game never uses: if it is gone, the
+// game set a new one, and there is nothing to put back.
+struct ReplacedValue
+{
+    const float ours;
+    float* target = nullptr;
+    float game = 0.0f;
+
+    void Restore(float& value)
+    {
+        if (target == &value && value == ours)
+            value = game;
+        target = nullptr;
+    }
+
+    void Replace(float& value)
+    {
+        target = &value;
+        game = value;
+        value = ours;
+    }
+};
+
 void Hooks::hkPreLitVolume_Update(app::PreLitVolume* __this, MethodInfo* method)
 {
+    // The game only sets the fog when it changes, so without our help it wouldn't come back until then
+    static ReplacedValue density{ 1e-20f }, altitude{ -9999.0f };
+    density.Restore(__this->fields.m_fogDensity);
+    altitude.Restore(__this->fields.m_densityHeightAltitude);
+
     static auto fpOFunc = reinterpret_cast<void (*)(app::PreLitVolume*, MethodInfo*)>(hooks["PreLitVolume_Update"]);
     fpOFunc(__this, method);
 
-    if (Player::noFogToggleKey.isToggled())
+    if (IsActive(Player::noFogToggleKey))
     {
-        __this->fields.m_fogDensity = 0.0f;
-        __this->fields.m_densityHeightAltitude = -9999.0f;
+        density.Replace(__this->fields.m_fogDensity);
+        altitude.Replace(__this->fields.m_densityHeightAltitude);
     }
 }
 

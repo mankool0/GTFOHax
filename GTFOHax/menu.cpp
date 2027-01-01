@@ -229,7 +229,6 @@ void RenderTabPlayer()
     }
 
     ImGui::Separator();
-    if (ImGui::Button("Give Health"))
     if (ImGui::Button(I18N::T("player_give_health")))
         Player::GiveLocalHealth();
     ImGui::SameLine();

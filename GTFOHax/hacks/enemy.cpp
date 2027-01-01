@@ -485,7 +485,10 @@ namespace Enemy
     {
         app::EnemyAllocator* enemyAllocator = (*app::EnemyAllocator__TypeInfo)->static_fields->Current;
         app::PlayerAgent* localPlayer = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
-        if (!localPlayer) return;
+        // Without a level there is no camera to aim with, and a checkpoint reload destroys the old one
+        if (!localPlayer || !enemyAllocator || G::mainCamera == NULL
+            || !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(G::mainCamera), NULL))
+            return;
         app::Agent* localPlayerAgent = reinterpret_cast<app::Agent*>(localPlayer);
         app::Quaternion playerRotation = app::Agent_get_Rotation(localPlayerAgent, NULL);
         app::AIG_CourseNode* courseNode = localPlayer->fields.m_courseNode;
@@ -803,6 +806,6 @@ namespace Enemy
 
     void SpawnEnemy(int id, app::AgentMode__Enum agentMode)
     {
-        G::callbacks.push([id, agentMode] { _SpawnEnemy(id, agentMode); });
+        G::RunOnMainThread([id, agentMode] { _SpawnEnemy(id, agentMode); });
     }
 }

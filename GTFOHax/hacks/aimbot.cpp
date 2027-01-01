@@ -1033,8 +1033,10 @@ namespace Aimbot
                     targetColliderId = 0;
                     targetUseOutwardOffset = false;
                 }
-                app::Vector3 boneVec = Math::Vector3Sub(chosenAimPos, localEyePos);
-                app::Vector3 aimVec = app::Vector3_Lerp(boneVec, playerForwardVec, settings.smoothing, NULL);
+                // Smoothing is how much of the angle to the target is left after 1/60 s, at any distance and frame rate
+                const float left = settings.smoothing > 0.0f ? powf(settings.smoothing, app::Time_get_deltaTime(NULL) * 60.0f) : 0.0f;
+                app::Vector3 boneVec = app::Vector3_Normalize(Math::Vector3Sub(chosenAimPos, localEyePos), NULL);
+                app::Vector3 aimVec = app::Vector3_Slerp(boneVec, playerForwardVec, left, NULL);
                 app::FPSCamera_SetLookDirection(localPlayerAgent->fields.m_FPSCamera, aimVec, NULL);
             }
             foundEnemy = true;

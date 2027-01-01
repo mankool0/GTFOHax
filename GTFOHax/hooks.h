@@ -62,6 +62,7 @@ namespace Hooks
     float hkDam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers(app::Dam_EnemyDamageLimb_Custom* __this, float dam, float precisionMulti, MethodInfo* method);
 
     void hkPreLitVolume_Update(app::PreLitVolume* __this, MethodInfo* method);
+    void hkCM_SettingsInputField_Update(app::CM_SettingsInputField* __this, MethodInfo* method);
     void hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_CameraData* cameraData, MethodInfo* method);
 
     void hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method);

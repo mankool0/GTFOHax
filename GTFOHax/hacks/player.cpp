@@ -114,17 +114,17 @@ namespace Player
 
     void GiveLocalHealth()
     {
-        G::callbacks.push([] { _GiveLocalHealth(); });
+        G::RunOnMainThread([] { _GiveLocalHealth(); });
     }
 
     void GiveLocalDisinfection()
     {
-        G::callbacks.push([] { _GiveLocalDisinfection(); });
+        G::RunOnMainThread([] { _GiveLocalDisinfection(); });
     }
 
     void GiveLocalAmmo()
     {
-        G::callbacks.push([] { _GiveLocalAmmo(); });
+        G::RunOnMainThread([] { _GiveLocalAmmo(); });
     }
 
     void _SelfRevive()
@@ -137,6 +137,6 @@ namespace Player
 
     void SelfRevive()
     {
-        G::callbacks.push([] { _SelfRevive(); });
+        G::RunOnMainThread([] { _SelfRevive(); });
     }
 }

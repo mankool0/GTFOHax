@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 /*
 * Credits to: https://github.com/danielkrupinski/Osiris/blob/master/Source/InputUtil.h
@@ -131,8 +132,13 @@ public:
 
     bool setToPressedKey() noexcept;
     void toggleWaiting() noexcept { waiting = !waiting; }
+
+    // Set while the player types in the game: then keys that type or edit text count as not pressed
+    static inline std::atomic<bool> typingInGame{ false };
     
 private:
+    [[nodiscard]] bool isIgnored() const noexcept;
+
     KeyCode keyCode = KeyCode::NONE;
     bool waiting = false;
 };
