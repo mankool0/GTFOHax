@@ -1410,29 +1410,24 @@ void RenderToast()
     drawList->AddRectFilled(boxMin, boxMax, fade(15, 15, 15, 235));
     drawList->AddRect(ImVec2(boxMin.x - 1, boxMin.y - 1), ImVec2(boxMax.x + 1, boxMax.y + 1), fade(0, 0, 0, 140));
 
+    // The bar at the top runs out together with the time. With an orange one, that's the time to press the key again.
+    const float remaining = left / std::chrono::duration<float>(toast->end - toast->start).count();
+    const ImU32 accentColor = toast->confirm ? fade(255, 176, 46, 255) : fade(66, 150, 250, 255);
+    drawList->AddRectFilled(boxMin, ImVec2(boxMax.x, boxMin.y + accent), fade(255, 255, 255, 30));
+    drawList->AddRectFilled(boxMin, ImVec2(boxMin.x + boxWidth * remaining, boxMin.y + accent), accentColor);
+
     for (size_t i = 0; i < lines.size(); i++)
     {
         const Line& line = lines[i];
         // Save: Name | Name has unsaved changes. / Press F7 again...
         const ImU32 color = i > 0 || (!line.name.empty() && !toast->confirm) ? gray : white;
-        ImVec2 pos(std::round((screen.x - line.width) / 2), boxMin.y + padding.y + lineHeight * i);
+        ImVec2 pos(std::round((screen.x - line.width) / 2), boxMin.y + accent + padding.y + lineHeight * i);
         drawList->AddText(pos, color, line.before.c_str());
         pos.x += TextWidth(line.before);
         drawList->AddText(pos, white, line.name.c_str());
         pos.x += TextWidth(line.name);
         drawList->AddText(pos, color, line.after.c_str());
     }
-
-    // It runs out together with the time to press the key again
-    const ImVec2 accentMin(boxMin.x, boxMax.y - accent);
-    if (toast->confirm)
-    {
-        const float remaining = left / std::chrono::duration<float>(toast->end - toast->start).count();
-        drawList->AddRectFilled(accentMin, boxMax, fade(255, 255, 255, 30));
-        drawList->AddRectFilled(accentMin, ImVec2(boxMin.x + boxWidth * remaining, boxMax.y), fade(255, 176, 46, 255));
-    }
-    else
-        drawList->AddRectFilled(accentMin, boxMax, fade(66, 150, 250, 255));
     ImGui::PopFont();
 }
 
