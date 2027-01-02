@@ -808,12 +808,8 @@ void RenderESP()
         CollectEnemies(entries, *frame);
     if (ESP::worldESPToggleKey.isToggled())
         CollectItems(entries);
-    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     // Nothing in the black bars
-    drawList->PushClipRect(G::viewPos, ImVec2(G::viewPos.x + G::viewSize.x, G::viewPos.y + G::viewSize.y));
-    // Since 1.93, ImGui blurs the edges of filled rectangles between two pixels and draws lines half a pixel further up
-    // and to the left. This keeps the shapes as they were.
-    drawList->PushDrawFlag(ImDrawFlags_StrokeLegacy, true);
+    ImGui::GetBackgroundDrawList()->PushClipRect(G::viewPos, ImVec2(G::viewPos.x + G::viewSize.x, G::viewPos.y + G::viewSize.y));
     ImGui::PushFont(G::espFont);
     FindFocus(entries);
     ApplyDetail(entries);
@@ -828,6 +824,5 @@ void RenderESP()
         Aimbot::RenderHitGhosts();   // Render magic bullet hit ghost effects
         Aimbot::RenderBulletRays();  // Render magic bullet trajectory rays
     }
-    drawList->PopDrawFlag();
-    drawList->PopClipRect();
+    ImGui::GetBackgroundDrawList()->PopClipRect();
 }
