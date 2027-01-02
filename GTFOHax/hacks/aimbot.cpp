@@ -6,6 +6,7 @@
 #include <string_view>
 #include "enemy.h"
 #include "player.h"
+#include "freecam.h"
 #include "config/config.h"
 #include "utils/math.h"
 
@@ -822,7 +823,7 @@ namespace Aimbot
 
     void RunAimbot()
     {
-        if (!settings.toggleKey.isToggled())
+        if (!settings.toggleKey.isToggled() || FreeCam::IsFlying())
         {
             ClearLockedTarget();
             return;

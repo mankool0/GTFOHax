@@ -10,6 +10,7 @@
 #include <helpers.h>
 #include "aimbot.h"
 #include "esp.h"
+#include "freecam.h"
 #include "utils/math.h"
 
 namespace Enemy
@@ -291,7 +292,7 @@ namespace Enemy
 
         ++g_refreshFrame;
 
-        app::Vector3 localPos = G::localPlayer->fields.m_goodPosition;
+        app::Vector3 localPos = FreeCam::GetViewerPosition();
         static EnemyVec enemiesTemp;
         enemiesTemp.clear();
         if (enemiesTemp.capacity() < 64) enemiesTemp.reserve(128);
@@ -669,7 +670,7 @@ namespace Enemy
         }
 
         ++g_visFrame;
-        app::Vector3 eyePos = G::localPlayer->fields.m_eyePosition;
+        app::Vector3 eyePos = FreeCam::GetViewerEyePosition();
 
         auto snapshot = enemies.load();
         if (!snapshot) return;

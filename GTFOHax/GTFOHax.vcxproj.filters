@@ -100,6 +100,9 @@
     <ClCompile Include="hacks\security_door.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\freecam.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="config\config.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
@@ -250,6 +253,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\fullbright.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\freecam.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="config\config.h">

@@ -1,6 +1,7 @@
 #pragma once
 #include "InputUtil.h"
 #include "globals.h"
+#include "freecam.h"
 #include "i18n/i18n.h"
 #include <map>
 
@@ -81,7 +82,7 @@ namespace ESP
         void update()
         {
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
-            this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->state.placement.position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -112,7 +113,7 @@ namespace ESP
         {
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(artifactItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
-            this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->state.placement.position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -143,7 +144,7 @@ namespace ESP
         {
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(carryItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
-            this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->state.placement.position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -174,7 +175,7 @@ namespace ESP
         {
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(keyItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
-            this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->state.placement.position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -205,7 +206,7 @@ namespace ESP
         {
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(genericItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
-            this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->state.placement.position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -236,7 +237,7 @@ namespace ESP
         {
             this->pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(resourceItem->fields.m_sync);
             this->state = app::LG_PickupItem_Sync_GetCurrentState(this->pickupItem, NULL);
-            this->distance = app::Vector3_Distance(this->state.placement.position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->state.placement.position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -263,7 +264,7 @@ namespace ESP
 
         void update()
         {
-            this->distance = app::Vector3_Distance(terminalItem->fields.m_position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(terminalItem->fields.m_position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -293,7 +294,7 @@ namespace ESP
         {
             this->terminalItem = reinterpret_cast<app::LG_GenericTerminalItem*>(hsuItem->fields.m_terminalItem);
             this->position = app::LG_GenericTerminalItem_get_LocatorBeaconPosition(this->terminalItem, NULL);
-            this->distance = app::Vector3_Distance(this->position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const
@@ -323,7 +324,7 @@ namespace ESP
         {
             this->terminalItem = reinterpret_cast<app::LG_GenericTerminalItem*>(bulkheadDC->fields.m_terminalItem);
             this->position = app::LG_GenericTerminalItem_get_LocatorBeaconPosition(this->terminalItem, NULL);
-            this->distance = app::Vector3_Distance(this->position, G::localPlayer->fields.m_goodPosition, NULL);
+            this->distance = app::Vector3_Distance(this->position, FreeCam::GetViewerPosition(), NULL);
         }
 
         bool alive() const

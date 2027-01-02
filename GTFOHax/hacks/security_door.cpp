@@ -120,7 +120,7 @@ void ESP::WorldSecurityDoor::update()
         position = app::Transform_get_position(app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(door), NULL), NULL);
         position.y += 1.5f; // from the floor to the middle of the door
     }
-    distance = app::Vector3_Distance(position, G::localPlayer->fields.m_goodPosition, NULL);
+    distance = app::Vector3_Distance(position, FreeCam::GetViewerPosition(), NULL);
 
     const State newState = ReadState(door);
     if (!name.empty() && newState == state)
