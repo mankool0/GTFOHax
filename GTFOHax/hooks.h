@@ -1,6 +1,8 @@
 #pragma once
 #include "globals.h"
 
+void HookAttach(PVOID ppPointer, PVOID pDetour, PVOID* fpOrig, std::string functionName);
+
 namespace Hooks
 {
     void InitHooks();

@@ -430,6 +430,9 @@ namespace
             app::Quaternion_LookRotation_1({ -away.x, 0, -away.z }, nullptr), nullptr, -1, nullptr);
         if (!enemy)
             return Event("spawn FAILED");
+        // One that just stands there is a target for turrets too. They ignore enemies that aren't awake.
+        if (mode == 0)
+            enemy->fields.RequireTagForDetection = false;
         Event("spawned " + Str(app::Object_1_get_name(reinterpret_cast<app::Object_1*>(enemy), nullptr))
             + " at " + ToText(pos));
     }
@@ -690,13 +693,14 @@ namespace
 
 #include "features.h"
 #include "melee.h"
+#include "strength.h"
 
 namespace
 {
     void RunCommand(const std::string& cmd)
     {
         Event("command " + cmd);
-        if (RunCombatCommand(cmd) || RunFeatureCommand(cmd) || RunMeleeCommand(cmd))
+        if (RunCombatCommand(cmd) || RunFeatureCommand(cmd) || RunMeleeCommand(cmd) || RunStrengthCommand(cmd))
             return;
         if (cmd == "quit")
             app::Application_Quit_1(nullptr);
@@ -1125,6 +1129,7 @@ namespace
         TickMelee();
         TickWatch();
         TickDrift();
+        TickMeasure();
         Tick();
         oUpdate(self, method);
     }
@@ -1146,6 +1151,7 @@ namespace
                 reinterpret_cast<void*>(&hkGetSeeds), reinterpret_cast<void**>(&oGetSeeds)) == MH_OK
             && InstallFeatureHooks()
             && InstallMeleeHooks()
+            && InstallStrengthHooks()
             && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
         Event(ok ? "harness loaded" : "harness FAILED to hook");
     }

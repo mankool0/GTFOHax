@@ -63,7 +63,7 @@ These `send` commands test the aimbot and anything else that needs enemies and g
 
 - `scout` finds the direction with the most free space. `spawn` and `look` are relative to it, so send it first.
 - `spawn ID DISTANCE MODE [YAW]` puts an enemy that many metres away, facing the player. ID is an enemy data
-  block (24 is a Striker, 26 a Shooter, 28 a big Striker), MODE an `AgentMode` (4 is asleep).
+  block (24 is a Striker, 26 a Shooter, 28 a big Striker), MODE an `AgentMode` (4 is asleep, 0 just stands there).
 - `look YAW PITCH` aims, in degrees.
 - `gear SLOT INDEX` equips a weapon, and prints how many there are to choose from. Slot 1 is the main weapon,
   2 the special one. `wield SLOT` takes it in hand.
@@ -134,6 +134,14 @@ These are for the other features. Distances are in metres, positions are the gam
   `reactor_verify CODE` or a password, and `screen N` prints the last lines on it. `puzzle finish` solves the scan that
   starts a reactor, and `reactor` skips its warmup or wave, on the host. R7C3 has an uplink, two corrupted ones and a
   password, R4B1 a reactor.
+- `measure SECONDS` prints every change of the players' health, the ammo, and the health and foam of the enemies, when
+  an enemy freezes and for how long, and how fast each turret fired. Compare the host and the client.
+- `tooldata` prints what the game's data says about natural healing, ammo, turrets and fog repellers.
+- `detonate` sets off all mines, `setammo AMOUNT` sets how much ammo the player has for both guns and the tool.
+- `stopbots` makes the bots stay where they are, so that they don't stand in the way. Only for the host.
+- `booster PLAYER MODIFIER VALUE` gives a player a booster for this level, such as 3 (`HealSupport`) with 0.5 for 50 %
+  more. PLAYER is the number `measure` prints, and 0 takes the booster away. Send it to both games, like the real ones.
+  The game's `AgentModifier` has them all.
 - `keydown CODE` and `keyup CODE` hold a key, for hotkeys that only work while they are down.
 
 Some enemy types are leftovers that break the level when they spawn or get hit, such as 19 (`Striker_Boss`): the game

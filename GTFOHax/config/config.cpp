@@ -5,6 +5,7 @@
 #include <cmath>
 #include "esp.h"
 #include "player.h"
+#include "tool_strength.h"
 #include "aimbot.h"
 #include "loading.h"
 #include "helpers.h"
@@ -340,6 +341,18 @@ namespace
         v("TurretDamageToggleKey", Player::turretDamageToggleKey);
         v("TurretDamageMulti", Player::turretDamageMulti);
         v("TurretLocalOnly", Player::turretLocalOnly);
+        v("GlueStrengthToggleKey", ToolStrength::glue.toggle);
+        v("GlueStrengthMulti", ToolStrength::glue.value);
+        v("HealingToggleKey", ToolStrength::healing.toggle);
+        v("HealingMulti", ToolStrength::healing.value);
+        v("AmmoPackToggleKey", ToolStrength::ammo.toggle);
+        v("AmmoPackMulti", ToolStrength::ammo.value);
+        v("MineDamageToggleKey", ToolStrength::mines.toggle);
+        v("MineDamageMulti", ToolStrength::mines.value);
+        v("TurretSpeedToggleKey", ToolStrength::turretSpeed.toggle);
+        v("TurretSpeedMulti", ToolStrength::turretSpeed.value);
+        v("RegenerationToggleKey", ToolStrength::regeneration.toggle);
+        v("RegenerationMulti", ToolStrength::regeneration.value);
         v("GiveHealthKey", Player::giveHealthKey);
         v("GiveDisinKey", Player::giveDisinKey);
         v("GiveAmmoKey", Player::giveAmmoKey);

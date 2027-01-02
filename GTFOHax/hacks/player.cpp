@@ -1,6 +1,7 @@
 #include "player.h"
 #include "globals.h"
 #include "config/config.h"
+#include "tool_strength.h"
 
 #include <iostream>
 
@@ -75,6 +76,12 @@ namespace Player
         Config::HandleToggle(localDamageToggleKey, "player_damage_received_self");
         Config::HandleToggle(teamDamageToggleKey, "player_damage_received_team");
         Config::HandleToggle(turretDamageToggleKey, "player_turret_damage");
+        Config::HandleToggle(ToolStrength::glue.toggle, "player_glue_strength");
+        Config::HandleToggle(ToolStrength::healing.toggle, "player_healing");
+        Config::HandleToggle(ToolStrength::ammo.toggle, "player_ammo_packs");
+        Config::HandleToggle(ToolStrength::mines.toggle, "player_mine_damage");
+        Config::HandleToggle(ToolStrength::turretSpeed.toggle, "player_turret_speed");
+        Config::HandleToggle(ToolStrength::regeneration.toggle, "player_regeneration");
 
         Config::HandleToggle(autoSelfReviveToggleKey, "player_auto_self_revive");
         Config::HandleToggle(fullHpReviveToggleKey, "player_full_hp_revive");

@@ -69,6 +69,7 @@
     <ClCompile Include="hacks\loading.cpp" />
     <ClCompile Include="hacks\fullbright.cpp" />
     <ClCompile Include="hacks\security_door.cpp" />
+    <ClCompile Include="hacks\tool_strength.cpp" />
     <ClCompile Include="hacks\player.cpp" />
     <ClCompile Include="hooks.cpp" />
     <ClCompile Include="i18n\i18n.cpp" />
@@ -121,6 +122,7 @@
     <ClInclude Include="hacks\codes.h" />
     <ClInclude Include="hacks\loading.h" />
     <ClInclude Include="hacks\fullbright.h" />
+    <ClInclude Include="hacks\tool_strength.h" />
     <ClInclude Include="hacks\player.h" />
     <ClInclude Include="hooks.h" />
     <ClInclude Include="i18n\i18n.h" />

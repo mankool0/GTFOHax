@@ -5,6 +5,7 @@
 #include "hacks/enemy.h"
 #include "hacks/aimbot.h"
 #include "hacks/loading.h"
+#include "hacks/tool_strength.h"
 #include "config/config.h"
 #include "ui.h"
 #include "menu_style.h"
@@ -166,13 +167,13 @@ static void ValueRow(const char* key, int flags = 0)
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
-static void MultiplierRow(const char* key, KeyBindToggle& toggle, float& value, float min, int flags = 0)
+static void MultiplierRow(const char* key, KeyBindToggle& toggle, float& value, float min, int flags = 0, float max = 100.0f)
 {
     ToggleRow(key, toggle, flags);
     if (!toggle.isToggled())
         return;
     ImGui::Indent();
-    ImGui::SliderFloat((std::string("##") + key).c_str(), &value, min, 100.0f);
+    ImGui::SliderFloat((std::string("##") + key).c_str(), &value, min, max);
     ImGui::Unindent();
 }
 
@@ -224,6 +225,15 @@ void RenderTabPlayer()
         ImGui::Checkbox(I18N::T("player_turret_local_only"), &Player::turretLocalOnly);
         ImGui::Unindent();
     }
+
+    ImGui::SeparatorText(I18N::T("player_tool_strength"));
+    MultiplierRow("player_glue_strength", ToolStrength::glue.toggle, ToolStrength::glue.value, 0.1f, ROW_HELP);
+    // One use of a pack gives 20 %, and natural healing stops at 20 %, so 5 is as much as there is
+    MultiplierRow("player_healing", ToolStrength::healing.toggle, ToolStrength::healing.value, 0.1f, 0, 5.0f);
+    MultiplierRow("player_ammo_packs", ToolStrength::ammo.toggle, ToolStrength::ammo.value, 0.1f, ROW_HELP, 5.0f);
+    MultiplierRow("player_regeneration", ToolStrength::regeneration.toggle, ToolStrength::regeneration.value, 0.1f, ROW_HOST | ROW_HELP, 5.0f);
+    MultiplierRow("player_mine_damage", ToolStrength::mines.toggle, ToolStrength::mines.value, 0.1f, ROW_HOST | ROW_HELP);
+    MultiplierRow("player_turret_speed", ToolStrength::turretSpeed.toggle, ToolStrength::turretSpeed.value, 0.1f, ROW_HOST | ROW_HELP, 10.0f);
 
     ImGui::Separator();
     ButtonRow("player_give_health", Player::giveHealthKey, Player::GiveLocalHealth);
