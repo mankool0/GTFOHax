@@ -263,8 +263,8 @@ namespace Enemy
     static app::Vector3 GetEnemyPosition(app::EnemyAgent* enemyAgent)
     {
         app::Vector3 position = enemyAgent->fields._.m_position;
-        // Only flyers have this. On a client it moves just their transform, and m_position stays where they
-        // last attacked or got hit.
+        // Only flyers and squid bosses have this. On a client it moves just their transform, and m_position can
+        // stay the same until they change their state, for example to attack.
         if (enemyAgent->fields.TransfromSync && IsUnityObjectAlive(enemyAgent))
         {
             if (auto* transform = app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(enemyAgent), NULL))
