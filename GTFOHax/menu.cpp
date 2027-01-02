@@ -193,10 +193,8 @@ void RenderTabPlayer()
     if (Player::fullBrightToggleKey.toggledOn)
     {
         ImGui::Indent();
-        ImGui::SliderFloat(I18N::T("player_full_bright_range"), &Player::fullBrightRange, 0.0f, 1000.0f);
         ImGui::SliderFloat(I18N::T("player_full_bright_intensity"), &Player::fullBrightIntensity, 0.0f, 2.0f);
-        ImGui::SliderFloat(I18N::T("player_full_bright_angle"), &Player::fullBrightAngle, 0.0f, 360.0f);
-        ImGui::ColorEdit4(I18N::T("player_full_bright_color"), (float*)&Player::fullBrightColor);
+        ImGui::ColorEdit3(I18N::T("player_full_bright_color"), (float*)&Player::fullBrightColor);
         ImGui::Unindent();
     }
 

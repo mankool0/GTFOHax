@@ -43,10 +43,8 @@ namespace Player
     KeyBindToggle fullHpReviveToggleKey;
 
     // Full Bright Light Settings
-    float fullBrightRange = 1000.0f;
     float fullBrightIntensity = 0.6f;
-    float fullBrightAngle = 180.0f;
-    ImVec4 fullBrightColor = {1.0f, 0.9f, 0.7f, 1.0f}; // RGBA: warm yellowish
+    ImVec4 fullBrightColor = {1.0f, 1.0f, 1.0f, 1.0f};
 
     void UpdateInput()
     {
