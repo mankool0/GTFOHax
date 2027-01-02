@@ -117,6 +117,8 @@ These are for the other features. Distances are in metres, positions are the gam
   without a namespace. Use it to check the ESP. `enemies DISTANCE` lists the enemies, where they face, and how many
   normal, weakspot and armor limbs they have. `killall DISTANCE` kills them, on the host. `types` lists all enemy types
   with their ids.
+- `drift SECONDS` compares the position that the game keeps for every enemy with where it really is. On a client, they
+  differ for flyers and some squid bosses.
 - `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are. `puzzle finish`
   solves all that are active.
 - `door list|goto|use|lock|info [N]` is for the security doors. `list` prints their state and what the game writes at

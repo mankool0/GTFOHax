@@ -254,6 +254,25 @@ namespace Enemy
         return false;
     }
 
+    // Like op_Implicit, but cheap enough for every bone
+    static bool IsUnityObjectAlive(const void* object)
+    {
+        return object && reinterpret_cast<const app::Object_1*>(object)->fields.m_CachedPtr;
+    }
+
+    static app::Vector3 GetEnemyPosition(app::EnemyAgent* enemyAgent)
+    {
+        app::Vector3 position = enemyAgent->fields._.m_position;
+        // Only flyers and squid bosses have this. On a client it moves just their transform, and m_position can
+        // stay the same until they change their state, for example to attack.
+        if (enemyAgent->fields.TransfromSync && IsUnityObjectAlive(enemyAgent))
+        {
+            if (auto* transform = app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(enemyAgent), NULL))
+                app::Transform_get_position_Injected(transform, &position, NULL);
+        }
+        return position;
+    }
+
     void _RefreshEnemyAgents()
     {
         if (G::gameQuit)
@@ -291,7 +310,7 @@ namespace Enemy
                 if (enemyAgent == NULL || !enemyAgent->fields.m_alive)
                     continue;
 
-                app::Vector3 enemyPos = enemyAgent->fields._.m_position;
+                app::Vector3 enemyPos = GetEnemyPosition(enemyAgent);
                 float dx = enemyPos.x - localPos.x, dy = enemyPos.y - localPos.y, dz = enemyPos.z - localPos.z;
                 float distanceSq = dx*dx + dy*dy + dz*dz;
                 float distance = sqrtf(distanceSq);
@@ -719,12 +738,6 @@ namespace Enemy
         enemiesReady.store(snapshot);
     }
 
-    // Like op_Implicit, but cheap enough for every bone
-    static bool IsUnityObjectAlive(const void* object)
-    {
-        return object && reinterpret_cast<const app::Object_1*>(object)->fields.m_CachedPtr;
-    }
-
     void CaptureRenderFrame(const app::Matrix4x4& viewMatrix)
     {
         std::shared_ptr<RenderFrame> frame;
@@ -752,7 +765,7 @@ namespace Enemy
             RenderFrame::Pose& pose = frame->poses[i];
             const bool isAlive = IsUnityObjectAlive(info.enemyAgent) && info.enemyAgent->fields.m_alive;
             const bool isRead = isAlive && MayBeOnScreen(&info, viewMatrix, 1.2f);
-            pose.fallback = isAlive ? info.enemyAgent->fields._.m_position : info.fallbackBone.position;
+            pose.fallback = isAlive ? GetEnemyPosition(info.enemyAgent) : info.fallbackBone.position;
             for (const auto boneType : WantedBones)
             {
                 const int bone = static_cast<int>(boneType);
