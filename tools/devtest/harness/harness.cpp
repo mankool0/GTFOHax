@@ -712,8 +712,10 @@ namespace
         else if (cmd.rfind("resize ", 0) == 0)
         {
             int w = 0, h = 0;
+            const bool borderless = cmd.find(" borderless") != std::string::npos;
             if (std::sscanf(cmd.c_str(), "resize %d %d", &w, &h) == 2)
-                app::Screen_SetResolution(w, h, app::FullScreenMode__Enum::Windowed, 0, nullptr);
+                app::Screen_SetResolution(w, h, borderless ? app::FullScreenMode__Enum::FullScreenWindow
+                    : app::FullScreenMode__Enum::Windowed, 0, nullptr);
         }
         else if (cmd.rfind("frametimes ", 0) == 0)
             g_frameTimesEnd = Now() + std::atof(cmd.c_str() + 11);

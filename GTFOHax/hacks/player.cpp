@@ -15,6 +15,7 @@ namespace Player
     KeyBindToggle instantScanToggleKey;
     KeyBindToggle soloScanToggleKey;
     KeyBindToggle autoScanToggleKey;
+    KeyBindToggle showCodesToggleKey;
     KeyBindToggle fullAutoToggleKey;
     KeyBindToggle instantMeleeChargeToggleKey;
     KeyBindToggle noRecoilToggleKey;
@@ -60,6 +61,7 @@ namespace Player
         Config::HandleToggle(instantScanToggleKey, "player_instant_scan");
         Config::HandleToggle(soloScanToggleKey, "player_solo_scan");
         Config::HandleToggle(autoScanToggleKey, "player_auto_scan");
+        Config::HandleToggle(showCodesToggleKey, "player_show_codes");
         Config::HandleToggle(fullAutoToggleKey, "player_full_auto");
         Config::HandleToggle(instantMeleeChargeToggleKey, "player_instant_melee_charge");
         Config::HandleToggle(noRecoilToggleKey, "player_no_recoil");

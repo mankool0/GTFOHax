@@ -49,6 +49,7 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/hacks/esp.cpp
     ${SRC_DIR}/hacks/esp_render.cpp
     ${SRC_DIR}/hacks/rooms.cpp
+    ${SRC_DIR}/hacks/codes.cpp
     ${SRC_DIR}/hacks/loading.cpp
     ${SRC_DIR}/hacks/aimbot.cpp
     ${SRC_DIR}/hacks/enemy.cpp

@@ -53,7 +53,7 @@ every time, except for the enemies. The game logs a checksum of it, so you can t
 The games are silent unless you pass `--sound`. They run in Direct3D 11 unless you pass `--d3d12`.
 
 `send` also takes `key CODE` to press a key (a Windows virtual key code, `0x2D` is Insert), `resize WIDTH HEIGHT`
-to resize the window, and `frametimes SECONDS` to measure frame times without a frame rate cap. `win` and `fail` end the
+to resize the window, `resize WIDTH HEIGHT borderless` to scale that resolution up to the whole screen, and `frametimes SECONDS` to measure frame times without a frame rate cap. `win` and `fail` end the
 expedition, `back` then leads to the lobby, and `start` drops into the level again.
 
 ### Combat
@@ -117,11 +117,18 @@ These are for the other features. Distances are in metres, positions are the gam
   without a namespace. Use it to check the ESP. `enemies DISTANCE` lists the enemies, where they face, and how many
   normal, weakspot and armor limbs they have. `killall DISTANCE` kills them, on the host. `types` lists all enemy types
   with their ids.
-- `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are.
+- `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are. `puzzle finish`
+  solves all that are active.
 - `hack goto|start|solve|info|status` goes to the closest lock that can be hacked and plays the minigame. `solve` is
   for when Instant Hack is off.
 - `realterminal on|off` uses the closest terminal, `page N` opens a page of the game's menu (0 closes it) and
   `settingsfield on|off` opens a text box in it. Hotkeys of the mod must not trigger while typing there.
+- `terminals` lists the terminals with a password, an uplink or a reactor, with the codes that this game would accept.
+  `terminals all` lists the others too. `realterminal goto N` teleports to one of them, and `realterminal on N` uses it.
+  `type LINE` then enters a line there, such as `uplink_connect IP`, `uplink_verify CODE`, `reactor_startup`,
+  `reactor_verify CODE` or a password, and `screen N` prints the last lines on it. `puzzle finish` solves the scan that
+  starts a reactor, and `reactor` skips its warmup or wave, on the host. R7C3 has an uplink, two corrupted ones and a
+  password, R4B1 a reactor.
 - `keydown CODE` and `keyup CODE` hold a key, for hotkeys that only work while they are down.
 
 Some enemy types are leftovers that break the level when they spawn or get hit, such as 19 (`Striker_Boss`): the game

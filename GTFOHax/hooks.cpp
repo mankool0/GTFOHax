@@ -10,6 +10,7 @@
 #include "hacks/enemy.h"
 #include "hacks/loading.h"
 #include "hacks/fullbright.h"
+#include "hacks/codes.h"
 
 #include <utility>
 #include <vector>
@@ -2185,6 +2186,8 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     RefreshWorldVec(ESP::worldHSUItems, G::worldHSUMtx);
     RefreshWorldVec(ESP::worldBulkheadDCs, G::worldBulkheadMtx);
 
+    Codes::Update(Player::showCodesToggleKey.isToggled());
+
     Aimbot::RunAimbot();
 }
 
@@ -2637,6 +2640,7 @@ static void BuildImGuiFrame()
     {
         RenderWatermark();
         RenderESP();
+        Codes::Render();
         RenderToast();
 
         // Typing a save name or choosing a new hotkey must not press hotkeys, and Delete would even unload the mod

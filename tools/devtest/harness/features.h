@@ -605,6 +605,13 @@ namespace
     void Puzzle(app::LocalPlayerAgent* player, const std::string& action, size_t index)
     {
         const auto puzzles = Puzzles();
+        if (action == "finish")
+        {
+            for (auto* puzzle : puzzles)
+                if (app::ChainedPuzzleInstance_get_IsActive(puzzle, nullptr) && !app::ChainedPuzzleInstance_get_IsSolved(puzzle, nullptr))
+                    app::ChainedPuzzleInstance_AttemptInteract(puzzle, app::eChainedPuzzleInteraction__Enum::Solve, nullptr);
+            return;
+        }
         if (action != "list")
         {
             if (index >= puzzles.size())
@@ -830,23 +837,133 @@ namespace
             app::CM_SettingsInputField_SetReadingActive(field, on, nullptr);
     }
 
-    void Terminal(app::LocalPlayerAgent* player, bool on)
+    // ---- Terminals, and the objectives that need a code there
+
+    app::LG_ComputerTerminal* g_terminal = nullptr; // the one that is in use
+
+    // Always in the same order, and the same in every game
+    std::vector<app::LG_ComputerTerminal*> Terminals()
     {
-        static app::LG_ComputerTerminal* terminal = nullptr;
-        if (!on)
+        auto terminals = FindObjects<app::LG_ComputerTerminal>("LevelGeneration", "LG_ComputerTerminal");
+        std::sort(terminals.begin(), terminals.end(), [](auto* a, auto* b) {
+            const auto x = PositionOf(a), y = PositionOf(b);
+            return x.x != y.x ? x.x < y.x : x.z < y.z;
+        });
+        return terminals;
+    }
+
+    // What this game compares the input with
+    std::string TerminalText(app::LG_ComputerTerminal* terminal)
+    {
+        const auto& f = terminal->fields;
+        std::string line = Str(f._ItemKey_k__BackingField) + " state=" + std::to_string(static_cast<int>(f._CurrentStateName_k__BackingField))
+            + " used=" + (f.m_localInteractionSource ? "1" : "0");
+        if (f.m_password)
+            line += " locked=" + std::to_string(f._IsPasswordProtected_k__BackingField) + " password=" + Str(f.m_password);
+        if (auto* puzzle = f._UplinkPuzzle_k__BackingField)
         {
-            if (terminal)
-                app::LG_ComputerTerminal_ExitFPSView(terminal, nullptr);
+            const auto& p = puzzle->fields;
+            auto* rounds = p.m_rounds;
+            line += " uplink connected=" + std::to_string(p._Connected_k__BackingField) + " solved=" + std::to_string(p._Solved_k__BackingField)
+                + " ip=" + Str(p._TerminalUplinkIP_k__BackingField) + " round=" + std::to_string(p.m_roundIndex) + "/" + std::to_string(rounds->fields._size);
+            auto* round = app::TerminalUplinkPuzzle_get_CurrentRound(puzzle, nullptr);
+            line += " shown=" + std::to_string(round->fields._ShowGui_k__BackingField) + " code=" + Str(app::TerminalUplinkPuzzleRound_get_CorrectCode(round, nullptr));
+            if (auto* receiver = f._CorruptedUplinkReceiver_k__BackingField)
+                line += " receiver=" + Str(receiver->fields._ItemKey_k__BackingField);
+        }
+        if (auto* reactor = f._ConnectedReactor_k__BackingField)
+        {
+            const auto& r = reactor->fields;
+            line += " reactor status=" + std::to_string(static_cast<int>(r.m_currentState.status)) + " wave=" + std::to_string(r.m_currentWaveCount)
+                + "/" + std::to_string(r.m_waveCountMax) + " ready=" + std::to_string(r._ReadyForVerification_k__BackingField)
+                + " code=" + Str(r._CurrentStateOverrideCode_k__BackingField);
+            if (r.m_currentWaveData && r.m_currentWaveData->fields.HasVerificationTerminal)
+                line += " log=" + Str(r.m_currentWaveData->fields.VerificationTerminalSerial) + "/" + Str(r.m_currentWaveData->fields.VerificationTerminalFileName);
+        }
+        return line;
+    }
+
+    void ListTerminals(app::LocalPlayerAgent* player, bool all)
+    {
+        const auto terminals = Terminals();
+        Event("terminals " + std::to_string(terminals.size()));
+        for (size_t i = 0; i < terminals.size(); i++)
+        {
+            const auto& f = terminals[i]->fields;
+            if (all || f.m_password || f._UplinkPuzzle_k__BackingField || f._ConnectedReactor_k__BackingField || f.m_localInteractionSource)
+                Event("terminal " + std::to_string(i) + " dist " + std::to_string(static_cast<int>(DistanceTo(player, PositionOf(terminals[i]))))
+                    + " " + TerminalText(terminals[i]));
+        }
+    }
+
+    void Terminal(app::LocalPlayerAgent* player, const std::string& action, int index)
+    {
+        if (action == "off")
+        {
+            if (g_terminal)
+                app::LG_ComputerTerminal_ExitFPSView(g_terminal, nullptr);
             return;
         }
-        auto terminals = FindObjects<app::LG_ComputerTerminal>("LevelGeneration", "LG_ComputerTerminal");
-        SortByDistance(player, terminals);
-        if (terminals.empty())
-            return Event("there is no terminal");
-        terminal = terminals.front();
-        Event("terminal at " + ToText(PositionOf(terminal)) + " dist " + std::to_string(DistanceTo(player, PositionOf(terminal))));
-        app::LG_ComputerTerminal_OnInteract(terminal, reinterpret_cast<app::PlayerAgent*>(player), nullptr);
-        app::LG_ComputerTerminal_EnterFPSView(terminal, nullptr);
+        auto terminals = Terminals();
+        if (index < 0)
+            SortByDistance(player, terminals);
+        if (terminals.empty() || index >= static_cast<int>(terminals.size()))
+            return Event("there is no such terminal");
+        g_terminal = terminals[(std::max)(index, 0)];
+        if (action == "goto")
+        {
+            auto pos = app::Transform_get_position(g_terminal->fields.m_CameraAlign, nullptr);
+            const auto there = PositionOf(g_terminal);
+            pos.y = there.y;
+            return Warp(player, pos, { there.x - pos.x, 0, there.z - pos.z });
+        }
+        Event("terminal at " + ToText(PositionOf(g_terminal)) + " dist " + std::to_string(DistanceTo(player, PositionOf(g_terminal))));
+        app::LG_ComputerTerminal_OnInteract(g_terminal, reinterpret_cast<app::PlayerAgent*>(player), nullptr);
+        app::LG_ComputerTerminal_EnterFPSView(g_terminal, nullptr);
+    }
+
+    // Types a line at the terminal in use, and presses Enter
+    void TypeLine(const std::string& text)
+    {
+        if (!g_terminal || !g_terminal->fields.m_localInteractionSource)
+            return Event("type FAILED, no terminal in use");
+        auto* state = g_terminal->fields._.m_currentState;
+        const auto name = g_terminal->fields._CurrentStateName_k__BackingField;
+        g_terminal->fields.m_currentLine = NewStr(text.c_str());
+        if (name == app::TERM_State__Enum::PlayerInteracting)
+            app::LG_TERM_PlayerInteracting_OnReturn(reinterpret_cast<app::LG_TERM_PlayerInteracting*>(state), nullptr);
+        else if (name == app::TERM_State__Enum::EnterPassword)
+            app::LG_TERM_EnterPassword_OnReturn(reinterpret_cast<app::LG_TERM_EnterPassword*>(state), nullptr);
+        else
+            return Event("type FAILED, the terminal is in state " + std::to_string(static_cast<int>(name)));
+        Event("typed " + text);
+    }
+
+    // The last lines on the terminal
+    void ReadScreen(int count)
+    {
+        auto* buffer = g_terminal ? g_terminal->fields.m_command->fields.m_screenBuffer : nullptr;
+        const int size = buffer ? buffer->fields._size : 0;
+        for (int i = (std::max)(0, size - count); i < size; i++)
+            Event("screen | " + Str(reinterpret_cast<app::String*>(buffer->fields._items->vector[i])));
+    }
+
+    // Ends the current part of a reactor's wave early. Only works on the host.
+    void SkipReactorWait()
+    {
+        for (auto* terminal : Terminals())
+        {
+            auto* reactor = terminal->fields._ConnectedReactor_k__BackingField;
+            if (!reactor)
+                continue;
+            const auto status = reactor->fields.m_currentState.status;
+            if (status == app::eReactorStatus__Enum::Startup_intro)
+                app::LG_WardenObjective_Reactor_AttemptInteract(reactor, app::eReactorInteraction__Enum::Intensify_startup, 0, nullptr);
+            else if (status == app::eReactorStatus__Enum::Startup_intense)
+                app::LG_WardenObjective_Reactor_AttemptInteract(reactor, app::eReactorInteraction__Enum::WaitForVerify_startup, 0, nullptr);
+            else if (status == app::eReactorStatus__Enum::Shutdown_intro)
+                app::LG_WardenObjective_Reactor_AttemptInteract(reactor, app::eReactorInteraction__Enum::WaitForVerify_shutdown, 0, nullptr);
+        }
     }
 
     // ---- Enemies
@@ -936,8 +1053,8 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "hack", "gears",
-            "dimension", "item", "load", "realterminal", "enemies", "killall", "types", "shake", "drama", "tap",
-            "interactions", "watch" };
+            "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "killall", "types",
+            "shake", "drama", "tap", "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -1038,10 +1155,32 @@ namespace
         }
         else if (op == "realterminal")
         {
-            std::string state;
-            in >> state;
-            Terminal(player, state == "on");
+            std::string action;
+            int index = -1;
+            if (in >> action >> index; in.fail())
+                index = -1;
+            Terminal(player, action, index);
         }
+        else if (op == "terminals")
+        {
+            std::string which;
+            in >> which;
+            ListTerminals(player, which == "all");
+        }
+        else if (op == "type")
+        {
+            std::string text;
+            std::getline(in >> std::ws, text);
+            TypeLine(text);
+        }
+        else if (op == "screen")
+        {
+            int count = 12;
+            in >> count;
+            ReadScreen(count);
+        }
+        else if (op == "reactor")
+            SkipReactorWait();
         else if (op == "types")
             ListEnemyTypes();
         else if (op == "shake")
