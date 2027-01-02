@@ -142,9 +142,19 @@ const char* KeyBind::toString() const noexcept
     return keyMap[static_cast<std::size_t>(keyCode) < keyMap.size() ? keyCode : KeyCode::NONE].name.data();
 }
 
+bool KeyBind::isIgnored() const noexcept
+{
+    if (!typingInGame)
+        return false;
+    // These can't be part of a text, so they still work
+    const ImGuiKey key = keyMap[keyCode].code;
+    return !(keyCode >= KeyCode::MOUSE1 && keyCode <= KeyCode::MOUSE5) && keyCode != KeyCode::MOUSEWHEEL_DOWN
+        && keyCode != KeyCode::MOUSEWHEEL_UP && keyCode != KeyCode::INSERT && !(key >= ImGuiKey_F1 && key <= ImGuiKey_F12);
+}
+
 bool KeyBind::isPressed() const noexcept
 {
-    if (keyCode == KeyCode::NONE)
+    if (keyCode == KeyCode::NONE || isIgnored())
         return false;
 
     if (keyCode == KeyCode::MOUSEWHEEL_DOWN)
@@ -162,7 +172,7 @@ bool KeyBind::isPressed() const noexcept
 bool KeyBind::isDown() const noexcept
 {
     // The game's main thread asks too, and that can be before the first frame we draw creates the context
-    if (keyCode == KeyCode::NONE || !ImGui::GetCurrentContext())
+    if (keyCode == KeyCode::NONE || isIgnored() || !ImGui::GetCurrentContext())
         return false;
 
     if (keyCode == KeyCode::MOUSEWHEEL_DOWN)
@@ -214,9 +224,11 @@ bool KeyBind::setToPressedKey() noexcept
     return false;
 }
 
-void KeyBindToggle::handleToggle() noexcept
+bool KeyBindToggle::handleToggle() noexcept
 {
-    if (isPressed())
-        toggledOn = !toggledOn;
+    if (!isPressed())
+        return false;
+    toggledOn = !toggledOn;
+    return true;
 }
 

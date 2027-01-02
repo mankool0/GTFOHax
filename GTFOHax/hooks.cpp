@@ -1,5 +1,6 @@
 #include "hooks.h"
 #include "menu.h"
+#include "ui.h"
 #include "hacks/player.h"
 #include "framework/helpers.h"
 #include "hacks/esp.h"
@@ -11,11 +12,13 @@
 #include <vector>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 #include <misc/freetype/imgui_freetype.h>
 #include "utils/math.h"
@@ -282,6 +285,12 @@ struct ScopedBoolFlag
 // off. File scope (not a function static) because hkGameStateManager_ChangeState also clears them.
 static std::map<app::CP_PlayerScanner*, int>   g_origScanReq;        // Solo Scan: original m_playerRequirement
 static std::map<app::CP_PlayerScanner*, float> g_origScanRadiusSqr;  // Auto Scan: original m_scanRadiusSqr
+
+// For what has to be undone when it's turned off: unloading the mod turns it off too. Run() waits for that.
+static bool IsActive(const KeyBindToggle& toggle)
+{
+    return G::running && toggle.isToggled();
+}
 
 // Dual D3D11 / D3D12 rendering backend state (supports vanilla D3D11 and DX12 present bridges
 // such as ForgeFrameGen with DLSS / AMD FSR Frame Generation).
@@ -934,8 +943,8 @@ void Hooks::InitHooks()
         auto blockName = il2cppi_to_string(block->fields._._name_k__BackingField);
         auto blockPersID = block->fields._._persistentID_k__BackingField;
         if (blockName == "Striker_Boss" || blockName == "Cocoon"
-            || blockName == "Squidward" || blockName == "SquidBoss_Big" 
-            || blockName == "SquidBoss Big Complex" || blockName == "SquidBoss VS")
+            || blockName == "Squidward" || blockName == "SquidBoss_Big"
+            || blockName == "SquidBoss_Big_Complex" || blockName == "SquidBoss_VS")
         {
             continue; //Ignore enemies that can't be spawned
         }
@@ -992,6 +1001,7 @@ void Hooks::InitHooks()
     HOOKATTACH(LocalPlayerAgent_Update);
     HOOKATTACH(LocalPlayerAgent_LateUpdate);
     HOOKATTACH(FPSCamera_OnPreCull);
+    HOOKATTACH(FPSCamera_UpdateLocalPos);
 
     HOOKATTACH(Dam_EnemyDamageBase_ProcessReceivedDamage);
     HOOKATTACH(ArchetypeDataBlock_GetSentryDamage);
@@ -1000,8 +1010,10 @@ void Hooks::InitHooks()
 
     HOOKATTACH(PreLitVolume_Update);
     HOOKATTACH(RenderPipe_CameraUpdate);
+    HOOKATTACH(CM_SettingsInputField_Update);
 
     HOOKATTACH(PLOC_Downed_Enter);
+    HOOKATTACH(PLOC_Downed_Update);
     HOOKATTACH(Dam_PlayerDamageLocal_OnRevive);
 
     g_hooksEnabled = true;
@@ -1060,27 +1072,42 @@ void Hooks::RemoveHooks(bool fullCleanup)
     il2cppi_log_write("Detached Hooks");
 }
 
+// The host also gets the damage and infection of the other players and the bots
+static bool IsLocalPlayer(app::Dam_PlayerDamageBase* damageBase)
+{
+    return app::Dam_PlayerDamageBase_GetBaseAgent(damageBase, nullptr) == reinterpret_cast<app::Agent*>(G::localPlayer);
+}
+
 bool Hooks::hkDam_PlayerDamageBase_OnIncomingDamage(app::Dam_PlayerDamageBase* __this, float damage, float originalDamage, app::Agent* source, MethodInfo* method)
 {
-    if (!Player::godmodeToggleKey.isToggled())
-    {
-        auto agent = app::Dam_PlayerDamageBase_GetBaseAgent(__this, nullptr);
-        bool isLocal = (agent == reinterpret_cast<app::Agent*>(G::localPlayer));
-        if (isLocal && Player::localDamageToggleKey.isToggled())
-        {
-            damage *= Player::localDamageMulti;
-            originalDamage *= Player::localDamageMulti;
-        }
-        else if (!isLocal && Player::teamDamageToggleKey.isToggled())
-        {
-            damage *= Player::teamDamageMulti;
-            originalDamage *= Player::teamDamageMulti;
-        }
-        static auto fpOFunc = reinterpret_cast<bool(*)(app::Dam_PlayerDamageBase*, float, float, app::Agent*, MethodInfo*)>(hooks["Dam_PlayerDamageBase_OnIncomingDamage"]);
-        return fpOFunc(__this, damage, originalDamage, source, method);
-    }
+    const bool isLocal = IsLocalPlayer(__this);
+    if (isLocal && Player::godmodeToggleKey.isToggled())
+        return false;
 
-    return false;
+    if (isLocal && Player::localDamageToggleKey.isToggled())
+    {
+        damage *= Player::localDamageMulti;
+        originalDamage *= Player::localDamageMulti;
+    }
+    else if (!isLocal && Player::teamDamageToggleKey.isToggled())
+    {
+        damage *= Player::teamDamageMulti;
+        originalDamage *= Player::teamDamageMulti;
+    }
+    static auto fpOFunc = reinterpret_cast<bool(*)(app::Dam_PlayerDamageBase*, float, float, app::Agent*, MethodInfo*)>(hooks["Dam_PlayerDamageBase_OnIncomingDamage"]);
+    return fpOFunc(__this, damage, originalDamage, source, method);
+}
+
+static bool s_revived = false; // the local player is still down, but already getting up
+static std::chrono::steady_clock::time_point s_nextAutoRevive;
+static int s_healthRefills = 0; // still to do after a revive
+static std::chrono::steady_clock::time_point s_nextHealthRefill;
+
+// The bots of a host go through the same code
+static bool IsLocalPlayer(app::PLOC_Downed* downed)
+{
+    auto* localPlayer = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
+    return localPlayer && downed->fields._.m_owner == localPlayer;
 }
 
 void Hooks::hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method)
@@ -1088,37 +1115,90 @@ void Hooks::hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method)
     static auto fpOFunc = reinterpret_cast<void (*)(app::PLOC_Downed*, MethodInfo*)>(hooks["PLOC_Downed_Enter"]);
     fpOFunc(__this, method);
 
-    if (!Player::autoSelfReviveToggleKey.isToggled()) return;
+    if (!IsLocalPlayer(__this))
+        return;
+    s_revived = false;
+    s_nextAutoRevive = {};
+    s_healthRefills = 0;
+}
 
-    auto owner = __this->fields._.m_owner;
-    auto localPlayer = app::PlayerManager_2_GetLocalPlayerAgent(nullptr);
-    if (!owner || owner != localPlayer) return;
+void Hooks::hkPLOC_Downed_Update(app::PLOC_Downed* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::PLOC_Downed*, MethodInfo*)>(hooks["PLOC_Downed_Update"]);
+    fpOFunc(__this, method);
 
-    app::Vector3 pos = localPlayer->fields._.m_position;
-    app::AgentReplicatedActions_PlayerReviveAction(localPlayer, localPlayer, pos, nullptr);
+    // The host decides, and refuses until it knows that we are down. So ask again until it works.
+    const auto now = std::chrono::steady_clock::now();
+    if (!Player::autoSelfReviveToggleKey.isToggled() || s_revived || now < s_nextAutoRevive || !IsLocalPlayer(__this))
+        return;
+    s_nextAutoRevive = now + std::chrono::milliseconds(300);
+    Player::SelfRevive();
+}
+
+// Every game sets the health of a revived player by itself, at the moment when the player is up again. So it can only be
+// filled after that. The host may hear of it a bit later than we do, and then only the second refill counts.
+static void UpdateFullHealthRevive(app::LocalPlayerAgent* player)
+{
+    const auto now = std::chrono::steady_clock::now();
+    auto* locomotion = player->fields._.Locomotion;
+    auto* damage = player->fields._.Damage;
+    if (s_healthRefills <= 0 || now < s_nextHealthRefill || !locomotion || !damage
+        || locomotion->fields.m_currentStateEnum == app::PlayerLocomotion_PLOC_State__Enum::Downed)
+        return;
+    s_healthRefills--;
+    s_nextHealthRefill = now + std::chrono::milliseconds(500);
+    app::Dam_SyncedDamageBase_AddHealth(reinterpret_cast<app::Dam_SyncedDamageBase*>(damage),
+        damage->fields._._HealthMax_k__BackingField, reinterpret_cast<app::Agent*>(player), nullptr);
 }
 
 void Hooks::hkDam_PlayerDamageLocal_OnRevive(app::Dam_PlayerDamageLocal* __this, app::pSetHealthData data, MethodInfo* method)
 {
-    if (Player::fullHpReviveToggleKey.isToggled())
+    s_revived = true;
+    const bool fullHealth = Player::fullHpReviveToggleKey.isToggled();
+    if (fullHealth)
         data.health.internalValue = 0xFFFF;
 
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageLocal*, app::pSetHealthData, MethodInfo*)>(hooks["Dam_PlayerDamageLocal_OnRevive"]);
     fpOFunc(__this, data, method);
+
+    // That is only what we see. The host has its own number, and that is the one that counts.
+    if (fullHealth)
+        s_healthRefills = 2;
 }
 
 void Hooks::hkDam_PlayerDamageBase_ModifyInfection(app::Dam_PlayerDamageBase* __this, app::pInfection data, bool sync, bool updatePageMap, MethodInfo* method)
 {
+    if (Player::godmodeToggleKey.isToggled() && IsLocalPlayer(__this))
+    {
+        // Every player decides about their own infection and tells the others. The host has to know that there is
+        // none, because its game takes the health.
+        data.amount = 0.0f;
+        data.mode = app::pInfectionMode__Enum::Set;
+    }
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageBase*, app::pInfection, bool, bool, MethodInfo*)>(hooks["Dam_PlayerDamageBase_ModifyInfection"]);
     fpOFunc(__this, data, sync, updatePageMap, method);
-    if (Player::godmodeToggleKey.isToggled())
-        __this->fields.Infection = 0.0f;
 }
 
 void Hooks::hkDam_PlayerDamageLocal_Hitreact(app::Dam_PlayerDamageLocal* __this, float damage, app::Vector3 direction, bool triggerCameraShake, bool triggerGenericDialog, bool pushPlayer, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageLocal*, float, app::Vector3, bool, bool, bool, MethodInfo*)>(hooks["Dam_PlayerDamageLocal_Hitreact"]);
     fpOFunc(__this, damage, direction, !Player::noShakeToggleKey.isToggled(), triggerGenericDialog, pushPlayer, method);
+}
+
+// Adds up the shakes of melee hits, explosions, the elevator and the level. They still run out while they have no size.
+void Hooks::hkFPSCamera_UpdateLocalPos(app::FPSCamera* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_UpdateLocalPos"]);
+    if (!Player::noShakeToggleKey.isToggled())
+        return fpOFunc(__this, method);
+
+    auto& camera = __this->fields;
+    const float sizeX = camera.m_shakeSizeMulX, sizeY = camera.m_shakeSizeMulY, sizeRoll = camera.m_shakeSizeMulRoll;
+    camera.m_shakeSizeMulX = camera.m_shakeSizeMulY = camera.m_shakeSizeMulRoll = 0.0f;
+    fpOFunc(__this, method);
+    camera.m_shakeSizeMulX = sizeX;
+    camera.m_shakeSizeMulY = sizeY;
+    camera.m_shakeSizeMulRoll = sizeRoll;
 }
 
 app::Vector2 Hooks::hkFPS_RecoilSystem_ApplyRecoil(app::FPS_RecoilSystem* __this, bool resetSimilarity, app::RecoilDataBlock* recoilData, MethodInfo* method)
@@ -1257,7 +1337,7 @@ bool Hooks::hkWeapon_CastWeaponRay_1(app::Transform* alignTransform, app::Weapon
         Aimbot::ActiveTargetSnapshot snap = Aimbot::GetCurrentTargetSnapshot();
         if (snap.valid)
         {
-            if (Aimbot::settings.magicBullet)
+            if (Aimbot::settings.GetMode() == Aimbot::AimMode::MagicBullet)
             {
                 const int32_t maskBulletRay = (altRayCastMask > 0)
                     ? altRayCastMask
@@ -1484,7 +1564,7 @@ void Hooks::hkCP_Bioscan_Core_Update(app::CP_Bioscan_Core* __this, MethodInfo* m
         auto scanner = reinterpret_cast<app::CP_PlayerScanner*>(__this->fields.m_playerScanner);
         if (scanner)
         {
-            if (Player::soloScanToggleKey.isToggled())
+            if (IsActive(Player::soloScanToggleKey))
             {
                 if (g_origScanReq.find(scanner) == g_origScanReq.end())
                     g_origScanReq[scanner] = (int)scanner->fields.m_playerRequirement;
@@ -1503,7 +1583,7 @@ void Hooks::hkCP_Bioscan_Core_Update(app::CP_Bioscan_Core* __this, MethodInfo* m
             // Auto Scan: balloon the radius so the player always counts as inside. Player scans
             // only - objective scans (m_reqItemsEnabled) gauge the item's distance; leave it alone.
             constexpr float kAutoScanRadiusSqr = 1.0e20f; // dwarfs any in-level distance^2
-            bool applyAuto = Player::autoScanToggleKey.isToggled() && !__this->fields.m_reqItemsEnabled;
+            bool applyAuto = IsActive(Player::autoScanToggleKey) && !__this->fields.m_reqItemsEnabled;
             if (applyAuto)
             {
                 if (g_origScanRadiusSqr.find(scanner) == g_origScanRadiusSqr.end())
@@ -1564,15 +1644,72 @@ void Hooks::hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, M
     fpOFunc(__this, method);
 }
 
+// Objects can be set up twice, such as the HSU that is the objective
+template <typename Item, typename Object>
+static void AddWorldObject(std::vector<Item>& items, std::mutex& mtx, Object* Item::* member, Object* object)
+{
+    std::lock_guard<std::mutex> lock(mtx);
+    if (std::none_of(items.begin(), items.end(), [&](const Item& item) { return item.*member == object; }))
+        items.push_back(Item(object));
+}
+
+static void AddWorldObject(app::ConsumablePickup_Core* object)
+{
+    if (auto* pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(object->fields.m_sync))
+        AddWorldObject(ESP::worldItems, G::worldItemsMtx, &ESP::WorldPickupItem::pickupItem, pickupItem);
+}
+static void AddWorldObject(app::ArtifactPickup_Core* object) { AddWorldObject(ESP::worldArtifacts, G::worldArtifMtx, &ESP::WorldArtifactItem::artifactItem, object); }
+static void AddWorldObject(app::CarryItemPickup_Core* object) { AddWorldObject(ESP::worldCarryItems, G::worldCarryMtx, &ESP::WorldCarryItem::carryItem, object); }
+static void AddWorldObject(app::KeyItemPickup_Core* object) { AddWorldObject(ESP::worldKeys, G::worldKeyMtx, &ESP::WorldKeyItem::keyItem, object); }
+static void AddWorldObject(app::GenericSmallPickupItem_Core* object) { AddWorldObject(ESP::worldGenerics, G::worldGenericMtx, &ESP::WorldGenericItem::genericItem, object); }
+static void AddWorldObject(app::ResourcePackPickup* object) { AddWorldObject(ESP::worldResourcePacks, G::worldResourcePackMtx, &ESP::WorldResourceItem::resourceItem, object); }
+static void AddWorldObject(app::LG_HSU* object) { AddWorldObject(ESP::worldHSUItems, G::worldHSUMtx, &ESP::WorldHSUItem::hsuItem, object); }
+static void AddWorldObject(app::LG_BulkheadDoorController_Core* object) { AddWorldObject(ESP::worldBulkheadDCs, G::worldBulkheadMtx, &ESP::WorldBulkheadDC::bulkheadDC, object); }
+static void AddWorldObject(app::LG_ComputerTerminal* object) { AddWorldObject(ESP::worldTerminals, G::worldTerminalsMtx, &ESP::WorldTerminalItem::terminalItem, object); }
+
+// The *_Setup hooks see all objects while the level is built. If the mod is loaded later than that, they have to be
+// searched for once.
+static bool s_missedSetup = true;
+
+template <typename T>
+static void AddExistingObjects(const char* ns, const char* name)
+{
+    size_t count = 0;
+    const Il2CppAssembly** assemblies = il2cpp_domain_get_assemblies(il2cpp_domain_get(), &count);
+    for (size_t i = 0; i < count; i++)
+    {
+        Il2CppClass* klass = il2cpp_class_from_name(il2cpp_assembly_get_image(assemblies[i]), ns, name);
+        if (!klass)
+            continue;
+        auto* type = reinterpret_cast<app::Type*>(il2cpp_type_get_object(il2cpp_class_get_type(klass)));
+        auto* objects = app::Object_1_FindObjectsOfType(type, NULL);
+        for (size_t j = 0; objects && j < objects->max_length; j++)
+            if (objects->vector[j])
+                AddWorldObject(reinterpret_cast<T*>(objects->vector[j]));
+        return;
+    }
+    il2cppi_log_write(std::string("ERROR: Class ") + name + " not found");
+}
+
+static void AddAllExistingObjects()
+{
+    AddExistingObjects<app::ConsumablePickup_Core>("", "ConsumablePickup_Core");
+    AddExistingObjects<app::ArtifactPickup_Core>("", "ArtifactPickup_Core");
+    AddExistingObjects<app::CarryItemPickup_Core>("", "CarryItemPickup_Core");
+    AddExistingObjects<app::KeyItemPickup_Core>("", "KeyItemPickup_Core");
+    AddExistingObjects<app::GenericSmallPickupItem_Core>("", "GenericSmallPickupItem_Core");
+    AddExistingObjects<app::ResourcePackPickup>("Gear", "ResourcePackPickup");
+    AddExistingObjects<app::LG_HSU>("", "LG_HSU");
+    AddExistingObjects<app::LG_BulkheadDoorController_Core>("LevelGeneration", "LG_BulkheadDoorController_Core");
+    AddExistingObjects<app::LG_ComputerTerminal>("LevelGeneration", "LG_ComputerTerminal");
+}
+
 void Hooks::hkArtifactPickup_Core_Setup(app::ArtifactPickup_Core* __this, app::ArtifactCategory__Enum category, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::ArtifactPickup_Core*, app::ArtifactCategory__Enum, MethodInfo*)>(hooks["ArtifactPickup_Core_Setup"]);
     fpOFunc(__this, category, method);
 
-    G::worldArtifMtx.lock();
-    ESP::worldArtifacts.push_back(ESP::WorldArtifactItem(__this));
-    G::worldArtifMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkCommodityPickup_Core_Setup(app::CommodityPickup_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1586,11 +1723,7 @@ void Hooks::hkConsumablePickup_Core_Setup(app::ConsumablePickup_Core* __this, ap
     static auto fpOFunc = reinterpret_cast<void (*)(app::ConsumablePickup_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["ConsumablePickup_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    auto pickupItem = reinterpret_cast<app::LG_PickupItem_Sync*>(__this->fields.m_sync);
-    G::worldItemsMtx.lock();
-    ESP::worldItems.push_back(ESP::WorldPickupItem(pickupItem));
-    G::worldItemsMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkCarryItemPickup_Core_Setup(app::CarryItemPickup_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1598,10 +1731,7 @@ void Hooks::hkCarryItemPickup_Core_Setup(app::CarryItemPickup_Core* __this, app:
     static auto fpOFunc = reinterpret_cast<void (*)(app::CarryItemPickup_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["CarryItemPickup_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldCarryMtx.lock();
-    ESP::worldCarryItems.push_back(ESP::WorldCarryItem(__this));
-    G::worldCarryMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkKeyItemPickup_Core_Setup(app::KeyItemPickup_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1609,10 +1739,7 @@ void Hooks::hkKeyItemPickup_Core_Setup(app::KeyItemPickup_Core* __this, app::Ite
     static auto fpOFunc = reinterpret_cast<void (*)(app::KeyItemPickup_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["KeyItemPickup_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldKeyMtx.lock();
-    ESP::worldKeys.push_back(ESP::WorldKeyItem(__this));
-    G::worldKeyMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkGenericSmallPickupItem_Core_Setup(app::GenericSmallPickupItem_Core* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1620,10 +1747,7 @@ void Hooks::hkGenericSmallPickupItem_Core_Setup(app::GenericSmallPickupItem_Core
     static auto fpOFunc = reinterpret_cast<void (*)(app::GenericSmallPickupItem_Core*, app::ItemDataBlock*, MethodInfo*)>(hooks["GenericSmallPickupItem_Core_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldGenericMtx.lock();
-    ESP::worldGenerics.push_back(ESP::WorldGenericItem(__this));
-    G::worldGenericMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkResourcePackPickup_Setup(app::ResourcePackPickup* __this, app::ItemDataBlock* data, MethodInfo* method)
@@ -1631,10 +1755,7 @@ void Hooks::hkResourcePackPickup_Setup(app::ResourcePackPickup* __this, app::Ite
     static auto fpOFunc = reinterpret_cast<void (*)(app::ResourcePackPickup*, app::ItemDataBlock*, MethodInfo*)>(hooks["ResourcePackPickup_Setup"]);
     fpOFunc(__this, data, method);
 
-    G::worldResourcePackMtx.lock();
-    ESP::worldResourcePacks.push_back(ESP::WorldResourceItem(__this));
-    G::worldResourcePackMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkLG_HSU_Setup(app::LG_HSU* __this, MethodInfo* method)
@@ -1642,12 +1763,7 @@ void Hooks::hkLG_HSU_Setup(app::LG_HSU* __this, MethodInfo* method)
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_HSU*, MethodInfo*)>(hooks["LG_HSU_Setup"]);
     fpOFunc(__this, method);
 
-    // The game sets up the one that is the objective twice
-    G::worldHSUMtx.lock();
-    if (std::none_of(ESP::worldHSUItems.begin(), ESP::worldHSUItems.end(), [__this](const ESP::WorldHSUItem& item) { return item.hsuItem == __this; }))
-        ESP::worldHSUItems.push_back(ESP::WorldHSUItem(__this));
-    G::worldHSUMtx.unlock();
-    return;
+    AddWorldObject(__this);
 }
 
 void Hooks::hkLG_BulkheadDoorController_Core_Setup(app::LG_BulkheadDoorController_Core* __this, MethodInfo* method)
@@ -1655,9 +1771,7 @@ void Hooks::hkLG_BulkheadDoorController_Core_Setup(app::LG_BulkheadDoorControlle
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_BulkheadDoorController_Core*, MethodInfo*)>(hooks["LG_BulkheadDoorController_Core_Setup"]);
     fpOFunc(__this, method);
 
-    G::worldBulkheadMtx.lock();
-    ESP::worldBulkheadDCs.push_back(ESP::WorldBulkheadDC(__this));
-    G::worldBulkheadMtx.unlock();
+    AddWorldObject(__this);
 }
 
 // For terminals
@@ -1666,9 +1780,7 @@ void Hooks::hkLG_ComputerTerminal_Setup(app::LG_ComputerTerminal* __this, app::T
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_ComputerTerminal*, app::TerminalStartStateData*, app::TerminalPlacementData*, MethodInfo*)>(hooks["LG_ComputerTerminal_Setup"]);
     fpOFunc(__this, startStateData, terminalPlacementData, method);
 
-    G::worldTerminalsMtx.lock();
-    ESP::worldTerminals.push_back(ESP::WorldTerminalItem(__this));
-    G::worldTerminalsMtx.unlock();
+    AddWorldObject(__this);
 }
 
 void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, MethodInfo* method)
@@ -1685,6 +1797,10 @@ void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, 
         G::mainCamera = NULL;
         Enemy::ClearLevelCaches();
     }
+
+    // From here on, no object of the next level can be missed
+    if (nextState <= app::eGameStateName__Enum::Generating)
+        s_missedSetup = false;
 
     fpOFunc(nextState, method);
 
@@ -1872,11 +1988,8 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
 
     G::localPlayer = reinterpret_cast<app::PlayerAgent*>(__this);
 
-    while (!G::callbacks.empty())
-    {
-        G::callbacks.front()();
-        G::callbacks.pop();
-    }
+    G::RunQueuedActions();
+    UpdateFullHealthRevive(__this);
 
     if (g_cursorSyncNeeded.exchange(false, std::memory_order_acq_rel))
         ApplyCursorStateOnMainThread();
@@ -1901,7 +2014,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     // Handle custom fullbright light
     static app::Light* fullBrightLight = nullptr;
 
-    if (Player::fullBrightToggleKey.isToggled())
+    if (IsActive(Player::fullBrightToggleKey))
     {
         // Create the light if it doesn't exist
         if (fullBrightLight == nullptr && G::mainCamera != nullptr)
@@ -1979,6 +2092,12 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
         if (app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL))
             app::Object_1_Destroy_1(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL);
         fullBrightLight = nullptr;
+    }
+
+    if (G::inLevel && s_missedSetup)
+    {
+        s_missedSetup = false;
+        AddAllExistingObjects();
     }
 
     Rooms::Update();
@@ -2122,6 +2241,30 @@ float Hooks::hkDam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers(app::Da
     return result;
 }
 
+// When one of the text boxes in the game's settings was last being typed in
+static std::chrono::steady_clock::time_point s_settingsTyping;
+
+void Hooks::hkCM_SettingsInputField_Update(app::CM_SettingsInputField* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::CM_SettingsInputField*, MethodInfo*)>(hooks["CM_SettingsInputField_Update"]);
+    fpOFunc(__this, method);
+
+    // There are many of these, and a closed page stops updating them without ending the typing
+    if (__this->fields.m_readingActive)
+        s_settingsTyping = std::chrono::steady_clock::now();
+}
+
+static bool IsTypingInGame()
+{
+    // Also covers the chat of the lobby, where there is no focus state for it
+    if (app::PlayerChatManager_get_InChatMode(NULL))
+        return true;
+    if (*app::FocusStateManager__TypeInfo && (*app::FocusStateManager__TypeInfo)->static_fields->Current
+        && app::FocusStateManager_get_CurrentState(NULL) == app::eFocusState__Enum::ComputerTerminal)
+        return true;
+    return std::chrono::steady_clock::now() - s_settingsTyping < std::chrono::milliseconds(250);
+}
+
 void Hooks::hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_CameraData* cameraData, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::Camera*, app::RenderPipe_CameraData*, MethodInfo*)>(hooks["RenderPipe_CameraUpdate"]);
@@ -2129,25 +2272,68 @@ void Hooks::hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_Camer
     // Call original
     fpOFunc(camera, cameraData, method);
 
-    // Disable shadows when fullbright is on
-    if (Player::fullBrightToggleKey.isToggled())
+    // Disable shadows when fullbright is on. Only for the camera of the level, because the lobby and the loadout page
+    // have their own shadow distance and we would put the wrong one back.
+    static std::optional<float> shadowDistance;
+    if (camera == G::mainCamera)
     {
-        app::QualitySettings_set_shadowDistance(0.0f, NULL);
+        if (IsActive(Player::fullBrightToggleKey))
+        {
+            if (!shadowDistance)
+                shadowDistance = app::QualitySettings_get_shadowDistance(NULL);
+            app::QualitySettings_set_shadowDistance(0.0f, NULL);
+        }
+        else if (shadowDistance)
+        {
+            app::QualitySettings_set_shadowDistance(*shadowDistance, NULL);
+            shadowDistance.reset();
+        }
     }
+
+    // The player doesn't exist in the lobby, but there is always a camera
+    KeyBind::typingInGame = IsTypingInGame();
 
     if (g_cursorSyncNeeded.exchange(false, std::memory_order_acq_rel))
         ApplyCursorStateOnMainThread();
 }
 
+// Replaces a value of the game until Restore. Our value has to be one that the game never uses: if it is gone, the
+// game set a new one, and there is nothing to put back.
+struct ReplacedValue
+{
+    const float ours;
+    float* target = nullptr;
+    float game = 0.0f;
+
+    void Restore(float& value)
+    {
+        if (target == &value && value == ours)
+            value = game;
+        target = nullptr;
+    }
+
+    void Replace(float& value)
+    {
+        target = &value;
+        game = value;
+        value = ours;
+    }
+};
+
 void Hooks::hkPreLitVolume_Update(app::PreLitVolume* __this, MethodInfo* method)
 {
+    // The game only sets the fog when it changes, so without our help it wouldn't come back until then
+    static ReplacedValue density{ 1e-20f }, altitude{ -9999.0f };
+    density.Restore(__this->fields.m_fogDensity);
+    altitude.Restore(__this->fields.m_densityHeightAltitude);
+
     static auto fpOFunc = reinterpret_cast<void (*)(app::PreLitVolume*, MethodInfo*)>(hooks["PreLitVolume_Update"]);
     fpOFunc(__this, method);
 
-    if (Player::noFogToggleKey.isToggled())
+    if (IsActive(Player::noFogToggleKey))
     {
-        __this->fields.m_fogDensity = 0.0f;
-        __this->fields.m_densityHeightAltitude = -9999.0f;
+        density.Replace(__this->fields.m_fogDensity);
+        altitude.Replace(__this->fields.m_densityHeightAltitude);
     }
 }
 
@@ -2181,6 +2367,20 @@ static bool IsMenuBlockedInputMessage(UINT uMsg, LPARAM lParam)
     default:
         return false;
     }
+}
+
+// A message that ImGui doesn't get is lost: the key press does nothing, or the key stays down. The lock is only held
+// for a moment, except while the overlay is set up or removed. That can be waiting for this thread, so give up then.
+static bool LockImGuiForInput()
+{
+    const auto giveUp = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
+    while (!G::imguiMtx.try_lock())
+    {
+        if (std::chrono::steady_clock::now() > giveUp)
+            return false;
+        std::this_thread::yield();
+    }
+    return true;
 }
 
 LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -2228,7 +2428,7 @@ LRESULT __stdcall WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     if (!menuOpen && (isTextInputMessage || uMsg == WM_SETCURSOR))
         return CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam);
 
-    if (G::imguiMtx.try_lock())
+    if (LockImGuiForInput())
     {
         if (G::initialized) // may have been shut down since the check above
             ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam);
@@ -2348,8 +2548,8 @@ static void OnMenuToggled(bool newShowMenu)
 static void BuildImGuiFrame()
 {
     SyncImGuiCursorFlag();
+    G::imguiMtx.lock(); // our WndProc adds input too
     ImGui_ImplWin32_NewFrame();
-    G::imguiMtx.lock();
     ImGui::NewFrame();
     G::imguiMtx.unlock();
 
@@ -2359,8 +2559,9 @@ static void BuildImGuiFrame()
         RenderESP();
         RenderToast();
 
-        // Typing a save name must not press hotkeys, and Delete would even unload the mod
-        if (!ImGui::GetIO().WantTextInput)
+        // Typing a save name or choosing a new hotkey must not press hotkeys, and Delete would even unload the mod
+        const bool keysInUse = ImGui::GetIO().WantTextInput || ImGui::IsChoosingHotkey();
+        if (!keysInUse)
         {
             if (G::menuKey.isPressed())
             {
@@ -2369,7 +2570,7 @@ static void BuildImGuiFrame()
             }
         }
         // They have to be answered first. The next save key would even change what "Save and Switch" is about.
-        if (!ImGui::GetIO().WantTextInput && !IsMenuPopupOpen())
+        if (!keysInUse && !IsMenuPopupOpen())
         {
             if (G::unloadKey.isPressed())
             {

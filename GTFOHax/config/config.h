@@ -7,8 +7,8 @@
 #include "InputUtil.h"
 
 // Saves are named files with all settings. The empty name is the Default save, GTFOHax.json; the others are in
-// the GTFOHax-saves folder. The menu keys and the last used save are the same for all of them and are kept in
-// GTFOHax-shared.json.
+// the GTFOHax-saves folder. The menu keys, the language and the last used save are the same for all of them and
+// are kept in GTFOHax-shared.json.
 //
 // Load runs before the hooks are created. Everything else has to be called on the render thread: that is the
 // only one that uses the world ESP map, and the settings other threads read are only ever changed in place.
@@ -33,7 +33,7 @@ namespace Config
     // A short message shown over the game
     struct Toast
     {
-        Message message; // {0} is the name of a save
+        Message message; // {0} is the name of a save or a feature, and gets shortened if it's too long
         bool confirm = false; // the next save key has to be pressed again before the end
         bool replaced = false; // there was one on screen already
         std::chrono::steady_clock::time_point start, end;
@@ -48,6 +48,8 @@ namespace Config
     std::string Format(const Message& message);
     // The one to show right now, or nullptr
     const Toast* GetToast();
+    // Checks the hotkey of a feature, and shows if that turned it on or off. nameKey is its name in the menu.
+    void HandleToggle(KeyBindToggle& toggle, const char* nameKey);
 
     const std::string& Active();
     // Without the Default save

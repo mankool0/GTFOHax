@@ -41,6 +41,10 @@ void Run()
     while (G::running)
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
+    // The hooks undo Full Bright, No Fog and the scan changes in the next frame
+    if (!G::gameQuit)
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
     Enemy::StopRefreshThread();
     Hooks::RemoveHooks();
 

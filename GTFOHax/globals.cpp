@@ -1,4 +1,5 @@
 #include "globals.h"
+#include <chrono>
 
 namespace G {
     bool running = true;
@@ -54,5 +55,31 @@ namespace G {
     ImFont* espFont;
     bool chineseFontAvailable = false;
 
-    std::queue<std::function<void()>> callbacks;
+    struct QueuedAction
+    {
+        std::function<void()> run;
+        std::chrono::steady_clock::time_point queued;
+    };
+    static std::mutex queuedActionsMtx;
+    static std::vector<QueuedAction> queuedActions;
+
+    void RunOnMainThread(std::function<void()> action)
+    {
+        std::lock_guard<std::mutex> lock(queuedActionsMtx);
+        queuedActions.push_back({ std::move(action), std::chrono::steady_clock::now() });
+    }
+
+    void RunQueuedActions()
+    {
+        std::vector<QueuedAction> actions;
+        {
+            std::lock_guard<std::mutex> lock(queuedActionsMtx);
+            actions.swap(queuedActions);
+        }
+        // This only gets called while there is a player, so what was clicked in the lobby would happen after the drop
+        const auto now = std::chrono::steady_clock::now();
+        for (const QueuedAction& action : actions)
+            if (now - action.queued < std::chrono::seconds(1))
+                action.run();
+    }
 }

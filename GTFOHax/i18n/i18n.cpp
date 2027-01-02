@@ -9,6 +9,7 @@
 
 namespace I18N {
     static Language currentLanguage = Language::English;
+    std::string chosenLanguage;
 
     const char* LanguageNames[] = {
         "English",
@@ -102,8 +103,6 @@ namespace I18N {
         {"aimbot_hit_ghost_duration", {{Language::English, "Duration"} ZH("持续时间")}},
         {"aimbot_hit_ghost_thickness", {{Language::English, "Thickness"} ZH("线条粗细")}},
         {"aimbot_bullet_ray", {{Language::English, "Bullet Ray"} ZH("子弹射线")}},
-        {"aimbot_bullet_ray_duration", {{Language::English, "Duration"} ZH("持续时间")}},
-        {"aimbot_bullet_ray_thickness", {{Language::English, "Thickness"} ZH("线条粗细")}},
         {"aimbot_target_highlight", {{Language::English, "Highlight Target"} ZH("高亮锁定目标")}},
         {"aimbot_target_marker", {{Language::English, "Show Marker"} ZH("显示标记")}},
         {"aimbot_hit_point_marker", {{Language::English, "Hit Point Marker (X)"} ZH("预期命中点标记 (X)")}},
@@ -116,11 +115,33 @@ namespace I18N {
         {"aimbot_aim_at_armor", {{Language::English, "Aim At Armor"} ZH("瞄准护甲")}},
         {"aimbot_aim_distance", {{Language::English, "Aim Distance"} ZH("自瞄距离")}},
         {"aimbot_smoothing", {{Language::English, "Smoothing"} ZH("平滑度")}},
-        {"aimbot_render_fov", {{Language::English, "Render FOV"} ZH("显示视野")}},
+        {"aimbot_fov", {{Language::English, "Aim FOV"} ZH("自瞄范围")}},
+        {"aimbot_fov_help", {{Language::English, "Only enemies inside this circle around the crosshair are targeted. The number is how wide it is, in degrees."} ZH("只瞄准准星周围此圆圈内的敌人。数值为圆圈的角度。")}},
+        {"aimbot_render_fov", {{Language::English, "Show FOV Circle"} ZH("显示自瞄范围")}},
+        {"aimbot_mode", {{Language::English, "Aim Mode"} ZH("瞄准方式")}},
+        {"aimbot_mode_help", {{Language::English, "Move Camera turns your view to the target.\nSilent Aim leaves your view alone and redirects your shots.\nMagic Bullet also fires them from right next to the target."} ZH("移动镜头：将你的视角转向目标。\n静默自瞄：视角不变，只改变子弹方向。\n魔法子弹：并从目标旁边发射子弹。")}},
+        {"aimbot_mode_camera", {{Language::English, "Move Camera"} ZH("移动镜头")}},
+        {"aimbot_on_hold_help", {{Language::English, "Only aims while the key is held, and keeps the same target until you release it, the target dies or it can't be hit."} ZH("仅在按住按键时瞄准，并锁定同一目标，直到松开按键、目标死亡或无法命中。")}},
+        {"aimbot_hold_needs_key", {{Language::English, "Set a key, or it never aims."} ZH("请设置按键，否则不会瞄准。")}},
+        {"aimbot_smoothing_help", {{Language::English, "How slowly your view turns to the target, always at the same speed. 0 is instant."} ZH("视角转向目标的快慢，转速恒定。0 为瞬间。")}},
+        {"aimbot_visible_only_help", {{Language::English, "Only aims at enemies you can see. Turn it off to shoot through walls with Magic Bullet."} ZH("只瞄准看得见的敌人。关闭后可用魔法子弹穿墙射击。")}},
+        {"aimbot_target_highlight_help", {{Language::English, "Part of the Enemy ESP, so that has to be on too."} ZH("属于敌人透视，因此也需要开启敌人透视。")}},
+        {"aimbot_aim_priority_help", {{Language::English, "Health needs a host who uses this mod. Otherwise the game doesn't tell you how hurt enemies are."} ZH("“生命值”需要房主也使用本模组，否则游戏不会告知敌人的受伤情况。")}},
         {"aimbot_aim_priority", {{Language::English, "Aim Priority"} ZH("瞄准优先级")}},
         {"aimbot_priority_health", {{Language::English, "Health"} ZH("生命值")}},
         {"aimbot_priority_distance", {{Language::English, "Distance"} ZH("距离")}},
         {"aimbot_priority_fov", {{Language::English, "FOV"} ZH("视野")}},
+        {"host_tag", {{Language::English, "(Host)"} ZH("(房主)")}},
+        {"host_tag_help", {{Language::English, "Only works if you are the host."} ZH("仅当你是房主时有效。")}},
+        {"host_tag_not_host", {{Language::English, "You aren't the host, so this does nothing."} ZH("你不是房主，因此无效。")}},
+        {"player_godmode_client", {{Language::English, "If you aren't the host, this only protects you from infection."} ZH("如果你不是房主，则只能防止感染。")}},
+        {"player_godmode_help", {{Language::English, "You take no damage and get no infection. To protect the others too, set Received (Team/Bot) to 0."} ZH("你不会受到伤害或感染。要同时保护其他人，请将“受到伤害(队友/机器人)”设为 0。")}},
+        {"player_instant_scan_help", {{Language::English, "A scan finishes as soon as enough players are in it."} ZH("扫描区内人数足够时立即完成扫描。")}},
+        {"player_solo_scan_help", {{Language::English, "One player is enough for scans that need the whole team."} ZH("需要全队的扫描只需一名玩家。")}},
+        {"player_auto_scan_help", {{Language::English, "You count as inside a scan wherever you are. Doesn't change scans that need an object."} ZH("无论身在何处都视为在扫描区内。不影响需要物品的扫描。")}},
+        {"player_no_shake_help", {{Language::English, "Your view doesn't shake from damage, melee hits, explosions, the elevator or anything else in the level.\nFor the kick of your weapons, use No Recoil."} ZH("受到伤害、近战命中、爆炸、电梯或关卡中的其他原因都不会再使视角抖动。\n武器的后坐力请使用“无后坐力”。")}},
+        {"player_full_bright_help", {{Language::English, "A light on your camera, and no shadows. Only you can see it."} ZH("在你的镜头上添加灯光并关闭阴影。仅自己可见。")}},
+        {"player_force_weakspot_help", {{Language::English, "Hits anywhere count as hits on the enemy's best weakspot. If it has none, they do 3 times the damage."} ZH("命中任何部位都视为命中敌人的最佳弱点。没有弱点时造成 3 倍伤害。")}},
         {"player_full_bright", {{Language::English, "Full Bright"} ZH("全亮")}},
         {"player_full_bright_range", {{Language::English, "Range"} ZH("范围")}},
         {"player_full_bright_intensity", {{Language::English, "Intensity"} ZH("强度")}},
@@ -185,6 +206,8 @@ namespace I18N {
         {"notice_shared_failed", {{Language::English, "The menu keys and the last used save couldn't be saved. See GTFOHax.log for details."} ZH("无法保存菜单按键和上次使用的存档。详情请查看 GTFOHax.log。")}},
         {"notice_rename_failed", {{Language::English, "The save {0} couldn't be renamed. See GTFOHax.log for details."} ZH("无法重命名存档 {0}。详情请查看 GTFOHax.log。")}},
         {"notice_delete_failed", {{Language::English, "The save {0} couldn't be deleted. See GTFOHax.log for details."} ZH("无法删除存档 {0}。详情请查看 GTFOHax.log。")}},
+        {"toast_on", {{Language::English, "{0}: On"} ZH("{0}：开")}},
+        {"toast_off", {{Language::English, "{0}: Off"} ZH("{0}：关")}},
         {"toast_save_loaded", {{Language::English, "Save: {0}"} ZH("存档：{0}")}},
         {"toast_unsaved_changes", {{Language::English, "{0} has unsaved changes.\nPress {1} again to switch without saving."} ZH("{0} 有未保存的更改。\n再按一次 {1} 将不保存直接切换。")}},
         {"toast_no_other_saves", {{Language::English, "There is no other save to switch to."} ZH("没有其他可切换的存档。")}},
@@ -208,11 +231,9 @@ namespace I18N {
     void InitializeAfterFontLoad(bool chineseFontAvailable) {
 #if ENABLE_CHINESE
         if (chineseFontAvailable) {
-            LANGID langId = GetUserDefaultUILanguage();
-            WORD primaryLang = PRIMARYLANGID(langId);
-            if (primaryLang == LANG_CHINESE) {
-                currentLanguage = Language::Chinese;
-            }
+            const bool chinese = chosenLanguage.empty() ? PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE
+                : chosenLanguage == "Chinese";
+            currentLanguage = chinese ? Language::Chinese : Language::English;
         }
 #endif
     }
@@ -223,6 +244,7 @@ namespace I18N {
 
     void SetLanguage(Language lang) {
         currentLanguage = lang;
+        chosenLanguage = lang == Language::English ? "English" : "Chinese";
     }
 
     const char* T(const char* key) {

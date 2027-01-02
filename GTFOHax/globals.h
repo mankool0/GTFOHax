@@ -10,7 +10,7 @@
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_dx12.h"
 #include <atomic>
-#include <queue>
+#include <vector>
 #include <functional>
 #include <string>
 #include <memory>
@@ -85,5 +85,8 @@ namespace G {
     extern ImFont* espFont;
     extern bool chineseFontAvailable;
 
-    extern std::queue<std::function<void(void)>> callbacks;
+    // For what the menu and the hotkeys do in the game: they run on the render thread, and the game's objects may
+    // only be changed on its main thread. Dropped if there is no player within a second.
+    void RunOnMainThread(std::function<void()> action);
+    void RunQueuedActions();
 }

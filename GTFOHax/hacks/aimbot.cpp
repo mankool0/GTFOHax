@@ -6,6 +6,7 @@
 #include <string_view>
 #include "enemy.h"
 #include "player.h"
+#include "config/config.h"
 #include "utils/math.h"
 
 namespace Aimbot
@@ -14,6 +15,7 @@ namespace Aimbot
     app::Vector3 silentAimBone;
     bool isSilentAiming = false;
     app::EnemyAgent* targetEnemy = nullptr;
+    static std::atomic<app::EnemyAgent*> lockedEnemy{ nullptr }; // the same, but in every mode
     app::Dam_EnemyDamageLimb* targetLimb = nullptr;
     static app::Collider* targetCollider = nullptr;
     static int32_t targetColliderId = 0;
@@ -165,6 +167,7 @@ namespace Aimbot
         std::lock_guard<std::mutex> lock(G::enemyAimMtx);
         isSilentAiming = false;
         targetEnemy = nullptr;
+        lockedEnemy = nullptr;
         targetLimb = nullptr;
         targetCollider = nullptr;
         targetColliderId = 0;
@@ -217,7 +220,7 @@ namespace Aimbot
     
     void RenderHitGhosts()
     {
-        if (!settings.hitGhostEnabled || !settings.magicBullet)
+        if (!settings.hitGhostEnabled || settings.GetMode() != AimMode::MagicBullet)
             return;
             
         CleanupHitGhosts();
@@ -295,7 +298,7 @@ namespace Aimbot
     
     void RenderBulletRays()
     {
-        if (!settings.bulletRayEnabled || !settings.magicBullet)
+        if (!settings.bulletRayEnabled || settings.GetMode() != AimMode::MagicBullet)
             return;
             
         CleanupBulletRays();
@@ -393,7 +396,7 @@ namespace Aimbot
                 return false;
 
             app::Vector3 aimPt = center;
-            if (useOutward && !settings.magicBullet)
+            if (useOutward && settings.GetMode() != AimMode::MagicBullet)
             {
                 app::Vector3 outward = Math::Vector3Sub(center, matchedInfo->bodyCenter);
                 float outLenSq = outward.x * outward.x + outward.y * outward.y + outward.z * outward.z;
@@ -464,7 +467,7 @@ namespace Aimbot
 
             app::Vector3 candAim = center;
             bool candOutward = false;
-            if (!settings.magicBullet && G::localPlayer != nullptr)
+            if (settings.GetMode() != AimMode::MagicBullet && G::localPlayer != nullptr)
             {
                 if (!CheckBulletCanHitLimb(eyePos, matchedInfo, liveBone, allowArmor, rayMask, candAim, candOutward))
                     continue;
@@ -747,7 +750,7 @@ namespace Aimbot
             if (!snap.valid)
                 return false;
 
-            if (settings.magicBullet)
+            if (settings.GetMode() == AimMode::MagicBullet)
             {
                 const MagicBulletShot shot = FindMagicBulletShot(snap, rayMask);
                 origin = shot.origin;
@@ -814,7 +817,7 @@ namespace Aimbot
 
     void UpdateInput()
     {
-        settings.toggleKey.handleToggle();
+        Config::HandleToggle(settings.toggleKey, "aimbot_enemy_aimbot");
     }
 
     void RunAimbot()
@@ -852,6 +855,13 @@ namespace Aimbot
         const float halfFov = settings.aimFov * 0.5f;
         const int32_t bulletRayMask = GetBulletRayMask(settings.visibleOnly);
 
+        // Once it has a target, it keeps it while it can be shot, also when another enemy would be the better choice now.
+        // Without a key to hold, silent aim has no moment to choose another one, so there it follows the crosshair.
+        const bool keepsTarget = settings.holdOnly || settings.GetMode() == AimMode::MoveCamera;
+        app::EnemyAgent* const keptEnemy = keepsTarget ? lockedEnemy.load() : nullptr;
+        static std::chrono::steady_clock::time_point lastClearShot; // at the kept enemy
+        const auto now = std::chrono::steady_clock::now();
+
         // Validating the limbs of an enemy is expensive, and there can be hundreds of enemies in a level. So take them
         // best first, and stop at the first one that can be hit. For the FOV priority the angle to the closest limb is
         // only known after validating, so an enemy first comes up at the smallest angle it could have, and then
@@ -887,6 +897,12 @@ namespace Aimbot
                 minAngle = (std::max)(0.0f, Math::Vector3AngleDeg(playerForwardVec, delta) - asinf(radius / dist) * 57.29577951308232f);
             if (minAngle > halfFov)
                 continue;
+
+            if (enemyInfo->enemyAgent == keptEnemy)
+            {
+                candidates.push_back({ enemyInfo, -1.0f, true }); // comes first
+                continue;
+            }
 
             switch (settings.priority)
             {
@@ -928,29 +944,46 @@ namespace Aimbot
 
             int limbCandCount = 0;
             float minAngle = 999.0f;
-            for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
+            const auto findLimbs = [&](bool visibleOnly)
             {
-                const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
-                if (!IsLimbDamageableCandidate(bone, allowArmor))
-                    continue;
-                if (settings.visibleOnly && !bone.visible)
-                    continue;
+                limbCandCount = 0;
+                for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
+                {
+                    const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
+                    if (!IsLimbDamageableCandidate(bone, allowArmor))
+                        continue;
+                    if (visibleOnly && !bone.visible)
+                        continue;
 
-                app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
-                float angle = Math::Vector3AngleDeg(playerForwardVec, boneDelta);
-                if (angle > halfFov)
-                    continue;
+                    app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
+                    float angle = Math::Vector3AngleDeg(playerForwardVec, boneDelta);
+                    if (angle > halfFov)
+                        continue;
 
-                minAngle = (std::min)(minAngle, angle);
-                limbCands[limbCandCount++] = {
-                    bi,
-                    GetLimbTier(bone.limbType),
-                    roundf(bone.health * 100.0f),
-                    angle
-                };
-            }
+                    minAngle = (std::min)(minAngle, angle);
+                    limbCands[limbCandCount++] = {
+                        bi,
+                        GetLimbTier(bone.limbType),
+                        roundf(bone.health * 100.0f),
+                        angle
+                    };
+                }
 
-            if (limbCandCount == 0)
+                // Sort limbs best-first: Weakspot > Normal > Armor, then higher limb HP (avoids overkill
+                // waste on partially damaged clamped tumors), then closest angle to crosshair.
+                std::sort(limbCands, limbCands + limbCandCount, [](const LimbCandidate& a, const LimbCandidate& b) {
+                    if (a.tier != b.tier)
+                        return a.tier > b.tier;
+                    if (a.health != b.health)
+                        return a.health > b.health;
+                    return a.angle < b.angle;
+                });
+            };
+            findLimbs(settings.visibleOnly);
+
+            // Another enemy or a pillar in between for a moment isn't a reason to change the target
+            const bool keepCovered = enemyInfo->enemyAgent == keptEnemy && now - lastClearShot < std::chrono::milliseconds(500);
+            if (limbCandCount == 0 && !keepCovered)
                 continue;
 
             if (!cand.exact)
@@ -960,16 +993,6 @@ namespace Aimbot
                 continue;
             }
 
-            // Sort limbs best-first: Weakspot > Normal > Armor, then higher limb HP (avoids overkill
-            // waste on partially damaged clamped tumors), then closest angle to crosshair.
-            std::sort(limbCands, limbCands + limbCandCount, [](const LimbCandidate& a, const LimbCandidate& b) {
-                if (a.tier != b.tier)
-                    return a.tier > b.tier;
-                if (a.health != b.health)
-                    return a.health > b.health;
-                return a.angle < b.angle;
-            });
-
             int chosenIdx = -1;
             app::Vector3 chosenAimPos{};
             bool chosenUsedOutward = false;
@@ -978,7 +1001,7 @@ namespace Aimbot
             {
                 const Enemy::Bone& bone = enemyInfo->damageableBones[limbCands[ci].index];
 
-                if (settings.magicBullet)
+                if (settings.GetMode() == AimMode::MagicBullet)
                 {
                     // Magic bullet teleports the shot origin near the target collider, so it does
                     // not need unobstructed LOS past the enemy's own front armor.
@@ -1004,10 +1027,22 @@ namespace Aimbot
                 }
             }
 
-            if (chosenIdx == -1)
-                continue;
+            if (chosenIdx != -1)
+            {
+                lastClearShot = now;
+            }
+            else
+            {
+                if (keepCovered)
+                    findLimbs(false);
+                if (!keepCovered || limbCandCount == 0)
+                    continue;
+                chosenIdx = limbCands[0].index;
+                chosenAimPos = enemyInfo->damageableBones[chosenIdx].position;
+            }
 
             const Enemy::Bone& bestBone = enemyInfo->damageableBones[chosenIdx];
+            lockedEnemy = enemyInfo->enemyAgent;
 
             if (settings.silentAim)
             {
@@ -1033,8 +1068,9 @@ namespace Aimbot
                     targetColliderId = 0;
                     targetUseOutwardOffset = false;
                 }
-                app::Vector3 boneVec = Math::Vector3Sub(chosenAimPos, localEyePos);
-                app::Vector3 aimVec = app::Vector3_Lerp(boneVec, playerForwardVec, settings.smoothing, NULL);
+                app::Vector3 aimVec = Math::Vector3Sub(chosenAimPos, localEyePos);
+                if (settings.smoothing > 0.0f)
+                    aimVec = Math::TurnTowards(playerForwardVec, aimVec, settings.GetTurnSpeed() * app::Time_get_deltaTime(NULL));
                 app::FPSCamera_SetLookDirection(localPlayerAgent->fields.m_FPSCamera, aimVec, NULL);
             }
             foundEnemy = true;
@@ -1049,8 +1085,6 @@ namespace Aimbot
     
     bool IsLockedTarget(app::EnemyAgent* enemy)
     {
-        if (enemy == nullptr)
-            return false;
-        return isSilentAiming && targetEnemy == enemy;
+        return enemy != nullptr && lockedEnemy == enemy;
     }
 }

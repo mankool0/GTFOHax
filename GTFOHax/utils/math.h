@@ -26,4 +26,19 @@ namespace Math
         else if (dot < -1.0f) dot = -1.0f;
         return acosf(dot) * 57.29577951308232f;
     }
+
+    // Turns a view direction by at most this angle. Sideways and up or down at once, like a mouse does: the shortest way
+    // to something behind us would lead through the floor or the ceiling.
+    inline app::Vector3 TurnTowards(const app::Vector3& from, const app::Vector3& to, float maxDegrees)
+    {
+        const float angle = Vector3AngleDeg(from, to);
+        if (angle <= maxDegrees)
+            return to;
+        const float part = maxDegrees / angle;
+        const auto yawOf = [](const app::Vector3& v) { return atan2f(v.x, v.z); };
+        const auto pitchOf = [](const app::Vector3& v) { return atan2f(v.y, sqrtf(v.x * v.x + v.z * v.z)); };
+        const float yaw = yawOf(from) + remainderf(yawOf(to) - yawOf(from), 2.0f * static_cast<float>(M_PI)) * part;
+        const float pitch = pitchOf(from) + (pitchOf(to) - pitchOf(from)) * part;
+        return { sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch) };
+    }
 }

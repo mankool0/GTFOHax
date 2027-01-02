@@ -376,6 +376,7 @@ namespace
         DescribeMenuKeys(v);
         v("CycleSavesKey", Config::cycleKey);
         v("LastSave", active);
+        v("Language", I18N::chosenLanguage);
     }
 
     json Snapshot()
@@ -692,15 +693,17 @@ namespace Config
         if (!G::menuKey.isWaiting() && !G::unloadKey.isWaiting() && !cycleKey.isWaiting())
         {
             static KeyBind menuKey, unloadKey, cycle;
-            static std::string lastActive;
+            static std::string lastActive, language;
             static bool first = true;
-            if (first || !(menuKey == G::menuKey) || !(unloadKey == G::unloadKey) || !(cycle == cycleKey) || lastActive != active)
+            if (first || !(menuKey == G::menuKey) || !(unloadKey == G::unloadKey) || !(cycle == cycleKey) || lastActive != active
+                || language != I18N::chosenLanguage)
             {
                 first = false;
                 menuKey = G::menuKey;
                 unloadKey = G::unloadKey;
                 cycle = cycleKey;
                 lastActive = active;
+                language = I18N::chosenLanguage;
                 if (SharedSnapshot() != savedShared && !SaveShared())
                     AddNotice("notice_shared_failed");
             }
@@ -728,6 +731,12 @@ namespace Config
     const Toast* GetToast()
     {
         return Clock::now() < toast.end ? &toast : nullptr;
+    }
+
+    void HandleToggle(KeyBindToggle& toggle, const char* nameKey)
+    {
+        if (toggle.handleToggle())
+            ShowToast(toggle.isToggled() ? "toast_on" : "toast_off", { I18N::T(nameKey) });
     }
 
     const std::string& Active()

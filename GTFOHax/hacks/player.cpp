@@ -1,5 +1,6 @@
 #include "player.h"
 #include "globals.h"
+#include "config/config.h"
 
 #include <iostream>
 
@@ -49,28 +50,28 @@ namespace Player
 
     void UpdateInput()
     {
-        godmodeToggleKey.handleToggle();
-        infiAmmoToggleKey.handleToggle();
-        glueInstantToggleKey.handleToggle();
-        instaHackToggleKey.handleToggle();
-        instantScanToggleKey.handleToggle();
-        soloScanToggleKey.handleToggle();
-        autoScanToggleKey.handleToggle();
-        fullAutoToggleKey.handleToggle();
-        noRecoilToggleKey.handleToggle();
-        noSpreadToggleKey.handleToggle();
-        noShakeToggleKey.handleToggle();
-        noFogToggleKey.handleToggle();
-        fullBrightToggleKey.handleToggle();
-        speedModToggleKey.handleToggle();
-        forceWeakspotToggleKey.handleToggle();
-        outgoingDamageToggleKey.handleToggle();
-        localDamageToggleKey.handleToggle();
-        teamDamageToggleKey.handleToggle();
-        turretDamageToggleKey.handleToggle();
+        Config::HandleToggle(godmodeToggleKey, "player_godmode");
+        Config::HandleToggle(infiAmmoToggleKey, "player_infinite_ammo");
+        Config::HandleToggle(glueInstantToggleKey, "player_gluegun_no_cooldown");
+        Config::HandleToggle(instaHackToggleKey, "player_instant_hack");
+        Config::HandleToggle(instantScanToggleKey, "player_instant_scan");
+        Config::HandleToggle(soloScanToggleKey, "player_solo_scan");
+        Config::HandleToggle(autoScanToggleKey, "player_auto_scan");
+        Config::HandleToggle(fullAutoToggleKey, "player_full_auto");
+        Config::HandleToggle(noRecoilToggleKey, "player_no_recoil");
+        Config::HandleToggle(noSpreadToggleKey, "player_no_spread");
+        Config::HandleToggle(noShakeToggleKey, "player_no_shake");
+        Config::HandleToggle(noFogToggleKey, "player_no_fog");
+        Config::HandleToggle(fullBrightToggleKey, "player_full_bright");
+        Config::HandleToggle(speedModToggleKey, "player_speed_modifier");
+        Config::HandleToggle(forceWeakspotToggleKey, "player_force_weakspot");
+        Config::HandleToggle(outgoingDamageToggleKey, "player_damage_enemy");
+        Config::HandleToggle(localDamageToggleKey, "player_damage_received_self");
+        Config::HandleToggle(teamDamageToggleKey, "player_damage_received_team");
+        Config::HandleToggle(turretDamageToggleKey, "player_turret_damage");
 
-        autoSelfReviveToggleKey.handleToggle();
-        fullHpReviveToggleKey.handleToggle();
+        Config::HandleToggle(autoSelfReviveToggleKey, "player_auto_self_revive");
+        Config::HandleToggle(fullHpReviveToggleKey, "player_full_hp_revive");
 
         if (giveHealthKey.isPressed())
             GiveLocalHealth();
@@ -114,17 +115,17 @@ namespace Player
 
     void GiveLocalHealth()
     {
-        G::callbacks.push([] { _GiveLocalHealth(); });
+        G::RunOnMainThread([] { _GiveLocalHealth(); });
     }
 
     void GiveLocalDisinfection()
     {
-        G::callbacks.push([] { _GiveLocalDisinfection(); });
+        G::RunOnMainThread([] { _GiveLocalDisinfection(); });
     }
 
     void GiveLocalAmmo()
     {
-        G::callbacks.push([] { _GiveLocalAmmo(); });
+        G::RunOnMainThread([] { _GiveLocalAmmo(); });
     }
 
     void _SelfRevive()
@@ -137,6 +138,6 @@ namespace Player
 
     void SelfRevive()
     {
-        G::callbacks.push([] { _SelfRevive(); });
+        G::RunOnMainThread([] { _SelfRevive(); });
     }
 }

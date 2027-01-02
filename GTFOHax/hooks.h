@@ -51,6 +51,7 @@ namespace Hooks
 
     void hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo* method);
     void hkLocalPlayerAgent_LateUpdate(app::LocalPlayerAgent* __this, MethodInfo* method);
+    void hkFPSCamera_UpdateLocalPos(app::FPSCamera* __this, MethodInfo* method);
     void hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method);
     bool hkDam_EnemyDamageBase_ProcessReceivedDamage(app::Dam_EnemyDamageBase* __this, float damage, app::Agent* damageSource,
         app::Vector3 position, app::Vector3 direction, app::ES_HitreactType__Enum hitreact, bool tryForceHitreact, int32_t limbID,
@@ -62,9 +63,11 @@ namespace Hooks
     float hkDam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers(app::Dam_EnemyDamageLimb_Custom* __this, float dam, float precisionMulti, MethodInfo* method);
 
     void hkPreLitVolume_Update(app::PreLitVolume* __this, MethodInfo* method);
+    void hkCM_SettingsInputField_Update(app::CM_SettingsInputField* __this, MethodInfo* method);
     void hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_CameraData* cameraData, MethodInfo* method);
 
     void hkPLOC_Downed_Enter(app::PLOC_Downed* __this, MethodInfo* method);
+    void hkPLOC_Downed_Update(app::PLOC_Downed* __this, MethodInfo* method);
     void hkDam_PlayerDamageLocal_OnRevive(app::Dam_PlayerDamageLocal* __this, app::pSetHealthData data, MethodInfo* method);
     app::Vector3 hkPLOC_Base_GetHorizontalVelocityFromInput(app::PLOC_Base* __this, float moveSpeed, MethodInfo* method);
 }

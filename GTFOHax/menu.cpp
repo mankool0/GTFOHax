@@ -59,238 +59,6 @@ void RenderWatermark()
     ImGui::End();
 }
 
-void RenderTabPlayer()
-{
-    ImGui::Checkbox(I18N::T("player_godmode"), &Player::godmodeToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("GodmodeHotkey");
-    ImGui::Hotkey("", Player::godmodeToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_infinite_ammo"), &Player::infiAmmoToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("InfiAmmoHotkey");
-    ImGui::Hotkey("", Player::infiAmmoToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_gluegun_no_cooldown"), &Player::glueInstantToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("GlueInstantHotKey");
-    ImGui::Hotkey("", Player::glueInstantToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_instant_hack"), &Player::instaHackToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("InstaHackHotKey");
-    ImGui::Hotkey("", Player::instaHackToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_instant_scan"), &Player::instantScanToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("InstantScanHotKey");
-    ImGui::Hotkey("", Player::instantScanToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_solo_scan"), &Player::soloScanToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("SoloScanHotKey");
-    ImGui::Hotkey("", Player::soloScanToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_auto_scan"), &Player::autoScanToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("AutoScanHotKey");
-    ImGui::Hotkey("", Player::autoScanToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_full_auto"), &Player::fullAutoToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("FullAutoHotKey");
-    ImGui::Hotkey("", Player::fullAutoToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_no_recoil"), &Player::noRecoilToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("NoRecoilHotkey");
-    ImGui::Hotkey("", Player::noRecoilToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_no_spread"), &Player::noSpreadToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("NoSpreadHotkey");
-    ImGui::Hotkey("", Player::noSpreadToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_no_shake"), &Player::noShakeToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("NoShakeHotkey");
-    ImGui::Hotkey("", Player::noShakeToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_no_fog"), &Player::noFogToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("NoFogHotkey");
-    ImGui::Hotkey("", Player::noFogToggleKey);
-    ImGui::PopID();
-
-    ImGui::Checkbox(I18N::T("player_speed_modifier"), &Player::speedModToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("SpeedModHotkey");
-    ImGui::Hotkey("", Player::speedModToggleKey);
-    ImGui::PopID();
-
-    if (Player::speedModToggleKey.toggledOn)
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat(I18N::T("player_speed_multiplier"), &Player::speedMulti, 1.0f, 10.0f, "%.2fx");
-        ImGui::Unindent();
-    }
-
-    ImGui::Checkbox(I18N::T("player_full_bright"), &Player::fullBrightToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("FullBrightHotkey");
-    ImGui::Hotkey("", Player::fullBrightToggleKey);
-    ImGui::PopID();
-
-    if (Player::fullBrightToggleKey.toggledOn)
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat(I18N::T("player_full_bright_range"), &Player::fullBrightRange, 0.0f, 1000.0f);
-        ImGui::SliderFloat(I18N::T("player_full_bright_intensity"), &Player::fullBrightIntensity, 0.0f, 2.0f);
-        ImGui::SliderFloat(I18N::T("player_full_bright_angle"), &Player::fullBrightAngle, 0.0f, 360.0f);
-        ImGui::ColorEdit4(I18N::T("player_full_bright_color"), (float*)&Player::fullBrightColor);
-        ImGui::Unindent();
-    }
-
-    ImGui::SeparatorText(I18N::T("player_damage_multipliers"));
-    ImGui::Checkbox(I18N::T("player_damage_enemy"), &Player::outgoingDamageToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::PushID("OutgoingDamageHotkey");
-    ImGui::Hotkey("", Player::outgoingDamageToggleKey);
-    ImGui::PopID();
-    if (Player::outgoingDamageToggleKey.isToggled())
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat("##EnemyDmgMulti", &Player::outgoingDamageMulti, 0.1f, 100.0f);
-        ImGui::Unindent();
-    }
-    ImGui::Checkbox(I18N::T("player_damage_received_self"), &Player::localDamageToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::PushID("LocalDamageHotkey");
-    ImGui::Hotkey("", Player::localDamageToggleKey);
-    ImGui::PopID();
-    if (Player::localDamageToggleKey.isToggled())
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat("##SelfDmgMulti", &Player::localDamageMulti, 0.0f, 100.0f);
-        ImGui::Unindent();
-    }
-    ImGui::Checkbox(I18N::T("player_damage_received_team"), &Player::teamDamageToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::PushID("TeamDamageHotkey");
-    ImGui::Hotkey("", Player::teamDamageToggleKey);
-    ImGui::PopID();
-    if (Player::teamDamageToggleKey.isToggled())
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat("##TeamDmgMulti", &Player::teamDamageMulti, 0.0f, 100.0f);
-        ImGui::Unindent();
-    }
-    ImGui::Checkbox(I18N::T("player_force_weakspot"), &Player::forceWeakspotToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::PushID("ForceWeakspotHotkey");
-    ImGui::Hotkey("", Player::forceWeakspotToggleKey);
-    ImGui::PopID();
-    ImGui::Checkbox(I18N::T("player_turret_damage"), &Player::turretDamageToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::PushID("TurretDamageHotkey");
-    ImGui::Hotkey("", Player::turretDamageToggleKey);
-    ImGui::PopID();
-    if (Player::turretDamageToggleKey.isToggled())
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat("##TurretDmgMulti", &Player::turretDamageMulti, 0.1f, 100.0f);
-        ImGui::Checkbox(I18N::T("player_turret_local_only"), &Player::turretLocalOnly);
-        ImGui::Unindent();
-    }
-
-    ImGui::Separator();
-    if (ImGui::Button("Give Health"))
-    if (ImGui::Button(I18N::T("player_give_health")))
-        Player::GiveLocalHealth();
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("GiveHealthHotkey");
-    ImGui::Hotkey("", Player::giveHealthKey);
-    ImGui::PopID();
-
-    if (ImGui::Button(I18N::T("player_give_disinfection")))
-        Player::GiveLocalDisinfection();
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("GiveDisinHotkey");
-    ImGui::Hotkey("", Player::giveDisinKey);
-    ImGui::PopID();
-
-    if (ImGui::Button(I18N::T("player_give_ammo")))
-        Player::GiveLocalAmmo();
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("GiveAmmoHotkey");
-    ImGui::Hotkey("", Player::giveAmmoKey);
-    ImGui::PopID();
-
-    ImGui::Separator();
-    ImGui::PushID("AutoSelfRevive");
-    ImGui::Checkbox(I18N::T("player_auto_self_revive"), &Player::autoSelfReviveToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::Hotkey("", Player::autoSelfReviveToggleKey);
-    ImGui::PopID();
-
-    if (ImGui::Button(I18N::T("player_self_revive")))
-        Player::SelfRevive();
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(160);
-    ImGui::PushID("SelfReviveHotkey");
-    ImGui::Hotkey("", Player::selfReviveKey);
-    ImGui::PopID();
-
-    ImGui::PushID("FullHpRevive");
-    ImGui::Checkbox(I18N::T("player_full_hp_revive"), &Player::fullHpReviveToggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::Hotkey("", Player::fullHpReviveToggleKey);
-    ImGui::PopID();
-}
-
-// A slider below its name
-static void NamedSlider(const char* key, int* value, int min, int max, const char* format = "%d")
-{
-    ImGui::Text("%s", I18N::T(key));
-    ImGui::SetNextItemWidth(-21);
-    ImGui::SliderInt((std::string("##") + key).c_str(), value, min, max, format);
-}
-
-static void NamedSlider(const char* key, float* value, float min, float max, const char* format)
-{
-    ImGui::Text("%s", I18N::T(key));
-    ImGui::SetNextItemWidth(-21);
-    ImGui::SliderFloat((std::string("##") + key).c_str(), value, min, max, format);
-}
-
 static void ColorButton(const char* id, ImVec4& color)
 {
     ImGui::ColorEdit4(id, (float*)&color, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
@@ -321,6 +89,153 @@ static void HelpMarker(const char* key)
     ImGui::TextUnformatted(I18N::T(key));
     ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
+}
+
+// Where the hotkeys and values of the Player and Aimbot tabs start. Fits the longest name in both languages.
+static float ValueX()
+{
+    return ImGui::GetFontSize() * 19.0f;
+}
+
+static void HotkeyAtValueX(KeyBind& key)
+{
+    // The button has an empty name in front of it
+    ImGui::SameLine(ValueX() - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::Hotkey("", key);
+}
+
+enum RowFlags
+{
+    ROW_HELP = 1, // explained by the text with the same name and _help
+    ROW_HOST = 2, // only the host's game decides about this
+    ROW_HOST_PARTLY = 4, // not about everything. What still works has the same name and _client.
+};
+
+static void RowTags(const char* key, int flags)
+{
+    if (flags & (ROW_HOST | ROW_HOST_PARTLY))
+    {
+        const bool notHost = G::inLevel && !(*app::SNet__TypeInfo)->static_fields->_IsMaster_k__BackingField;
+        ImGui::SameLine();
+        ImGui::TextColored(notHost ? ImVec4(1.0f, 0.6f, 0.2f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%s", I18N::T("host_tag"));
+        if (flags & ROW_HOST_PARTLY)
+            ImGui::SetItemTooltip("%s", I18N::T((std::string(key) + "_client").c_str()));
+        else
+            ImGui::SetItemTooltip("%s", I18N::T(notHost ? "host_tag_not_host" : "host_tag_help"));
+    }
+    if (flags & ROW_HELP)
+        HelpMarker((std::string(key) + "_help").c_str());
+}
+
+static void ToggleRow(const char* key, KeyBindToggle& toggle, int flags = 0)
+{
+    ImGui::PushID(key);
+    ImGui::Checkbox(I18N::T(key), &toggle.toggledOn);
+    RowTags(key, flags);
+    HotkeyAtValueX(toggle);
+    ImGui::PopID();
+}
+
+static void ButtonRow(const char* key, KeyBind& hotkey, void (*action)())
+{
+    ImGui::PushID(key);
+    if (ImGui::Button(I18N::T(key)))
+        action();
+    HotkeyAtValueX(hotkey);
+    ImGui::PopID();
+}
+
+// The value follows
+static void ValueRow(const char* key, int flags = 0)
+{
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T(key));
+    RowTags(key, flags);
+    ImGui::SameLine(ValueX());
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+static void MultiplierRow(const char* key, KeyBindToggle& toggle, float& value, float min, int flags = 0)
+{
+    ToggleRow(key, toggle, flags);
+    if (!toggle.isToggled())
+        return;
+    ImGui::Indent();
+    ImGui::SliderFloat((std::string("##") + key).c_str(), &value, min, 100.0f);
+    ImGui::Unindent();
+}
+
+void RenderTabPlayer()
+{
+    ToggleRow("player_godmode", Player::godmodeToggleKey, ROW_HOST_PARTLY | ROW_HELP);
+    ToggleRow("player_infinite_ammo", Player::infiAmmoToggleKey);
+    ToggleRow("player_gluegun_no_cooldown", Player::glueInstantToggleKey);
+    ToggleRow("player_instant_hack", Player::instaHackToggleKey);
+    ToggleRow("player_instant_scan", Player::instantScanToggleKey, ROW_HOST | ROW_HELP);
+    ToggleRow("player_solo_scan", Player::soloScanToggleKey, ROW_HOST | ROW_HELP);
+    ToggleRow("player_auto_scan", Player::autoScanToggleKey, ROW_HOST | ROW_HELP);
+    ToggleRow("player_full_auto", Player::fullAutoToggleKey);
+    ToggleRow("player_no_recoil", Player::noRecoilToggleKey);
+    ToggleRow("player_no_spread", Player::noSpreadToggleKey);
+    ToggleRow("player_no_shake", Player::noShakeToggleKey, ROW_HELP);
+    ToggleRow("player_no_fog", Player::noFogToggleKey);
+
+    ToggleRow("player_speed_modifier", Player::speedModToggleKey);
+    if (Player::speedModToggleKey.toggledOn)
+    {
+        ImGui::Indent();
+        ImGui::SliderFloat(I18N::T("player_speed_multiplier"), &Player::speedMulti, 1.0f, 10.0f, "%.2fx");
+        ImGui::Unindent();
+    }
+
+    ToggleRow("player_full_bright", Player::fullBrightToggleKey, ROW_HELP);
+    if (Player::fullBrightToggleKey.toggledOn)
+    {
+        ImGui::Indent();
+        ImGui::SliderFloat(I18N::T("player_full_bright_range"), &Player::fullBrightRange, 0.0f, 1000.0f);
+        ImGui::SliderFloat(I18N::T("player_full_bright_intensity"), &Player::fullBrightIntensity, 0.0f, 2.0f);
+        ImGui::SliderFloat(I18N::T("player_full_bright_angle"), &Player::fullBrightAngle, 0.0f, 360.0f);
+        ImGui::ColorEdit4(I18N::T("player_full_bright_color"), (float*)&Player::fullBrightColor);
+        ImGui::Unindent();
+    }
+
+    ImGui::SeparatorText(I18N::T("player_damage_multipliers"));
+    MultiplierRow("player_damage_enemy", Player::outgoingDamageToggleKey, Player::outgoingDamageMulti, 0.1f, ROW_HOST);
+    MultiplierRow("player_damage_received_self", Player::localDamageToggleKey, Player::localDamageMulti, 0.0f, ROW_HOST);
+    MultiplierRow("player_damage_received_team", Player::teamDamageToggleKey, Player::teamDamageMulti, 0.0f, ROW_HOST);
+    ToggleRow("player_force_weakspot", Player::forceWeakspotToggleKey, ROW_HELP);
+    MultiplierRow("player_turret_damage", Player::turretDamageToggleKey, Player::turretDamageMulti, 0.1f, ROW_HOST);
+    if (Player::turretDamageToggleKey.isToggled())
+    {
+        ImGui::Indent();
+        ImGui::Checkbox(I18N::T("player_turret_local_only"), &Player::turretLocalOnly);
+        ImGui::Unindent();
+    }
+
+    ImGui::Separator();
+    ButtonRow("player_give_health", Player::giveHealthKey, Player::GiveLocalHealth);
+    ButtonRow("player_give_disinfection", Player::giveDisinKey, Player::GiveLocalDisinfection);
+    ButtonRow("player_give_ammo", Player::giveAmmoKey, Player::GiveLocalAmmo);
+
+    ImGui::Separator();
+    ToggleRow("player_auto_self_revive", Player::autoSelfReviveToggleKey);
+    ButtonRow("player_self_revive", Player::selfReviveKey, Player::SelfRevive);
+    ToggleRow("player_full_hp_revive", Player::fullHpReviveToggleKey);
+}
+
+// A slider below its name
+static void NamedSlider(const char* key, int* value, int min, int max, const char* format = "%d")
+{
+    ImGui::Text("%s", I18N::T(key));
+    ImGui::SetNextItemWidth(-21);
+    ImGui::SliderInt((std::string("##") + key).c_str(), value, min, max, format);
+}
+
+static void NamedSlider(const char* key, float* value, float min, float max, const char* format)
+{
+    ImGui::Text("%s", I18N::T(key));
+    ImGui::SetNextItemWidth(-21);
+    ImGui::SliderFloat((std::string("##") + key).c_str(), value, min, max, format);
 }
 
 static constexpr float FEATURE_VALUE_X = 250.0f;
@@ -555,186 +470,117 @@ void RenderTabESP()
     }
 }
 
+// What is drawn for a shot of the magic bullet
+static void RenderShotEffect(const char* key, bool& enabled, ImVec4& color, float& duration, float& thickness)
+{
+    ImGui::PushID(key);
+    ImGui::Checkbox(I18N::T(key), &enabled);
+    if (enabled)
+    {
+        ImGui::SameLine();
+        ColorButton("##Color", color);
+        ImGui::Indent();
+        ValueRow("aimbot_hit_ghost_duration");
+        ImGui::SliderFloat("##Duration", &duration, 0.1f, 3.0f, "%.2fs");
+        ValueRow("aimbot_hit_ghost_thickness");
+        ImGui::SliderFloat("##Thickness", &thickness, 0.5f, 5.0f);
+        ImGui::Unindent();
+    }
+    ImGui::PopID();
+}
+
 void RenderTabAimbot()
 {
-    ImGui::Checkbox(I18N::T("aimbot_enemy_aimbot"), &Aimbot::settings.toggleKey.toggledOn);
-    ImGui::SameLine();
-    ImGui::PushID("EnemyAimbotHotkey");
-    ImGui::Hotkey("", Aimbot::settings.toggleKey);
+    Aimbot::Settings& settings = Aimbot::settings;
+    ToggleRow("aimbot_enemy_aimbot", settings.toggleKey);
+
+    ImGui::PushID("Hold");
+    ImGui::Checkbox(I18N::T("aimbot_on_hold"), &settings.holdOnly);
+    HelpMarker("aimbot_on_hold_help");
+    HotkeyAtValueX(settings.holdKey);
+    if (settings.holdOnly && !settings.holdKey.isSet() && !settings.holdKey.isWaiting())
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", I18N::T("aimbot_hold_needs_key"));
     ImGui::PopID();
 
-    ImGui::Checkbox(I18N::T("aimbot_on_hold"), &Aimbot::settings.holdOnly);
-    ImGui::SameLine();
-    ImGui::PushID("EnemyAimbotHoldKey");
-    ImGui::Hotkey("", Aimbot::settings.holdKey);
-    ImGui::PopID();
+    Aimbot::AimMode mode = settings.GetMode();
+    ValueRow("aimbot_mode", ROW_HELP);
+    EnumCombo("##Mode", mode, { { "aimbot_mode_camera", Aimbot::AimMode::MoveCamera },
+        { "aimbot_silent_aim", Aimbot::AimMode::Silent }, { "aimbot_magic_bullet", Aimbot::AimMode::MagicBullet } });
+    if (mode != settings.GetMode())
+        settings.SetMode(mode);
 
-    // Store concatenated strings in local variables to avoid use-after-free with temporaries
-    std::string silentAimLabel = std::string(I18N::T("aimbot_silent_aim")) + "##EnemyAimbot";
-    std::string magicBulletLabel = std::string(I18N::T("aimbot_magic_bullet")) + "##EnemyAimbot";
-    std::string visibleOnlyLabel = std::string(I18N::T("aimbot_visible_only")) + "##EnemyAimbot";
-    std::string aimAtArmorLabel = std::string(I18N::T("aimbot_aim_at_armor")) + "##EnemyAimbot";
-    std::string renderFovLabel = std::string(I18N::T("aimbot_render_fov")) + "##EnemyAimbot";
-    
-    ImGui::Checkbox(silentAimLabel.c_str(), &Aimbot::settings.silentAim);
-    ImGui::Checkbox(magicBulletLabel.c_str(), &Aimbot::settings.magicBullet);
-    
-    // Magic bullet settings (only show when magic bullet is enabled)
-    if (Aimbot::settings.magicBullet)
+    ImGui::Indent();
+    if (mode == Aimbot::AimMode::MoveCamera)
     {
-        ImGui::Indent(20.0f);
-        
-        // Shooting direction selection
-        ImGui::Text(I18N::T("aimbot_magic_bullet_direction"));
+        ValueRow("aimbot_smoothing", ROW_HELP);
+        char format[32] = "%.2f";
+        if (settings.smoothing > 0.0f)
+            snprintf(format, sizeof(format), "%%.2f (%.0f\xC2\xB0/s)", settings.GetTurnSpeed());
+        ImGui::SliderFloat("##Smoothing", &settings.smoothing, 0.0f, Aimbot::MAX_SMOOTHING, format);
+    }
+    else if (mode == Aimbot::AimMode::MagicBullet)
+    {
+        ValueRow("aimbot_magic_bullet_direction");
+        EnumCombo("##Direction", settings.magicBulletDirection, { { "aimbot_magic_bullet_dir_above", Aimbot::FromAbove },
+            { "aimbot_magic_bullet_dir_front", Aimbot::FromFront }, { "aimbot_magic_bullet_dir_behind", Aimbot::FromBehind },
+            { "aimbot_magic_bullet_dir_player", Aimbot::FromPlayer } });
+        ValueRow("aimbot_magic_bullet_offset");
+        ImGui::SliderFloat("##Offset", &settings.magicBulletOffset, 0.1f, 3.0f, "%.1fm");
+        RenderShotEffect("aimbot_hit_ghost", settings.hitGhostEnabled, settings.hitGhostColor, settings.hitGhostDuration, settings.hitGhostThickness);
+        RenderShotEffect("aimbot_bullet_ray", settings.bulletRayEnabled, settings.bulletRayColor, settings.bulletRayDuration, settings.bulletRayThickness);
+    }
+    ImGui::Unindent();
+
+    ImGui::Separator();
+    ImGui::Checkbox(I18N::T("aimbot_visible_only"), &settings.visibleOnly);
+    HelpMarker("aimbot_visible_only_help");
+    ImGui::Checkbox(I18N::T("aimbot_aim_at_armor"), &settings.aimAtArmor);
+    ValueRow("aimbot_aim_distance");
+    ImGui::SliderFloat("##Distance", &settings.maxDistance, 0.0f, 500.0f, "%.0f m");
+    ValueRow("aimbot_fov", ROW_HELP);
+    ImGui::SliderFloat("##FOV", &settings.aimFov, 0.0f, 360.0f, "%.1f");
+    ValueRow("aimbot_aim_priority", ROW_HELP);
+    EnumCombo("##Priority", settings.priority, { { "aimbot_priority_health", Aimbot::Health },
+        { "aimbot_priority_distance", Aimbot::Distance }, { "aimbot_priority_fov", Aimbot::FOV } });
+
+    ImGui::Separator();
+    ImGui::Checkbox(I18N::T("aimbot_render_fov"), &settings.renderFOV);
+    ImGui::SameLine();
+    ColorButton("##FOVColor", settings.aimFovColor);
+
+    ImGui::Checkbox(I18N::T("aimbot_target_highlight"), &settings.targetHighlight);
+    HelpMarker("aimbot_target_highlight_help");
+    if (settings.targetHighlight)
+    {
         ImGui::SameLine();
-        int* magicBulletDir = reinterpret_cast<int*>(&Aimbot::settings.magicBulletDirection);
-        ImGui::PushItemWidth(150);
-        const char* dirItems[] = {
-            I18N::T("aimbot_magic_bullet_dir_above"),
-            I18N::T("aimbot_magic_bullet_dir_front"),
-            I18N::T("aimbot_magic_bullet_dir_behind"),
-            I18N::T("aimbot_magic_bullet_dir_player"),
-        };
-        ImGui::Combo("##MagicBulletDirection", magicBulletDir, dirItems, IM_ARRAYSIZE(dirItems));
-        ImGui::PopItemWidth();
-        
-        // Offset distance
-        ImGui::Text(I18N::T("aimbot_magic_bullet_offset"));
+        ColorButton("##TargetHighlightColor", settings.targetHighlightColor);
         ImGui::SameLine();
-        ImGui::PushItemWidth(100);
-        ImGui::SliderFloat("##MagicBulletOffset", &Aimbot::settings.magicBulletOffset, 0.1f, 3.0f, "%.1fm");
-        ImGui::PopItemWidth();
-        
-        std::string hitGhostLabel = std::string(I18N::T("aimbot_hit_ghost")) + "##EnemyAimbot";
-        ImGui::Checkbox(hitGhostLabel.c_str(), &Aimbot::settings.hitGhostEnabled);
-        if (Aimbot::settings.hitGhostEnabled)
+        ImGui::Checkbox(I18N::T("aimbot_target_marker"), &settings.targetHighlightMarker);
+    }
+
+    // An X where the shot is expected to hit
+    ImGui::Checkbox(I18N::T("aimbot_hit_point_marker"), &settings.hitPointMarker);
+    if (settings.hitPointMarker)
+    {
+        ImGui::Indent();
+        for (const auto& [key, color] : { std::pair("aimbot_hit_point_weakspot", &settings.hitPointWeakspotColor),
+            std::pair("aimbot_hit_point_normal", &settings.hitPointNormalColor), std::pair("aimbot_hit_point_armor", &settings.hitPointArmorColor) })
         {
+            ImGui::PushID(key);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(I18N::T(key));
             ImGui::SameLine();
-            ImGui::ColorEdit4("##HitGhostColor", (float*)&Aimbot::settings.hitGhostColor, 
-                ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-            
-            ImGui::Text(I18N::T("aimbot_hit_ghost_duration"));
+            ColorButton("##Color", *color);
             ImGui::SameLine();
-            ImGui::PushItemWidth(100);
-            ImGui::SliderFloat("##HitGhostDuration", &Aimbot::settings.hitGhostDuration, 0.1f, 3.0f, "%.2fs");
-            ImGui::PopItemWidth();
-            
-            ImGui::Text(I18N::T("aimbot_hit_ghost_thickness"));
-            ImGui::SameLine();
-            ImGui::PushItemWidth(100);
-            ImGui::SliderFloat("##HitGhostThickness", &Aimbot::settings.hitGhostThickness, 0.5f, 5.0f);
-            ImGui::PopItemWidth();
+            ImGui::PopID();
         }
-        
-        // Bullet ray settings
-        std::string bulletRayLabel = std::string(I18N::T("aimbot_bullet_ray")) + "##EnemyAimbot";
-        ImGui::Checkbox(bulletRayLabel.c_str(), &Aimbot::settings.bulletRayEnabled);
-        if (Aimbot::settings.bulletRayEnabled)
-        {
-            ImGui::SameLine();
-            ImGui::ColorEdit4("##BulletRayColor", (float*)&Aimbot::settings.bulletRayColor, 
-                ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-            
-            ImGui::Text(I18N::T("aimbot_bullet_ray_duration"));
-            ImGui::SameLine();
-            ImGui::PushItemWidth(100);
-            ImGui::SliderFloat("##BulletRayDuration", &Aimbot::settings.bulletRayDuration, 0.1f, 3.0f, "%.2fs");
-            ImGui::PopItemWidth();
-            
-            ImGui::Text(I18N::T("aimbot_bullet_ray_thickness"));
-            ImGui::SameLine();
-            ImGui::PushItemWidth(100);
-            ImGui::SliderFloat("##BulletRayThickness", &Aimbot::settings.bulletRayThickness, 0.5f, 5.0f);
-            ImGui::PopItemWidth();
-        }
-        ImGui::Unindent(20.0f);
+        ImGui::NewLine();
+        ValueRow("aimbot_hit_point_size");
+        ImGui::SliderFloat("##HitPointSize", &settings.hitPointSize, 2.0f, 20.0f, "%.1fpx");
+        ValueRow("aimbot_hit_point_thickness");
+        ImGui::SliderFloat("##HitPointThickness", &settings.hitPointThickness, 1.0f, 5.0f, "%.1f");
+        ImGui::Unindent();
     }
-    
-    // Target highlight settings (always visible when aimbot enabled)
-    std::string targetHighlightLabel = std::string(I18N::T("aimbot_target_highlight")) + "##EnemyAimbot";
-    ImGui::Checkbox(targetHighlightLabel.c_str(), &Aimbot::settings.targetHighlight);
-    if (Aimbot::settings.targetHighlight)
-    {
-        ImGui::SameLine();
-        ImGui::ColorEdit4("##TargetHighlightColor", (float*)&Aimbot::settings.targetHighlightColor, 
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-        ImGui::SameLine();
-        std::string targetMarkerLabel = std::string(I18N::T("aimbot_target_marker")) + "##EnemyAimbot";
-        ImGui::Checkbox(targetMarkerLabel.c_str(), &Aimbot::settings.targetHighlightMarker);
-    }
-
-    // Expected hit point X marker (works for silent aim, magic bullet, and normal aimbot)
-    std::string hitPointLabel = std::string(I18N::T("aimbot_hit_point_marker")) + "##EnemyAimbot";
-    ImGui::Checkbox(hitPointLabel.c_str(), &Aimbot::settings.hitPointMarker);
-    if (Aimbot::settings.hitPointMarker)
-    {
-        ImGui::Indent(20.0f);
-
-        ImGui::Text(I18N::T("aimbot_hit_point_weakspot"));
-        ImGui::SameLine();
-        ImGui::ColorEdit4("##HitPointWeakspotColor", (float*)&Aimbot::settings.hitPointWeakspotColor,
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-        ImGui::SameLine();
-        ImGui::Text(I18N::T("aimbot_hit_point_normal"));
-        ImGui::SameLine();
-        ImGui::ColorEdit4("##HitPointNormalColor", (float*)&Aimbot::settings.hitPointNormalColor,
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-        ImGui::SameLine();
-        ImGui::Text(I18N::T("aimbot_hit_point_armor"));
-        ImGui::SameLine();
-        ImGui::ColorEdit4("##HitPointArmorColor", (float*)&Aimbot::settings.hitPointArmorColor,
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-
-        ImGui::Text(I18N::T("aimbot_hit_point_size"));
-        ImGui::SameLine();
-        ImGui::PushItemWidth(100);
-        ImGui::SliderFloat("##HitPointSize", &Aimbot::settings.hitPointSize, 2.0f, 20.0f, "%.1fpx");
-        ImGui::PopItemWidth();
-
-        ImGui::Text(I18N::T("aimbot_hit_point_thickness"));
-        ImGui::SameLine();
-        ImGui::PushItemWidth(100);
-        ImGui::SliderFloat("##HitPointThickness", &Aimbot::settings.hitPointThickness, 1.0f, 5.0f, "%.1f");
-        ImGui::PopItemWidth();
-
-        ImGui::Unindent(20.0f);
-    }
-    
-    ImGui::Checkbox(visibleOnlyLabel.c_str(), &Aimbot::settings.visibleOnly);
-    ImGui::Checkbox(aimAtArmorLabel.c_str(), &Aimbot::settings.aimAtArmor);
-    
-    ImGui::Text(I18N::T("aimbot_aim_distance"));
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-25);
-    ImGui::SliderFloat("##AimDistanceSliderEnemyAimbot", &Aimbot::settings.maxDistance, 0.0f, 500.0f);
-    
-    ImGui::Text(I18N::T("aimbot_smoothing"));
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-25);
-    ImGui::SliderFloat("##SmoothingSliderEnemyAimbot", &Aimbot::settings.smoothing, 0.0f, 0.999f);
-    
-    ImGui::Checkbox(renderFovLabel.c_str(), &Aimbot::settings.renderFOV);
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-25);
-    ImGui::SliderFloat("##SliderEnemyAimbotFOV", &Aimbot::settings.aimFov, 0.0f, 360.0f);
-    ImGui::SameLine();
-    ImGui::ColorEdit4("##EnemyAimbotFOVColor", (float*)&Aimbot::settings.aimFovColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
-    ImGui::PopItemWidth();
-
-    //int* aimType = reinterpret_cast<int*>(&Aimbot::settings.aimType);
-    //ImGui::Text("Aim Type");
-    //ImGui::SameLine();
-    //ImGui::Combo("##AimTypeEnemyAimbot", aimType, Aimbot::AimTypeItems, IM_ARRAYSIZE(Aimbot::AimTypeItems));
-    
-    int* aimPriority = reinterpret_cast<int*>(&Aimbot::settings.priority);
-    ImGui::Text(I18N::T("aimbot_aim_priority"));
-    ImGui::SameLine();
-    const char* priorityItems[] = {
-        I18N::T("aimbot_priority_health"),
-        I18N::T("aimbot_priority_distance"),
-        I18N::T("aimbot_priority_fov"),
-    };
-    ImGui::Combo("##AimPriorityEnemyAimbot", aimPriority, priorityItems, IM_ARRAYSIZE(priorityItems));
 }
 
 void RenderTabMisc()

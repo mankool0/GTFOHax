@@ -6,6 +6,7 @@
 #include "esp.h"
 #include "player.h"
 #include "aimbot.h"
+#include "i18n/i18n.h"
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -317,6 +318,85 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(Config::Delete("Stealth") && Config::Active().empty() && Player::speedMulti == speed);
     CHECK(!Config::Delete("") && !Config::Rename("", "x"));
     CHECK(Config::List() == std::vector<std::string>({ "Loot" }));
+} },
+{ "typing", [] {
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = { 100.0f, 100.0f };
+    io.Fonts->Build();
+    for (ImGuiKey key : { ImGuiKey_Delete, ImGuiKey_G, ImGuiKey_Keypad1, ImGuiKey_LeftShift, ImGuiKey_Insert, ImGuiKey_F5 })
+        io.AddKeyEvent(key, true);
+    io.AddMouseButtonEvent(1, true);
+    ImGui::NewFrame();
+
+    for (const bool typing : { false, true })
+    {
+        KeyBind::typingInGame = typing;
+        // Could be part of a text, and Delete unloads the mod
+        for (const KeyBind key : { KeyBind(KeyBind::DEL), KeyBind(KeyBind::G), KeyBind(KeyBind::NUMPAD_1), KeyBind(KeyBind::LSHIFT) })
+            CHECK(key.isPressed() == !typing && key.isDown() == !typing);
+        for (const KeyBind key : { KeyBind(KeyBind::INSERT), KeyBind(KeyBind::F5), KeyBind(KeyBind::MOUSE2) })
+            CHECK(key.isPressed() && key.isDown());
+        CHECK(!KeyBind().isPressed() && !KeyBind().isDown());
+    }
+    ImGui::EndFrame();
+    ImGui::DestroyContext();
+} },
+{ "language", [] {
+    Config::Load();
+    Config::UpdateInput();
+    CHECK(I18N::chosenLanguage.empty()); // the one of Windows
+#if ENABLE_CHINESE
+    I18N::SetLanguage(I18N::Language::Chinese);
+    Config::UpdateInput();
+    CHECK(ReadJson(SHARED)["Language"] == "Chinese");
+    WriteText(SHARED, json({ {"Version", 2}, {"Language", "English"} }).dump());
+    Config::Load();
+    CHECK(I18N::chosenLanguage == "English");
+    I18N::InitializeAfterFontLoad(true);
+    CHECK(I18N::GetCurrentLanguage() == I18N::Language::English);
+    I18N::chosenLanguage = "Chinese";
+    I18N::InitializeAfterFontLoad(false); // can't be shown, but stays chosen
+    CHECK(I18N::GetCurrentLanguage() == I18N::Language::English && I18N::chosenLanguage == "Chinese");
+    I18N::InitializeAfterFontLoad(true);
+    CHECK(I18N::GetCurrentLanguage() == I18N::Language::Chinese);
+#endif
+} },
+{ "aim_mode", [] {
+    using Aimbot::AimMode;
+    Aimbot::Settings settings;
+    CHECK(settings.GetMode() == AimMode::Silent);
+    for (const AimMode mode : { AimMode::MagicBullet, AimMode::MoveCamera, AimMode::Silent })
+    {
+        settings.SetMode(mode);
+        CHECK(settings.GetMode() == mode);
+    }
+    // Possible in older saves, where it turned off the check that shots can hit
+    settings.silentAim = false;
+    settings.magicBullet = true;
+    CHECK(settings.GetMode() == AimMode::MoveCamera);
+} },
+{ "actions", [] {
+    int ran = 0;
+    G::RunOnMainThread([&] { ran++; G::RunOnMainThread([&] { ran += 10; }); });
+    G::RunQueuedActions();
+    CHECK(ran == 1); // the one it added comes next time
+    G::RunQueuedActions();
+    CHECK(ran == 11);
+    G::RunOnMainThread([&] { ran = 0; });
+    Sleep(1100); // no player for too long
+    G::RunQueuedActions();
+    CHECK(ran == 11);
+
+    std::atomic<int> total{ 0 };
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; i++)
+        threads.emplace_back([&] { for (int j = 0; j < 5000; j++) G::RunOnMainThread([&] { total++; }); });
+    while (total < 20000)
+        G::RunQueuedActions();
+    for (std::thread& thread : threads)
+        thread.join();
+    CHECK(total == 20000);
 } },
 { "last_save", [] {
     WriteText(SAVES / "Loot.json", Fixture());
