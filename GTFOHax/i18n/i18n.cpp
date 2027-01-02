@@ -174,7 +174,7 @@ namespace I18N {
         {"misc_fast_drop", {{Language::English, "Fast Level Loading"} ZH("快速加载关卡")}},
         {"misc_fast_drop_help", {{Language::English, "You aren't strapped in first, the level loads faster, and the elevator arrives as soon as it's done. The frame rate is lower until then. In a lobby, it still waits until the others have loaded too."} ZH("跳过固定座椅的过程，关卡加载更快，完成后电梯立即到达。加载期间帧数会降低。多人游戏时仍需等待其他玩家加载完成。")}},
         {"misc_unlock_levels", {{Language::English, "Unlock All Levels"} ZH("解锁所有关卡")}},
-        {"misc_unlock_levels_help", {{Language::English, "You can host every level of a rundown, whatever you have finished. Your progress stays as it is. Levels that you finish are saved by the game as always."} ZH("无论完成进度如何，你都可以主持任务列表中的任意关卡。你的进度不会被更改。你完成的关卡仍由游戏照常保存。")}},
+        {"misc_unlock_levels_help", {{Language::English, "Lets you host every level of a rundown."} ZH("让你可以主持任务列表中的所有关卡。")}},
         {"menu_style", {{Language::English, "Menu Style"} ZH("菜单外观")}},
         {"menu_theme", {{Language::English, "Theme"} ZH("主题")}},
         {"menu_theme_classic", {{Language::English, "Classic"} ZH("经典")}},
