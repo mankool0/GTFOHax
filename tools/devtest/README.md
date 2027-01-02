@@ -124,6 +124,9 @@ These are for the other features. Distances are in metres, positions are the gam
 - `door list|goto|use|lock|info [N]` is for the security doors. `list` prints their state and what the game writes at
   them, `use` does the next thing the door needs (the key, the power cell, the scan, ...), as if this player did it.
   `goto N DISTANCE` can be negative, for the other side of the door.
+- `doorway N` prints whether one can get through a security door, the enemies and the level's events behind it, the
+  enemy waves that are coming (`alarms`, also from scouts) and the state of the objectives. Without a door, only the
+  last two. `doorway N unlock` uses its key, power cell or bulkhead key, also when the door is already open.
 - `hack goto|start|solve|info|status` goes to the closest lock that can be hacked and plays the minigame. `solve` is
   for when Instant Hack is off.
 - `realterminal on|off` uses the closest terminal, `page N` opens a page of the game's menu (0 closes it) and

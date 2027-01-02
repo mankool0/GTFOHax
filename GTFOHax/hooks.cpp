@@ -9,6 +9,7 @@
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
 #include "hacks/loading.h"
+#include "hacks/open_door.h"
 #include "hacks/fullbright.h"
 #include "hacks/codes.h"
 
@@ -2191,6 +2192,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     }
 
     Rooms::Update();
+    OpenDoor::Update();
     RefreshWorldVec(ESP::worldItems, G::worldItemsMtx);
     RefreshWorldVec(ESP::worldArtifacts, G::worldArtifMtx);
     RefreshWorldVec(ESP::worldCarryItems, G::worldCarryMtx);
@@ -2683,6 +2685,7 @@ static void BuildImGuiFrame()
             }
 
             Player::UpdateInput();
+            OpenDoor::UpdateInput();
             ESP::UpdateInput();
             Aimbot::UpdateInput();
             Config::UpdateInput();

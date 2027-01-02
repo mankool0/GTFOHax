@@ -605,7 +605,7 @@ def main():
                                         "look", "spawn", "gear", "wield", "fire", "mouse", "marker", "offsets",
                                         "poke", "info", "hurt", "infect", "trace", "chat", "terminal", "hold", "record",
                                         "probe", "gears", "load", "item", "warp", "lookat", "find", "enemies", "drift", "killall",
-                                        "types", "shake", "melee", "drama", "tap", "interactions", "watch", "puzzle", "scans", "door", "hack",
+                                        "types", "shake", "melee", "drama", "tap", "interactions", "watch", "puzzle", "scans", "door", "doorway", "hack",
                                         "realterminal", "terminals", "type", "screen", "reactor", "page", "settingsfield", "keydown", "keyup"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
                         "fail, win: end the expedition; back: to the lobby after it; checkpoint: store one (send it to both games); reload: go back to it; "

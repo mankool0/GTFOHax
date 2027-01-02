@@ -7,6 +7,7 @@
 #include "player.h"
 #include "aimbot.h"
 #include "loading.h"
+#include "open_door.h"
 #include "helpers.h"
 #include "savefile.h"
 #include "i18n/i18n.h"
@@ -343,6 +344,7 @@ namespace
         v("GiveHealthKey", Player::giveHealthKey);
         v("GiveDisinKey", Player::giveDisinKey);
         v("GiveAmmoKey", Player::giveAmmoKey);
+        v("OpenDoorKey", OpenDoor::openKey);
         v("AutoSelfReviveToggleKey", Player::autoSelfReviveToggleKey);
         v("SelfReviveKey", Player::selfReviveKey);
         v("FullHpReviveToggleKey", Player::fullHpReviveToggleKey);
@@ -751,6 +753,11 @@ namespace Config
     const Toast* GetToast()
     {
         return Clock::now() < toast.end ? &toast : nullptr;
+    }
+
+    void ShowToast(const char* key, std::vector<std::string> args)
+    {
+        ::ShowToast(key, std::move(args));
     }
 
     void HandleToggle(KeyBindToggle& toggle, const char* nameKey)

@@ -5,6 +5,7 @@
 #include "hacks/enemy.h"
 #include "hacks/aimbot.h"
 #include "hacks/loading.h"
+#include "hacks/open_door.h"
 #include "config/config.h"
 #include "ui.h"
 #include "menu_style.h"
@@ -147,11 +148,12 @@ static void ToggleRow(const char* key, KeyBindToggle& toggle, int flags = 0)
     ImGui::PopID();
 }
 
-static void ButtonRow(const char* key, KeyBind& hotkey, void (*action)())
+static void ButtonRow(const char* key, KeyBind& hotkey, void (*action)(), int flags = 0)
 {
     ImGui::PushID(key);
     if (ImGui::Button(I18N::T(key)))
         action();
+    RowTags(key, flags);
     HotkeyAtValueX(hotkey);
     ImGui::PopID();
 }
@@ -229,6 +231,7 @@ void RenderTabPlayer()
     ButtonRow("player_give_health", Player::giveHealthKey, Player::GiveLocalHealth);
     ButtonRow("player_give_disinfection", Player::giveDisinKey, Player::GiveLocalDisinfection);
     ButtonRow("player_give_ammo", Player::giveAmmoKey, Player::GiveLocalAmmo);
+    ButtonRow("player_open_door", OpenDoor::openKey, OpenDoor::Open, ROW_HELP);
 
     ImGui::Separator();
     ToggleRow("player_auto_self_revive", Player::autoSelfReviveToggleKey);
