@@ -251,6 +251,17 @@ namespace I18N {
         {"ingame_boss", {{Language::English, "Boss"} ZH("头目")}},
         {"ingame_hp", {{Language::English, "HP"} ZH("生命")}},
         {"ingame_password", {{Language::English, "Password"} ZH("密码")}},
+        {"ingame_door", {{Language::English, "Security door"} ZH("安全门")}},
+        {"ingame_door_to", {{Language::English, "Door to %s"} ZH("通往 %s 的门")}},
+        {"ingame_door_generator", {{Language::English, "Power cell in %s"} ZH("将电池装入 %s")}},
+        {"ingame_door_bulkhead", {{Language::English, "Open at %s"} ZH("在 %s 开启")}},
+        {"ingame_door_locked", {{Language::English, "Locked"} ZH("已锁定")}},
+        {"ingame_door_unlocked", {{Language::English, "Unlocked"} ZH("已解锁")}},
+        {"ingame_door_alarm", {{Language::English, "Alarm"} ZH("警报")}},
+        {"ingame_door_scan", {{Language::English, "Scan without alarm"} ZH("扫描（无警报）")}},
+        {"ingame_door_checkpoint", {{Language::English, "Checkpoint scan"} ZH("检查点扫描")}},
+        {"ingame_door_scanning", {{Language::English, "scan running"} ZH("扫描进行中")}},
+        {"ingame_door_enemies", {{Language::English, "enemies behind it"} ZH("门后有敌人")}},
     };
 
     void Initialize() {

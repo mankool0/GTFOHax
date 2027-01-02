@@ -24,6 +24,7 @@ namespace G {
     std::mutex worldTerminalsMtx;
     std::mutex worldHSUMtx;
     std::mutex worldBulkheadMtx;
+    std::mutex worldSecurityDoorMtx;
     std::mutex imguiMtx;
     std::mutex enemyAimMtx;
     std::shared_mutex levelMtx;
