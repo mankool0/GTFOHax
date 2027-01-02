@@ -59,8 +59,11 @@ void init_il2cpp()
 	#include "il2cpp-api-functions.h"
 	#undef DO_API
 
-	// Relocate the function and TypeInfo pointers. Zeros are padding added by the linker
-	for (volatile uintptr_t* ptr = &il2cppPointersBegin; ptr != &il2cppPointersEnd; ptr++)
+	// Relocate the function and TypeInfo pointers. Zeros are padding added by the linker.
+	// The end is read through a volatile, or GCC 13 and 14 assume that a pointer into one variable never reaches
+	// another one. They drop the check then, and the loop runs into read-only memory.
+	volatile uintptr_t* volatile end = &il2cppPointersEnd;
+	for (volatile uintptr_t* ptr = &il2cppPointersBegin; ptr != end; ptr++)
 	{
 		if (*ptr != 0)
 			*ptr += baseAddress;
