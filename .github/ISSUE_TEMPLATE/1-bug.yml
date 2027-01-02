@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in the mod doesn't work, or the game crashes with it
+labels: ["bug"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: Also say what you expected instead. Screenshots and videos help.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I reproduce it?
+      description: The steps, and the options of the mod that you had turned on. If it only happens sometimes, say how often.
+      placeholder: |
+        1. Load the mod in the menu
+        2. Turn on ...
+        3. Drop into R1A1
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and commit
+      description: >-
+        The version is in the watermark, in the top left corner by default. To get the commit, run
+        `git log -1 --format=%h` in the folder that you built the mod in.
+      placeholder: 1.24, 46d2109
+    validations:
+      required: true
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux with Proton
+    validations:
+      required: true
+
+  - type: dropdown
+    id: role
+    attributes:
+      label: Who hosted the lobby?
+      description: Many features work differently for the host.
+      options:
+        - I did, or I played alone
+        - Somebody else
+        - It happens with both
+        - It happens outside of a lobby
+    validations:
+      required: true
+
+  - type: input
+    id: others
+    attributes:
+      label: Other mods and overlays
+      description: Anything else that was loaded into the game, such as another mod menu, BepInEx, ReShade or frame generation.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Drag the files into this field:
+        - `GTFOHax.log` from the game's folder.
+        - If the game crashed, also `Player.log` from `%USERPROFILE%\AppData\LocalLow\10 Chambers Collective\GTFO`. If you've started the game again since then, it's `Player-prev.log`. On Linux, the `AppData` folder is in `steamapps/compatdata/493520/pfx/drive_c/users/steamuser`.
+
+        **Everybody can read them here.** They can contain your user name and the names of other players, so remove what you don't want to share.

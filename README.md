@@ -57,7 +57,7 @@ The mod keeps its files in the game's folder:
 
 - `GTFOHax.json` has the settings. Other saves are in `GTFOHax-saves`.
 - `GTFOHax-shared.json` has what all saves share, such as the menu's keys, language and style.
-- `GTFOHax.log` is the log. Include it if you [report a problem](https://github.com/mankool0/GTFOHax/issues).
+- `GTFOHax.log` is the log. Include it if you [report a problem](https://github.com/mankool0/GTFOHax/issues/new/choose).
 
 ## Building
 
@@ -130,8 +130,8 @@ To build with Microsoft's compiler on Linux, see [tools/msvc](tools/msvc/README.
 
 ## Contributing
 
-Pull requests are welcome. GitHub builds each one with both Visual Studio and MinGW, so the code has to compile with
-both. Describe what you changed and how you tested it.
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](.github/CONTRIBUTING.md) has what you need to know
+before you change something. Report security problems [in private](.github/SECURITY.md).
 
 - [docs/development.md](docs/development.md) explains debugging, crash logs, the tests, and what to do after a game update.
 - [tools/devtest](tools/devtest/README.md) runs a host and a client on one PC, without a second Steam account.

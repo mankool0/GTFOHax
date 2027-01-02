@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea for something new, or for making something better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the mod do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: When would you use it?
+      description: If the mod already does something similar, say what's missing.
