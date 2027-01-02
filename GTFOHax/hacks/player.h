@@ -14,6 +14,7 @@ namespace Player
     extern KeyBindToggle instantScanToggleKey;
     extern KeyBindToggle soloScanToggleKey;
     extern KeyBindToggle autoScanToggleKey;
+    extern KeyBindToggle showCodesToggleKey;
     extern KeyBindToggle fullAutoToggleKey;
     extern KeyBindToggle instantMeleeChargeToggleKey;
     extern KeyBindToggle noRecoilToggleKey;

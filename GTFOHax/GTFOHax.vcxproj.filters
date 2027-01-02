@@ -88,6 +88,9 @@
     <ClCompile Include="hacks\rooms.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\codes.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="hacks\loading.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
@@ -235,6 +238,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\rooms.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\codes.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\loading.h">

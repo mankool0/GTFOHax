@@ -187,6 +187,7 @@ void RenderTabPlayer()
     ToggleRow("player_instant_scan", Player::instantScanToggleKey, ROW_HOST | ROW_HELP);
     ToggleRow("player_solo_scan", Player::soloScanToggleKey, ROW_HOST | ROW_HELP);
     ToggleRow("player_auto_scan", Player::autoScanToggleKey, ROW_HOST | ROW_HELP);
+    ToggleRow("player_show_codes", Player::showCodesToggleKey, ROW_HELP);
     ToggleRow("player_full_auto", Player::fullAutoToggleKey);
     ToggleRow("player_instant_melee_charge", Player::instantMeleeChargeToggleKey, ROW_HELP);
     ToggleRow("player_no_recoil", Player::noRecoilToggleKey);
