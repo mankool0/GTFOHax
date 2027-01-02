@@ -1,215 +1,144 @@
-# Build Instructions
+# GTFOHax
 
-## Prerequisites
-1. Install [git](https://git-scm.com) and make sure Git from the command line is enabled.
+A mod menu for [GTFO](https://store.steampowered.com/app/493520/GTFO/) with an ESP, an aimbot, and many options for
+your player, weapons and the level. It's a DLL that you load into the running game, on Windows or on Linux with Proton.
 
-2. Clone this repo with submodules:
-   ```bash
-   git clone --recurse-submodules -j8 https://github.com/mankool0/GTFOHax.git
-   ```
+![The menu in a level, with the ESP showing two enemies and Full Bright turned on](docs/screenshot.jpg)
 
-   If you have errors due to repo size, clone with depth 1:
-   ```bash
-   git clone --depth=1 --recurse-submodules -j8 https://github.com/mankool0/GTFOHax.git
-   ```
+## Features
 
-## Build With CMake (Linux/MinGW)
+The menu has a tab for each of these. You can set hotkeys for many options, and a `(?)` next to an option explains it.
 
-### Prerequisites
-- CMake 3.31+
-- MinGW-w64 cross-compiler
-- MinGW-w64 FreeType library
-- pkg-config
+- **Player**
+  - Godmode, infinite ammo, self revive, and buttons that give you health, ammo or disinfection
+  - No recoil, no spread, full auto, and no glue gun cooldown
+  - Movement speed, instant hacking, no fog, no view shake, and full brightness
+  - Instant, solo and automatic scans *(host)*
+  - Damage multipliers for enemies, turrets, you and your team *(host)*
+- **ESP**
+  - Enemies with boxes, skeletons, health, names and distance, with separate settings for visible ones
+  - Items, resources, objectives, terminals and more, each with its own color and distance
+- **Aimbot**
+  - Moves your view, redirects your shots (Silent Aim), or fires them from right next to the target (Magic Bullet)
+  - Target priority, aim FOV, and a marker that shows where the shot will hit
+- **Misc**
+  - Skipping the menu animations, and faster level loading
+  - Enemy spawning
+  - Menu colors and size, in English or Chinese
+- **Config**
+  - Multiple saves, and a hotkey to switch between them
 
-**Fedora/RHEL:**
+Options marked *(host)* only work if you host the lobby. The menu marks them too. Godmode only protects you from
+infection if you aren't the host.
+
+## Usage
+
+There are no downloads, so [build the mod](#building) first. Then start GTFO and run the injector. The DLL is
+included in it, so you don't need any other file.
+
+**Windows:** run `x64\Release\GTFOHax-Injector-v{version}.exe`. If the injection fails, run it as administrator.
+
+**Linux:** install [protontricks](https://github.com/Matoking/protontricks), then run this in the repository:
+
 ```bash
-sudo dnf install cmake mingw64-gcc-c++ mingw64-freetype-static mingw64-libpng-static mingw64-zlib-static mingw64-bzip2-static
+protontricks-launch --no-bwrap --appid 493520 build/injector.exe
 ```
 
-**Debian/Ubuntu:**
-> **Note:** Debian/Ubuntu do not provide pre-built MinGW-w64 libraries for FreeType, libpng, or bzip2. You will need to either disable FreeType support or build the libraries manually from source.
+The menu is open once the mod is loaded.
+
+| Key | What it does |
+|---|---|
+| Insert | Opens and closes the menu |
+| Delete | Unloads the mod |
+
+You can change both in the Misc tab.
+
+The mod keeps its files in the game's folder:
+
+- `GTFOHax.json` has the settings. Other saves are in `GTFOHax-saves`.
+- `GTFOHax-shared.json` has what all saves share, such as the menu's keys, language and style.
+- `GTFOHax.log` is the log. Include it if you [report a problem](https://github.com/mankool0/GTFOHax/issues).
+
+## Building
+
+Clone the repository with its submodule:
 
 ```bash
-# Install base toolchain (libraries need additional setup - see note above)
-sudo apt install cmake g++-mingw-w64-x86-64 libz-mingw-w64-dev pkg-config
+git clone --recurse-submodules https://github.com/mankool0/GTFOHax.git
+cd GTFOHax
 ```
 
-**Arch Linux:**
-> **Note:** MinGW-w64 library packages are in the AUR (Arch User Repository), not official repos. You'll need an AUR helper like `yay` or `paru`.
+If that fails because of the size, add `--depth=1`. After you pull changes later, run `git submodule update --init`.
 
-```bash
-# Install from official repos
-sudo pacman -S cmake mingw-w64-gcc
+### Windows
 
-# Install from AUR (requires AUR helper like yay)
-yay -S mingw-w64-freetype2 mingw-w64-libpng mingw-w64-bzip2 mingw-w64-zlib
+You need:
+
+- [Visual Studio 2026](https://visualstudio.microsoft.com/) with the "Desktop development with C++" workload.
+- [vcpkg](https://github.com/microsoft/vcpkg), set up like this in a folder of your choice:
+
+  ```cmd
+  git clone https://github.com/microsoft/vcpkg.git
+  vcpkg\bootstrap-vcpkg.bat
+  vcpkg\vcpkg integrate install
+  ```
+
+  If the build stops with an error about a missing baseline, see
+  [issue #4](https://github.com/mankool0/GTFOHax/issues/4) for what to add to `vcpkg.json`.
+
+Then open `GTFOHax.sln`, select the Release configuration, and choose Build > Build Solution. Or build it in the
+Developer Command Prompt for Visual Studio:
+
+```cmd
+msbuild GTFOHax.sln /p:Configuration=Release
 ```
 
-### Build
-```bash
-# Configure (Debug)
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
+The results are in `x64\Release`:
 
-# Configure (Release)
+- `GTFOHax-Injector-v{version}.exe`, the injector with the DLL in it
+- `GTFOHax-v{version}.dll`, for other injectors
+
+### Linux
+
+You need CMake 3.31 or newer and the MinGW-w64 compiler:
+
+```bash
+# Fedora
+sudo dnf install git cmake make mingw64-gcc-c++
+
+# Debian 13, Ubuntu 26.04 or newer
+sudo apt install git cmake make g++-mingw-w64-x86-64
+
+# Arch Linux
+sudo pacman -S git cmake make mingw-w64-gcc
+```
+
+Older versions of Debian and Ubuntu have the compiler, but their CMake is too old. Get a newer one from
+[cmake.org](https://cmake.org/download/).
+
+```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
-
-# Build
 cmake --build build -j$(nproc)
 ```
 
-Output locations:
-- **Debug**: `build/GTFOHax.dll`
-- **Release**: `build/GTFOHax-v{version}.dll`
+The results are in `build`:
+
+- `injector.exe`, the injector with the DLL in it
+- `GTFOHax-v{version}.dll`, for other injectors
 
 To build with Microsoft's compiler on Linux, see [tools/msvc](tools/msvc/README.md).
 
-## Build With Visual Studio (Windows)
+## Contributing
 
-### Prerequisites
-1. [Visual Studio 2026](https://visualstudio.microsoft.com/) with "Desktop development with C++" workload
-2. [vcpkg](https://vcpkg.io/en/getting-started.html) - Follow steps 1-2 to clone and bootstrap, then run: `vcpkg integrate install`
+Pull requests are welcome. GitHub builds each one with both Visual Studio and MinGW, so the code has to compile with
+both. Describe what you changed and how you tested it.
 
-### Build With MSBuild CLI
+- [docs/development.md](docs/development.md) explains debugging, crash logs, the tests, and what to do after a game update.
+- [tools/devtest](tools/devtest/README.md) runs a host and a client on one PC, without a second Steam account.
 
-1. Open Visual Studio Developer Command Prompt:
-   ```cmd
-   %comspec% /k "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat"
-   ```
+## License
 
-2. Build:
-   ```cmd
-   cd GTFOHax
-   msbuild GTFOHax.sln /P:Configuration=Release
-   ```
-
-3. Output: `x64\Release\GTFOHax.dll`
-
-### Build With Visual Studio GUI
-
-1. Open `GTFOHax.sln`
-2. Set configuration to Release
-3. Build -> Build Solution
-4. Output: `x64\Release\GTFOHax.dll`
-
-**Note:** If this is your first time building and you see "Error applying a patch" in PreBuildEvent or build output, try to manually apply the failed git patch. If it's already been applied this error can be ignored.
-
-# Debugging (Linux with Steam/Proton)
-
-## Prerequisites
-- GDB debugger
-- protontricks (for Wine integration)
-- Python 3
-
-**Fedora:**
-```bash
-sudo dnf install gdb python3 protontricks
-```
-
-**Debian/Ubuntu:**
-```bash
-sudo apt install gdb python3 protontricks
-```
-
-**Arch Linux:**
-```bash
-sudo pacman -S gdb python protontricks
-```
-
-## Debugging Workflow
-
-### 1. Build with Debug Symbols
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j$(nproc)
-```
-
-This builds both `GTFOHax.dll` and `injector.exe` with full debug information.
-
-### 2. Using the Injector
-
-The injector tool loads your DLL into the running GTFO process:
-
-```bash
-# Launch GTFO first, then inject the DLL
-cd build
-protontricks-launch --no-bwrap --appid 493520 ./injector.exe GTFO.exe ./GTFOHax.dll
-```
-
-Default behavior (if no arguments provided):
-- Process: `GTFO.exe`
-- DLL: `GTFOHax.dll` in the same directory as injector
-
-### 3. VSCode Debugging
-
-This project includes VSCode tasks and launch configurations for streamlined debugging.
-
-**Available Tasks** (Terminal -> Run Task):
-- `Build All` - Builds DLL and injector
-- `Build DLL Only` - Builds just the DLL
-- `Build Injector Only` - Builds just the injector
-- `Wait for GTFO Process` - Waits for GTFO to launch
-- `Inject DLL` - Automatically builds, waits for GTFO, and injects
-
-**Debugging Steps:**
-1. Launch GTFO through Steam
-2. Run task: `Inject DLL` (Ctrl+Shift+B or Terminal -> Run Task)
-3. Use Debug panel: `Attach to GTFO` configuration
-4. Pick the `GTFO.exe` process when prompted
-5. GDB will automatically load DLL symbols via [scripts/gdb_load_symbols.py](scripts/gdb_load_symbols.py)
-
-The symbol loader automatically:
-- Finds GTFOHax.dll in process memory
-- Calculates runtime addresses for all sections
-- Loads symbols with correct relocation
-- Enables source-level debugging with breakpoints
-
-### 4. Crash Analysis
-
-If GTFO crashes, analyze the crash log to map addresses to source code:
-
-```bash
-# Auto-detect latest crash log
-python3 scripts/process_crash_stack.py
-
-# Or specify a log file
-python3 scripts/process_crash_stack.py /path/to/crash.log --dll build/GTFOHax.dll
-```
-
-The script will:
-- Extract crash addresses from the log
-- Map addresses to source files and line numbers
-- Display source code context around the crash
-- Show disassembly with the crash location highlighted
-- Identify the nearest function symbol
-
-### 5. Manual GDB Debugging
-
-For advanced debugging without VSCode:
-
-```bash
-# Attach to running process
-gdb -p $(pgrep GTFO.exe)
-
-# Load symbols manually
-(gdb) source scripts/gdb_load_symbols.py
-(gdb) load-symbols build/GTFOHax.dll
-
-# Set breakpoints
-(gdb) break hooks.cpp:123
-(gdb) continue
-```
-
-# Updating
-
-1. Build Il2CppInspector from [mankool0/Il2CppInspector](https://github.com/mankool0/Il2CppInspector) (includes necessary patches) or use the [upstream version](https://github.com/djkaty/Il2CppInspector) with [these changes](https://github.com/djkaty/Il2CppInspector/issues/193).
-
-2. Generate C++ scaffolding projects for both compilers:
-   - Create a project targeting **GCC** and place files in `GTFOHax/appdata/gcc/`
-   - Create a project targeting **MSVC** and place files in `GTFOHax/appdata/msvc/`
-
-   The build system automatically selects the correct files based on the compiler being used.
-
-3. Fix any errors that might show up if game functions changed.
-
-# Contributing
-Make a PR
+[GPL-3.0](LICENSE.md). The mod uses [Dear ImGui](https://github.com/ocornut/imgui),
+[kiero](https://github.com/Rebzzel/kiero), [MinHook](https://github.com/TsudaKageyu/minhook),
+[JSON for Modern C++](https://github.com/nlohmann/json) and code generated by
+[Il2CppInspector](https://github.com/djkaty/Il2CppInspector).
