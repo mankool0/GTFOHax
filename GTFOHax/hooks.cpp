@@ -11,6 +11,7 @@
 #include "hacks/loading.h"
 #include "hacks/fullbright.h"
 #include "hacks/codes.h"
+#include "hacks/freecam.h"
 
 #include <utility>
 #include <vector>
@@ -1050,6 +1051,9 @@ void Hooks::InitHooks()
     HOOKATTACH(LocalPlayerAgent_LateUpdate);
     HOOKATTACH(FPSCamera_OnPreCull);
     HOOKATTACH(FPSCamera_UpdateLocalPos);
+    HOOKATTACH(FPSCamera_Update);
+    HOOKATTACH(PlayerLocomotion_CrouchInput);
+    HOOKATTACH(SyringeFirstPerson_Update);
 
     HOOKATTACH(Dam_EnemyDamageBase_ProcessReceivedDamage);
     HOOKATTACH(ArchetypeDataBlock_GetSentryDamage);
@@ -1959,6 +1963,7 @@ void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, 
     // Don't hold the lock while the game runs: it syncs with the render thread, which may be waiting for it.
     if (nextState != app::eGameStateName__Enum::InLevel)
     {
+        FreeCam::Stop();
         std::unique_lock<std::shared_mutex> levelLock(G::levelMtx);
         G::inLevel = false;
         G::mainCamera = NULL;
@@ -2141,7 +2146,7 @@ static void CaptureCamera()
 void Hooks::hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_OnPreCull"]);
-    fpOFunc(__this, method);
+    FreeCam::Render(__this, fpOFunc, method);
 
     // The game moves the camera in here, right before rendering. Any earlier and the ESP is drawn with the
     // previous frame's camera, so it trails behind when turning.
@@ -2152,6 +2157,30 @@ void Hooks::hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method)
         CaptureCamera();
         s_cameraCaptured = true;
     }
+}
+
+void Hooks::hkFPSCamera_Update(app::FPSCamera* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_Update"]);
+    FreeCam::Update(__this, fpOFunc, method);
+}
+
+// Without controls, a player who holds the key to crouch would stand up
+bool Hooks::hkPlayerLocomotion_CrouchInput(app::PlayerAgent* owner, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::PlayerAgent*, MethodInfo*)>(hooks["PlayerLocomotion_CrouchInput"]);
+    if (FreeCam::IsFlying() && owner == G::localPlayer)
+        return owner->fields.Locomotion->fields.m_currentStateEnum == app::PlayerLocomotion_PLOC_State__Enum::Crouch;
+    return fpOFunc(owner, method);
+}
+
+// The only item that is used even if the player has no controls
+void Hooks::hkSyringeFirstPerson_Update(app::SyringeFirstPerson* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::SyringeFirstPerson*, MethodInfo*)>(hooks["SyringeFirstPerson_Update"]);
+    if (FreeCam::IsFlying())
+        return app::ItemEquippable_Update(reinterpret_cast<app::ItemEquippable*>(__this), NULL);
+    fpOFunc(__this, method);
 }
 
 void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo* method)
@@ -2427,6 +2456,7 @@ void Hooks::hkFPSCamera_OnPostRender(app::FPSCamera* __this, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_OnPostRender"]);
     fpOFunc(__this, method);
+    FreeCam::AfterRender(__this);
     FullBright::AfterRender(__this->fields._PrelitVolume_k__BackingField);
 }
 

@@ -100,6 +100,7 @@ These are for the other features. Distances are in metres, positions are the gam
   something arrives on the other PC. `press` is when the last `hold` or `tap` started.
 - `shake KIND` shakes the view like `damage`, `melee`, `level` (explosions and rooms), `elevator` or `cough` do, and
   prints how far that moved and turned the camera. Stand still for it, and compare it with `none`.
+- `camera` prints where the picture is drawn from and how many objects are shown, and where all players stand and look.
 - `melee SECONDS [STAMINA]` attacks with the melee weapon in hand (`gear 10 N`, then `wield 10`) and holds the button that
   long. Prints when the weapon changed its state, how strong a charged attack was when it was let go (`power`, 1 is full),
   and when and how often the blinks and sounds for "charged" and "about to swing" came. `MELEE` lines tell what was hit

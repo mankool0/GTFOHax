@@ -1,6 +1,7 @@
 #include "player.h"
 #include "globals.h"
 #include "config/config.h"
+#include "freecam.h"
 
 #include <iostream>
 
@@ -70,6 +71,7 @@ namespace Player
         Config::HandleToggle(noFogToggleKey, "player_no_fog");
         Config::HandleToggle(fullBrightToggleKey, "player_full_bright");
         Config::HandleToggle(speedModToggleKey, "player_speed_modifier");
+        FreeCam::UpdateInput();
         Config::HandleToggle(forceWeakspotToggleKey, "player_force_weakspot");
         Config::HandleToggle(outgoingDamageToggleKey, "player_damage_enemy");
         Config::HandleToggle(localDamageToggleKey, "player_damage_received_self");

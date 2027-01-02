@@ -3,6 +3,7 @@
 #include "hacks/aimbot.h"
 #include "hacks/enemy.h"
 #include "hacks/esp.h"
+#include "hacks/freecam.h"
 #include "i18n/i18n.h"
 #include "utils/math.h"
 #include <helpers.h>
@@ -750,7 +751,7 @@ namespace
 
     void RenderAimbotESP()
     {
-        if (Aimbot::settings.renderFOV && G::cameraFov > 1.0f && G::cameraAspect > 0.1f)
+        if (Aimbot::settings.renderFOV && !FreeCam::IsFlying() && G::cameraFov > 1.0f && G::cameraAspect > 0.1f)
         {
             float vertFOV = G::cameraFov;
             float vFOVRad = (float)ANG_RAD(vertFOV);

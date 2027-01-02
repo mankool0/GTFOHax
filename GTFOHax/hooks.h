@@ -62,6 +62,9 @@ namespace Hooks
     void hkPreLitVolume_CollectCommands(app::PreLitVolume* __this, app::CommandBuffer* cmd, MethodInfo* method);
     void hkFPSCamera_OnPostRender(app::FPSCamera* __this, MethodInfo* method);
     void hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method);
+    void hkFPSCamera_Update(app::FPSCamera* __this, MethodInfo* method);
+    bool hkPlayerLocomotion_CrouchInput(app::PlayerAgent* owner, MethodInfo* method);
+    void hkSyringeFirstPerson_Update(app::SyringeFirstPerson* __this, MethodInfo* method);
     bool hkDam_EnemyDamageBase_ProcessReceivedDamage(app::Dam_EnemyDamageBase* __this, float damage, app::Agent* damageSource,
         app::Vector3 position, app::Vector3 direction, app::ES_HitreactType__Enum hitreact, bool tryForceHitreact, int32_t limbID,
         float staggerDamageMulti, app::DamageNoiseLevel__Enum damageNoiseLevel,

@@ -569,6 +569,33 @@ namespace
                 Event("gear " + std::to_string(slot) + " " + std::to_string(i) + " " + Str(gear->vector[i]->fields._PublicGearName_k__BackingField));
     }
 
+    // ---- Camera
+
+    // Where the last picture was drawn from, and what the players do meanwhile, as this game sees them
+    void CameraInfo(app::LocalPlayerAgent* player)
+    {
+        const auto* view = (*app::C_Camera__TypeInfo)->static_fields;
+        const auto* shown = app::C_CullingManager_GetCurrentlyShown(nullptr);
+        const auto isVisible = [](void* layer) { return std::to_string(layer && app::GuiLayer_IsVisible(static_cast<app::GuiLayer*>(layer), nullptr)); };
+        Event("camera at " + ToText(view->Position) + " looks " + ToText(view->Forward)
+            + " shown=" + std::to_string(shown ? shown->fields._size : -1)
+            + " controls=" + std::to_string(static_cast<int>(player->fields._InputFilter_k__BackingField))
+            + " focus=" + std::to_string(static_cast<int>(app::FocusStateManager_get_CurrentState(nullptr)))
+            + " hud=" + isVisible(app::GuiManager_get_PlayerLayer(nullptr)) + isVisible(app::GuiManager_get_CrosshairLayer(nullptr))
+            + isVisible(app::GuiManager_get_NavMarkerLayer(nullptr)) + isVisible(app::GuiManager_get_InteractionLayer(nullptr)));
+        auto* players = (*app::PlayerManager_2__TypeInfo)->static_fields->PlayerAgentsInLevel;
+        for (int i = 0; players && i < players->fields._size; i++)
+        {
+            auto* agent = players->fields._items->vector[i];
+            if (!agent)
+                continue;
+            Event(std::string(reinterpret_cast<void*>(agent) == player ? "  me" : "  other")
+                + " at " + ToText(agent->fields._.m_position) + " looks " + ToText(agent->fields._.TargetLookDir)
+                + " state=" + std::to_string(static_cast<int>(agent->fields.Locomotion->fields.m_currentStateEnum))
+                + " item=" + ClassName(agent->fields.Inventory->fields.m_wieldedItem));
+        }
+    }
+
     // ---- Scans
 
     void ListScans(app::LocalPlayerAgent* player)
@@ -1265,7 +1292,7 @@ namespace
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
             "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "killall", "types",
-            "shake", "drama", "tap", "interactions", "watch" };
+            "shake", "camera", "drama", "tap", "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -1402,6 +1429,8 @@ namespace
             SkipReactorWait();
         else if (op == "types")
             ListEnemyTypes();
+        else if (op == "camera")
+            CameraInfo(player);
         else if (op == "shake")
         {
             std::string kind;

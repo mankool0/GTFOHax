@@ -5,6 +5,7 @@
 #include "hacks/enemy.h"
 #include "hacks/aimbot.h"
 #include "hacks/loading.h"
+#include "hacks/freecam.h"
 #include "config/config.h"
 #include "ui.h"
 #include "menu_style.h"
@@ -202,6 +203,11 @@ void RenderTabPlayer()
         ImGui::SliderFloat(I18N::T("player_speed_multiplier"), &Player::speedMulti, 1.0f, 10.0f, "%.2fx");
         ImGui::Unindent();
     }
+
+    ToggleRow("player_free_camera", FreeCam::toggleKey, ROW_HELP);
+    ImGui::Indent();
+    ImGui::SliderFloat(I18N::T("player_free_camera_speed"), &FreeCam::speed, 1.0f, 50.0f, "%.0f m/s");
+    ImGui::Unindent();
 
     ToggleRow("player_full_bright", Player::fullBrightToggleKey, ROW_HELP);
     if (Player::fullBrightToggleKey.toggledOn)

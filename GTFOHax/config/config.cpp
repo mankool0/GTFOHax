@@ -7,6 +7,7 @@
 #include "player.h"
 #include "aimbot.h"
 #include "loading.h"
+#include "freecam.h"
 #include "helpers.h"
 #include "savefile.h"
 #include "i18n/i18n.h"
@@ -328,6 +329,8 @@ namespace
         v("FullBrightToggleKey", Player::fullBrightToggleKey);
         v("SpeedModToggleKey", Player::speedModToggleKey);
         v("SpeedMulti", Player::speedMulti);
+        v("FreeCamKey", static_cast<KeyBind&>(FreeCam::toggleKey)); // never saved as on
+        v("FreeCamSpeed", FreeCam::speed);
         v("FullBrightIntensity", Player::fullBrightIntensity);
         v("FullBrightColor", Player::fullBrightColor);
         v("OutgoingDamageToggleKey", Player::outgoingDamageToggleKey);
