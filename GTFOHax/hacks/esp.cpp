@@ -26,6 +26,7 @@ namespace ESP
     std::vector<WorldHSUItem> worldHSUItems;
 
     std::vector<WorldBulkheadDC> worldBulkheadDCs;
+    std::vector<WorldSecurityDoor> worldSecurityDoors;
     std::vector<WorldTerminalItem> worldTerminals;
 
     void Init()
@@ -44,7 +45,7 @@ namespace ESP
     {
         for (const char* code : { "BULKHEAD_KEY", "KEYCARD", "HSU", "Personnel ID", "Partial Decoder", "Cryo Hardcase", "Power Cell", "Cargo Crate",
                  "Cargo Crate High Security", "Collection Case", "DATA_CUBE", "DATA SPHERE", "Hard drive", "Micro Drive", "GLP Hormone", "OSIP Hormone",
-                 "Plant Sample", "NEONATE_HSU", "IMPRINTED NEONATE HSU", "MATTER_WAVE_PROJECTOR", "Bulkhead" })
+                 "Plant Sample", "NEONATE_HSU", "IMPRINTED NEONATE HSU", "MATTER_WAVE_PROJECTOR", "Bulkhead", "Security Door" })
             if (itemCode == code)
                 return true;
         return false;

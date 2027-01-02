@@ -249,6 +249,17 @@ namespace
             for (const auto& item : ESP::worldBulkheadDCs)
                 AddObject(entries, item.bulkheadDC, settings, item.position, item.distance, [&] { return il2cppi_to_string(item.bulkheadDC->fields.m_itemKey); });
         }
+        {
+            std::lock_guard lock(G::worldSecurityDoorMtx);
+            const ESP::WorldESPItem& settings = *ESP::espItemsMap["Security Door"];
+            for (const auto& item : ESP::worldSecurityDoors)
+            {
+                if (item.isOpen())
+                    continue;
+                if (Entry* entry = AddObject(entries, item.door, settings, item.position, item.distance, [&] { return item.name; }))
+                    entry->note = item.need;
+            }
+        }
     }
 
     // ---- Enemies

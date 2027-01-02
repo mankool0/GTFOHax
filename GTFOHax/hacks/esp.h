@@ -1,6 +1,7 @@
 #pragma once
 #include "InputUtil.h"
 #include "globals.h"
+#include "i18n/i18n.h"
 #include <map>
 
 namespace ESP
@@ -43,6 +44,7 @@ namespace ESP
         { "Personnel ID", "Personnel ID" },
         { "Plant Sample", "Plant Sample" },
         { "Power Cell", "Power Cell" },
+        { "Security Door", "Security Door" },
         { "Terminal", "Terminal" },
         { "Tool Refill Pack", "Tool Refill Pack" },
     };
@@ -335,6 +337,54 @@ namespace ESP
         }
     };
 
+    // The texts are only made again when one of the values in State changes
+    struct WorldSecurityDoor
+    {
+        struct State
+        {
+            app::eDoorStatus__Enum status = app::eDoorStatus__Enum::None;
+            const void* key = nullptr;
+            const void* generator = nullptr;
+            const void* bulkheadDC = nullptr;
+            const void* puzzle = nullptr;
+            bool puzzleSolved = false;
+            bool checkpoint = false;
+            bool enemiesBehind = false;
+            I18N::Language language = I18N::Language::English;
+
+            bool operator==(const State&) const = default;
+        };
+
+        app::LG_SecurityDoor* door;
+        app::Vector3 position{};
+        float distance = -1.0f;
+        State state;
+        std::string name; // where it leads
+        std::string need; // what it takes to open it
+
+        WorldSecurityDoor(app::LG_SecurityDoor* door)
+        {
+            this->door = door;
+        }
+
+        void update();
+
+        bool alive() const
+        {
+            return IsUnityObjectAlive(door) && door->fields.m_locks;
+        }
+
+        bool isOpen() const
+        {
+            return state.status == app::eDoorStatus__Enum::Open || state.status == app::eDoorStatus__Enum::Destroyed;
+        }
+
+        bool operator>(const WorldSecurityDoor& rhs) const
+        {
+            return this->distance > rhs.distance;
+        }
+    };
+
     // Something that is shown of an enemy
     struct EnemyPart
     {
@@ -421,6 +471,7 @@ namespace ESP
     extern std::vector<WorldHSUItem> worldHSUItems;
 
     extern std::vector<WorldBulkheadDC> worldBulkheadDCs;
+    extern std::vector<WorldSecurityDoor> worldSecurityDoors;
     extern std::vector<WorldTerminalItem> worldTerminals;
 
     void Init();

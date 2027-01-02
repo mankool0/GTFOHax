@@ -1037,6 +1037,7 @@ void Hooks::InitHooks()
     HOOKATTACH(ResourcePackPickup_Setup);
     HOOKATTACH(LG_HSU_Setup);
     HOOKATTACH(LG_BulkheadDoorController_Core_Setup);
+    HOOKATTACH(LG_SecurityDoor_Setup);
     HOOKATTACH(LG_ComputerTerminal_Setup);
 
     HOOKATTACH(GameStateManager_ChangeState);
@@ -1821,6 +1822,7 @@ static void AddWorldObject(app::GenericSmallPickupItem_Core* object) { AddWorldO
 static void AddWorldObject(app::ResourcePackPickup* object) { AddWorldObject(ESP::worldResourcePacks, G::worldResourcePackMtx, &ESP::WorldResourceItem::resourceItem, object); }
 static void AddWorldObject(app::LG_HSU* object) { AddWorldObject(ESP::worldHSUItems, G::worldHSUMtx, &ESP::WorldHSUItem::hsuItem, object); }
 static void AddWorldObject(app::LG_BulkheadDoorController_Core* object) { AddWorldObject(ESP::worldBulkheadDCs, G::worldBulkheadMtx, &ESP::WorldBulkheadDC::bulkheadDC, object); }
+static void AddWorldObject(app::LG_SecurityDoor* object) { AddWorldObject(ESP::worldSecurityDoors, G::worldSecurityDoorMtx, &ESP::WorldSecurityDoor::door, object); }
 static void AddWorldObject(app::LG_ComputerTerminal* object) { AddWorldObject(ESP::worldTerminals, G::worldTerminalsMtx, &ESP::WorldTerminalItem::terminalItem, object); }
 
 // The *_Setup hooks see all objects while the level is built. If the mod is loaded later than that, they have to be
@@ -1857,6 +1859,7 @@ static void AddAllExistingObjects()
     AddExistingObjects<app::ResourcePackPickup>("Gear", "ResourcePackPickup");
     AddExistingObjects<app::LG_HSU>("", "LG_HSU");
     AddExistingObjects<app::LG_BulkheadDoorController_Core>("LevelGeneration", "LG_BulkheadDoorController_Core");
+    AddExistingObjects<app::LG_SecurityDoor>("LevelGeneration", "LG_SecurityDoor");
     AddExistingObjects<app::LG_ComputerTerminal>("LevelGeneration", "LG_ComputerTerminal");
 }
 
@@ -1926,6 +1929,14 @@ void Hooks::hkLG_BulkheadDoorController_Core_Setup(app::LG_BulkheadDoorControlle
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::LG_BulkheadDoorController_Core*, MethodInfo*)>(hooks["LG_BulkheadDoorController_Core_Setup"]);
     fpOFunc(__this, method);
+
+    AddWorldObject(__this);
+}
+
+void Hooks::hkLG_SecurityDoor_Setup(app::LG_SecurityDoor* __this, app::LG_Gate* gate, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::LG_SecurityDoor*, app::LG_Gate*, MethodInfo*)>(hooks["LG_SecurityDoor_Setup"]);
+    fpOFunc(__this, gate, method);
 
     AddWorldObject(__this);
 }
@@ -2006,6 +2017,10 @@ void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, 
         G::worldBulkheadMtx.lock();
         ESP::worldBulkheadDCs.clear();
         G::worldBulkheadMtx.unlock();
+
+        G::worldSecurityDoorMtx.lock();
+        ESP::worldSecurityDoors.clear();
+        G::worldSecurityDoorMtx.unlock();
     }
 }
 
@@ -2185,6 +2200,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     RefreshWorldVec(ESP::worldTerminals, G::worldTerminalsMtx);
     RefreshWorldVec(ESP::worldHSUItems, G::worldHSUMtx);
     RefreshWorldVec(ESP::worldBulkheadDCs, G::worldBulkheadMtx);
+    RefreshWorldVec(ESP::worldSecurityDoors, G::worldSecurityDoorMtx);
 
     Codes::Update(Player::showCodesToggleKey.isToggled());
 

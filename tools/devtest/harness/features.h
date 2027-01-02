@@ -633,6 +633,163 @@ namespace
         }
     }
 
+    // ---- Security doors
+
+    std::string OneLine(app::String* text)
+    {
+        std::string line = Str(text);
+        std::replace(line.begin(), line.end(), '\n', '|');
+        return line;
+    }
+
+    std::vector<app::LG_SecurityDoor*> SecurityDoors()
+    {
+        auto doors = FindObjects<app::LG_SecurityDoor>("LevelGeneration", "LG_SecurityDoor");
+        // Always in the same order, and the same in every game
+        std::sort(doors.begin(), doors.end(), [](auto* a, auto* b) {
+            const auto x = PositionOf(a), y = PositionOf(b);
+            return x.x != y.x ? x.x < y.x : x.z < y.z;
+        });
+        return doors;
+    }
+
+    // The state, and everything the game writes at the door
+    void DescribeDoor(app::LocalPlayerAgent* player, app::LG_SecurityDoor* door, size_t index)
+    {
+        const auto& f = door->fields;
+        if (ClassName(f.m_locks) != "LG_SecurityDoor_Locks")
+            return Event("door " + std::to_string(index) + " has other locks: " + ClassName(f.m_locks));
+        const auto& locks = reinterpret_cast<app::LG_SecurityDoor_Locks*>(f.m_locks)->fields;
+        std::string line = "door " + std::to_string(index) + " status=" + std::to_string(static_cast<int>(f._LastStatus_k__BackingField))
+            + "/" + std::to_string(static_cast<int>(locks.m_lastStatus)) + " type=" + std::to_string(static_cast<int>(f.m_securityDoorType));
+        if (auto* to = f._Gate_k__BackingField ? f._Gate_k__BackingField->fields._.m_linksTo : nullptr; to && to->fields.m_zone)
+            line += " to=" + Str(app::LG_Zone_get_AliasName(to->fields.m_zone, nullptr));
+        if (ClassName(f.m_graphics) == "LG_Door_Graphics")
+            if (auto* sign = reinterpret_cast<app::LG_Door_Graphics*>(f.m_graphics)->fields.m_infoSignFwd)
+                line += " sign=" + OneLine(app::TMP_Text_get_text(reinterpret_cast<app::TMP_Text*>(sign), nullptr));
+        if (locks.m_gateKeyItemNeeded)
+            line += " key=" + Str(app::GateKeyItem_get_PublicName(locks.m_gateKeyItemNeeded, nullptr));
+        if (locks.m_powerGeneratorNeeded)
+            line += " generator=" + Str(locks.m_powerGeneratorNeeded->fields.m_itemKey);
+        if (locks.m_bulkheadDCNeeded)
+            line += " controller=" + Str(locks.m_bulkheadDCNeeded->fields.m_itemKey);
+        if (auto* puzzle = locks._ChainedPuzzleToSolve_k__BackingField; puzzle && puzzle->fields._Data_k__BackingField)
+        {
+            const auto& data = puzzle->fields._Data_k__BackingField->fields;
+            line += " puzzle=" + Str(data._PublicAlarmName_k__BackingField) + " alarm=" + std::to_string(data._TriggerAlarmOnActivate_k__BackingField)
+                + " solved=" + std::to_string(app::ChainedPuzzleInstance_get_IsSolved(puzzle, nullptr));
+        }
+        line += " checkpoint=" + std::to_string(f._Gate_k__BackingField && f._Gate_k__BackingField->fields.IsCheckpointDoor);
+        line += " wave=" + std::to_string(locks.m_hasActiveEnemyWave);
+        if (locks.m_intOpenDoor)
+            line += " open=" + OneLine(locks.m_intOpenDoor->fields._InteractionMessage_k__BackingField);
+        if (locks.m_intCustomMessage)
+            line += " message=" + OneLine(locks.m_intCustomMessage->fields.m_message);
+        if (locks.m_gateKeyItemNeeded && locks.m_intUseKeyItem)
+            line += " keytext=" + OneLine(locks.m_intUseKeyItem->fields.m_msgNeedItemBody);
+        const auto pos = PositionOf(door);
+        Event(line + " dist=" + std::to_string(DistanceTo(player, pos)) + " screen=" + ToScreenText(pos) + " at " + ToText(pos));
+    }
+
+    // False if somebody has it
+    bool TakeItem(app::iPickupItemSync* itemSync)
+    {
+        auto* sync = reinterpret_cast<app::LG_PickupItem_Sync*>(itemSync);
+        if (!sync || app::LG_PickupItem_Sync_GetCurrentState(sync, nullptr).status != app::ePickupItemStatus__Enum::PlacedInLevel)
+            return false;
+        app::LG_PickupItem_Sync_AttemptPickupInteraction(sync, app::ePickupItemInteractionType__Enum::Pickup,
+            app::SNet_get_LocalPlayer(nullptr), {}, {}, {}, nullptr, false, false, nullptr);
+        return true;
+    }
+
+    // Takes the key if it still lies somewhere. Only the player who has it can use it.
+    void UseKey(app::LG_SecurityDoor* door, app::GateKeyItem* key)
+    {
+        for (auto* item : FindObjects<app::KeyItemPickup_Core>("", "KeyItemPickup_Core"))
+            if (item->fields.m_keyItem == key && TakeItem(item->fields.m_sync))
+                return Event("door takes " + Str(app::GateKeyItem_get_PublicName(key, nullptr)) + ", use it again");
+        app::LG_SecurityDoor_UseChainedPuzzleOrUnlock(door, app::SNet_get_LocalPlayer(nullptr), nullptr);
+    }
+
+    // Inserts the power cell that this player carries. Without one, it takes the closest one first.
+    void UseGenerator(app::LocalPlayerAgent* player, app::LG_PowerGenerator_Core* generator)
+    {
+        auto* self = app::SNet_get_LocalPlayer(nullptr);
+        auto* carried = app::PlayerBackpackManager_GetLocalItem(app::InventorySlot__Enum::InLevelCarry, nullptr);
+        if (carried && carried->fields._Instance_k__BackingField)
+            return app::LG_PowerGenerator_Core_AttemptPowerCellInsert(generator, self, carried->fields._Instance_k__BackingField, nullptr);
+
+        auto items = FindObjects<app::CarryItemPickup_Core>("", "CarryItemPickup_Core");
+        SortByDistance(player, items);
+        for (auto* item : items)
+        {
+            auto* sync = reinterpret_cast<app::LG_PickupItem_Sync*>(item->fields.m_sync);
+            if (sync && Str(sync->fields.item->fields._PublicName_k__BackingField) == "Power Cell" && TakeItem(item->fields.m_sync))
+                return Event("door takes " + Str(item->fields.m_itemKey) + ", use it again");
+        }
+        Event("door FAILED, there is no power cell");
+    }
+
+    // What the game runs when a player does the next thing that the door needs
+    void UseDoor(app::LocalPlayerAgent* player, app::LG_SecurityDoor* door)
+    {
+        using Status = app::eDoorStatus__Enum;
+        const auto& locks = reinterpret_cast<app::LG_SecurityDoor_Locks*>(door->fields.m_locks)->fields;
+        auto* self = app::SNet_get_LocalPlayer(nullptr);
+        switch (locks.m_lastStatus)
+        {
+        case Status::Closed_LockedWithKeyItem:
+            return UseKey(door, locks.m_gateKeyItemNeeded);
+        case Status::Closed_LockedWithNoKey: // as an event of the level
+            return app::LG_SecurityDoor_UseChainedPuzzleOrUnlock(door, self, nullptr);
+        case Status::Closed_LockedWithPowerGenerator:
+            return UseGenerator(player, locks.m_powerGeneratorNeeded);
+        case Status::Closed_LockedWithBulkheadDC:
+            return app::LG_SecurityDoor_OnBulkheadDCUnlock(door, nullptr);
+        case Status::Closed_LockedWithChainedPuzzle_Alarm:
+        case Status::Closed_LockedWithChainedPuzzle:
+            return app::LG_SecurityDoor__Setup_b__60_4(door, nullptr);
+        case Status::ChainedPuzzleActivated:
+            return app::ChainedPuzzleInstance_AttemptInteract(locks._ChainedPuzzleToSolve_k__BackingField,
+                app::eChainedPuzzleInteraction__Enum::Solve, nullptr);
+        case Status::Opening:
+            return app::ChainedPuzzleInstance_AttemptInteract(door->fields.m_checkpointPuzzle, app::eChainedPuzzleInteraction__Enum::Solve, nullptr);
+        case Status::Closed:
+        case Status::Unlocked:
+            return app::LG_SecurityDoor__Setup_b__60_7(door, true, nullptr);
+        default:
+            return Event("door FAILED, there is nothing to do");
+        }
+    }
+
+    void Door(app::LocalPlayerAgent* player, const std::string& action, size_t index, float distance)
+    {
+        const auto doors = SecurityDoors();
+        if (action == "list")
+        {
+            for (size_t i = 0; i < doors.size(); i++)
+                DescribeDoor(player, doors[i], i);
+            return;
+        }
+        if (index >= doors.size())
+            return Event("door FAILED, there are " + std::to_string(doors.size()));
+        auto* door = doors[index];
+        if (action == "use")
+            UseDoor(player, door);
+        else if (action == "lock")
+            app::LG_SecurityDoor_LockDoorWithNoKey(door, app::SNet_get_LocalPlayer(nullptr), nullptr);
+        else if (action == "goto")
+        {
+            // In front of it. With a negative distance, on the other side.
+            auto* transform = app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(door), nullptr);
+            const auto pos = PositionOf(door), forward = app::Transform_get_forward(transform, nullptr);
+            const float sign = distance < 0 ? -1.0f : 1.0f;
+            Warp(player, { pos.x + forward.x * distance, pos.y + 0.3f, pos.z + forward.z * distance }, { -sign * forward.x, 0, -sign * forward.z });
+        }
+        else
+            DescribeDoor(player, door, index);
+    }
+
     // ---- Hacking
 
     app::HackingTool* WieldedHackingTool(app::LocalPlayerAgent* player)
@@ -1052,7 +1209,7 @@ namespace
             return true;
         }
 
-        static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "hack", "gears",
+        static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
             "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "killall", "types",
             "shake", "drama", "tap", "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
@@ -1124,6 +1281,14 @@ namespace
             size_t index = 0;
             in >> action >> index;
             Puzzle(player, action, index);
+        }
+        else if (op == "door")
+        {
+            std::string action;
+            size_t index = 0;
+            float distance = 5;
+            in >> action >> index >> distance;
+            Door(player, action, index, distance);
         }
         else if (op == "hack")
         {

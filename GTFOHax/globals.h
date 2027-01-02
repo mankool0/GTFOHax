@@ -49,6 +49,7 @@ namespace G {
     extern std::mutex worldTerminalsMtx;
     extern std::mutex worldHSUMtx;
     extern std::mutex worldBulkheadMtx;
+    extern std::mutex worldSecurityDoorMtx;
     extern std::mutex imguiMtx;
     extern std::mutex enemyAimMtx;
 

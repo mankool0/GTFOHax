@@ -55,6 +55,7 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/hacks/enemy.cpp
     ${SRC_DIR}/hacks/player.cpp
     ${SRC_DIR}/hacks/fullbright.cpp
+    ${SRC_DIR}/hacks/security_door.cpp
     ${SRC_DIR}/user/main.cpp
     ${SRC_DIR}/globals.cpp
     ${SRC_DIR}/utils/math.cpp

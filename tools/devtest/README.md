@@ -119,6 +119,9 @@ These are for the other features. Distances are in metres, positions are the gam
   with their ids.
 - `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are. `puzzle finish`
   solves all that are active.
+- `door list|goto|use|lock|info [N]` is for the security doors. `list` prints their state and what the game writes at
+  them, `use` does the next thing the door needs (the key, the power cell, the scan, ...), as if this player did it.
+  `goto N DISTANCE` can be negative, for the other side of the door.
 - `hack goto|start|solve|info|status` goes to the closest lock that can be hacked and plays the minigame. `solve` is
   for when Instant Hack is off.
 - `realterminal on|off` uses the closest terminal, `page N` opens a page of the game's menu (0 closes it) and
