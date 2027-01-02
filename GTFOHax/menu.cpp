@@ -5,6 +5,7 @@
 #include "hacks/enemy.h"
 #include "hacks/aimbot.h"
 #include "hacks/loading.h"
+#include "hacks/terminals.h"
 #include "config/config.h"
 #include "ui.h"
 #include "menu_style.h"
@@ -650,6 +651,14 @@ void RenderTabMisc()
     {
         ImGui::PushID("MenuStyle");
         MenuStyle::RenderSettings();
+        ImGui::PopID();
+        ImGui::Separator();
+    }
+
+    if (ImGui::CollapsingHeader(I18N::T("terminal_remote")))
+    {
+        ImGui::PushID("Terminals");
+        Terminals::RenderMenu();
         ImGui::PopID();
         ImGui::Separator();
     }

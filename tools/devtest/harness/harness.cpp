@@ -477,6 +477,12 @@ namespace
             PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, pos);
         else if (action == "up")
             PostMessageW(window, WM_LBUTTONUP, 0, pos);
+        else if (const int steps = std::atoi(action.c_str()))
+        {
+            POINT screen{ x, y };
+            ClientToScreen(window, &screen);
+            PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(steps * WHEEL_DELTA)), MAKELPARAM(screen.x, screen.y));
+        }
     }
 
     std::string HealthText(const char* name, const app::Dam_SyncedDamageBase__Fields& damage)
@@ -708,6 +714,11 @@ namespace
             const int key = std::strtol(cmd.c_str() + 4, nullptr, 0);
             PostMessageW(GameWindow(), WM_KEYDOWN, key, 1);
             PostMessageW(GameWindow(), WM_KEYUP, key, 0xC0000001);
+        }
+        else if (cmd.rfind("text ", 0) == 0)
+        {
+            for (const char c : cmd.substr(5))
+                PostMessageW(GameWindow(), WM_CHAR, static_cast<unsigned char>(c), 1);
         }
         else if (cmd.rfind("resize ", 0) == 0)
         {
