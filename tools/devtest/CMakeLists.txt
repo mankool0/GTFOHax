@@ -28,8 +28,9 @@ add_custom_command(
     OUTPUT ${API_INC}
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/harness/gen_game_api.py
         ${CMAKE_CURRENT_SOURCE_DIR}/harness/harness.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/harness/features.h ${APPDATA} ${API_INC}
-    DEPENDS harness/harness.cpp harness/features.h harness/gen_game_api.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/harness/features.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/harness/melee.h ${APPDATA} ${API_INC}
+    DEPENDS harness/harness.cpp harness/features.h harness/melee.h harness/gen_game_api.py
 )
 
 add_library(harness SHARED harness/harness.cpp ${API_INC})
