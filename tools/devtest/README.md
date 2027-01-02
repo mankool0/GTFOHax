@@ -46,10 +46,15 @@ it crashes, hangs, or doesn't close when told to. INCONCLUSIVE means the situati
 - `--wipes N` fails the expedition and reloads the checkpoint N times.
 - `--recalls N` restores the level in place N times.
 
+The games skip the intro, the menu and most of the elevator ride. `--waits` keeps them. Either way, the `wait` lines
+show when each of them starts and ends, and how long it took to build the level. With `--seed N`, you get the same level
+every time, except for the enemies. The game logs a checksum of it, so you can tell if a change affects what is built.
+
 The games are silent unless you pass `--sound`. They run in Direct3D 11 unless you pass `--d3d12`.
 
 `send` also takes `key CODE` to press a key (a Windows virtual key code, `0x2D` is Insert), `resize WIDTH HEIGHT`
-to resize the window, and `frametimes SECONDS` to measure frame times without a frame rate cap.
+to resize the window, and `frametimes SECONDS` to measure frame times without a frame rate cap. `win` and `fail` end the
+expedition, `back` then leads to the lobby, and `start` drops into the level again.
 
 ### Combat
 

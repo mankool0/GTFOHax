@@ -6,6 +6,7 @@
 #include "esp.h"
 #include "player.h"
 #include "aimbot.h"
+#include "loading.h"
 #include "helpers.h"
 #include "savefile.h"
 #include "i18n/i18n.h"
@@ -305,6 +306,8 @@ namespace
     {
         v("Watermark", G::watermark);
         v("WatermarkCorner", G::watermarkCorner);
+        v("FastMenus", Loading::fastMenus);
+        v("FastDrop", Loading::fastDrop);
         v("GodmodeToggleKey", Player::godmodeToggleKey);
         v("InfiAmmoToggleKey", Player::infiAmmoToggleKey);
         v("GlueInstantToggleKey", Player::glueInstantToggleKey);

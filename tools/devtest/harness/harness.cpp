@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -44,6 +45,8 @@ namespace
     const int g_players = std::atoi(Env("GTFODEV_PLAYERS", "2").c_str());
     const bool g_autoStart = Env("GTFODEV_AUTOSTART", "1") == "1";
     const bool g_godMode = Env("GTFODEV_GOD", "0") == "1";
+    const bool g_waits = Env("GTFODEV_WAITS", "0") == "1";
+    const int g_seed = std::atoi(Env("GTFODEV_SEED", "0").c_str());
 
     double Now()
     {
@@ -737,12 +740,15 @@ namespace
             // Without a terminal in front of the player, only what the rest of the game sees of it
             app::FocusStateManager_ChangeState(
                 cmd == "terminal on" ? app::eFocusState__Enum::ComputerTerminal : app::eFocusState__Enum::FPS, false, nullptr);
-        else if (cmd == "fail")
+        else if (cmd == "fail" || cmd == "win")
         {
-            // What the master sends when everyone is down
+            // What the master sends when everyone is down, or out
             if (auto* level = CurrentState<app::GS_InLevel>(State::InLevel))
-                app::GS_InLevel_TryEndPlaying(level, 1, nullptr);
+                app::GS_InLevel_TryEndPlaying(level, cmd == "fail" ? 1 : 2, nullptr);
         }
+        else if (cmd == "back")
+            // The button that leads to the lobby on the screen after an expedition. Both screens do the same.
+            app::CM_PageExpeditionFail_c__Setup_b__13_0(nullptr, 0, nullptr);
         else if (cmd == "checkpoint")
         {
             // What a checkpoint door does. Every player has to do it: a reload only tells the clients to
@@ -790,9 +796,9 @@ namespace
         {
             flagsSet = true;
             app::Global_set_ShowStartupScreen(false, nullptr);
-            app::Global_set_SkipIntro(true, nullptr);
+            app::Global_set_SkipIntro(!g_waits, nullptr);
             app::Global_set_AllowFullRundown(true, nullptr);
-            app::Global_set_FastElevator(true, nullptr);
+            app::Global_set_FastElevator(!g_waits, nullptr);
             app::Global_set_StartInGodMode(g_godMode, nullptr);
             if (g_rundown)
                 app::Global_set_RundownIdToLoad(g_rundown, nullptr);
@@ -800,6 +806,135 @@ namespace
         }
         StubLogin();
         EnsureProgression();
+    }
+
+    // ---- What the game makes the player wait for
+
+    void LogChange(const char* name, int value)
+    {
+        static std::map<std::string, int> last;
+        const auto [it, isNew] = last.try_emplace(name, 0);
+        if (it->second == value)
+            return;
+        it->second = value;
+        Event("wait " + std::string(name) + " " + std::to_string(value));
+    }
+
+    app::MainMenuGuiLayer* MainMenu()
+    {
+        auto* type = *app::MainMenuGuiLayer__TypeInfo;
+        return type && type->static_fields ? type->static_fields->Current : nullptr;
+    }
+
+    void TickWaits()
+    {
+        if (auto* menu = MainMenu())
+        {
+            // The copies have never accepted the terms. Nobody does so here either: this only opens the next page.
+            if (g_waits && menu->fields.m_currentPageEnum == app::eCM_MenuPage__Enum::CMP_EULA)
+                app::MainMenuGuiLayer_ChangePage(menu, app::eCM_MenuPage__Enum::CMP_INTRO, false, nullptr);
+
+            LogChange("menu page", static_cast<int>(menu->fields.m_currentPageEnum));
+            if (auto* intro = menu->fields.PageIntro)
+            {
+                LogChange("intro step", static_cast<int>(intro->fields.m_step));
+                auto* start = intro->fields.m_buttonStart;
+                static bool pressed = false;
+                if (g_waits && !pressed && intro->fields.m_step == app::CM_IntroStep__Enum::WaitForInject && start)
+                {
+                    pressed = true;
+                    Event("pressing start");
+                    app::CM_PageIntro_EXT_PressInject(intro, 0, nullptr);
+                }
+            }
+            if (auto* page = menu->fields.PageRundownNew)
+            {
+                LogChange("rundowns shown", page->fields.m_selectionIsRevealed);
+                LogChange("levels appearing", page->fields.m_isRevealing);
+                LogChange("levels shown", page->fields.m_rundownIsRevealed);
+            }
+            if (auto* page = menu->fields.PageExpeditionSuccess)
+                LogChange("leave button after success", page->fields.m_lobbyButtonVisible);
+            if (auto* page = menu->fields.PageExpeditionFail; page && page->fields.m_btnGoToLobby)
+            {
+                auto* button = reinterpret_cast<app::Component_1*>(page->fields.m_btnGoToLobby);
+                LogChange("leave button after failure",
+                    app::GameObject_get_activeInHierarchy(app::Component_1_get_gameObject(button, nullptr), nullptr));
+            }
+        }
+
+        static const auto loadingPriority = reinterpret_cast<int (*)()>(
+            il2cpp_resolve_icall("UnityEngine.Application::get_backgroundLoadingPriority"));
+        LogChange("loading priority", loadingPriority());
+
+        auto* rideType = *app::ElevatorRide__TypeInfo;
+        if (rideType && rideType->static_fields)
+        {
+            LogChange("strapping in", rideType->static_fields->m_isInPrereleaseSequence);
+            if (auto* ride = rideType->static_fields->Current)
+                LogChange("elevator state", static_cast<int>(ride->fields.m_currentState));
+        }
+
+        auto* factoryType = *app::LG_Factory__TypeInfo;
+        auto* factory = factoryType && factoryType->static_fields ? factoryType->static_fields->Current : nullptr;
+        static double buildStart = 0;
+        static int buildFrames = 0;
+        if (factory && factory->fields.m_currentJob)
+        {
+            if (!buildStart)
+                buildStart = Now();
+            buildFrames++;
+        }
+        else if (buildStart)
+        {
+            char text[96];
+            std::snprintf(text, sizeof(text), "wait level built in %.2f s and %d frames", Now() - buildStart, buildFrames);
+            Event(text);
+            buildStart = 0;
+            buildFrames = 0;
+        }
+    }
+
+    // Picks the rundown in the menu, as a player does. True once its levels are there.
+    bool PickRundown()
+    {
+        auto* menu = MainMenu();
+        auto* page = menu ? menu->fields.PageRundownNew : nullptr;
+        if (!page || !page->fields.m_rundownSelections)
+            return false;
+
+        static double pickAt = 0;
+        static bool picked = false;
+        if (!picked)
+        {
+            if (!page->fields.m_selectionIsRevealed)
+                return false;
+            if (!pickAt)
+                pickAt = Now() + 1;
+            if (Now() < pickAt)
+                return false;
+            const std::string key = "Local_" + std::to_string(g_rundown);
+            auto* selections = page->fields.m_rundownSelections;
+            for (int i = 0; i < selections->fields._size; i++)
+            {
+                auto* selection = selections->fields._items->vector[i];
+                if (!selection || Str(selection->fields._RundownKey_k__BackingField) != key)
+                    continue;
+                picked = true;
+                Event("picking rundown " + key);
+                app::CM_RundownSelection_OnBtnPress(selection, nullptr, nullptr);
+                return false;
+            }
+            static bool once = (Event("rundown " + key + " is not in the menu"), true);
+            return false;
+        }
+
+        static double shownSince = 0;
+        if (page->fields.m_isRevealing || !page->fields.m_rundownIsRevealed)
+            shownSince = 0;
+        else if (!shownSince)
+            shownSince = Now();
+        return shownSince && Now() - shownSince > 3; // leaves time for a screenshot
     }
 
     bool g_wasInLobby = false;
@@ -823,7 +958,7 @@ namespace
         if (g_isHost)
         {
             static bool attempted = false;
-            if (attempted || !g_rundown)
+            if (attempted || !g_rundown || (g_waits && !PickRundown()))
                 return;
             attempted = true;
             app::Global_set_RundownIdToLoad(g_rundown, nullptr);
@@ -939,6 +1074,8 @@ namespace
             PollCommands();
         }
 
+        TickWaits();
+
         switch (state)
         {
         case State::Offline: TickOffline(); break;
@@ -949,11 +1086,20 @@ namespace
         }
 
         static bool modLoaded = g_modPath.empty();
-        if (!modLoaded && state >= State::NoLobby)
+        if (!modLoaded && state >= (g_waits ? State::Offline : State::NoLobby))
         {
             modLoaded = true;
             RunCommand("mod");
         }
+    }
+
+    // What is random in a level depends on this, except for the enemies
+    void (*oGetSeeds)(app::ExpeditionInTierData*, int32_t*, int32_t*, MethodInfo*);
+    void hkGetSeeds(app::ExpeditionInTierData* self, int32_t* hostIDSeed, int32_t* sessionSeed, MethodInfo* method)
+    {
+        oGetSeeds(self, hostIDSeed, sessionSeed, method);
+        if (g_seed)
+            *sessionSeed = g_seed;
     }
 
     void (*oUpdate)(app::GameStateManager*, MethodInfo*);
@@ -982,6 +1128,8 @@ namespace
                 reinterpret_cast<void*>(&hkTimerData), reinterpret_cast<void**>(&oTimerData)) == MH_OK
             && MH_CreateHook(reinterpret_cast<void*>(app::Dam_EnemyDamageLimb_BulletDamage),
                 reinterpret_cast<void*>(&hkBulletDamage), reinterpret_cast<void**>(&oBulletDamage)) == MH_OK
+            && MH_CreateHook(reinterpret_cast<void*>(app::ExpeditionInTierData_GetSeeds),
+                reinterpret_cast<void*>(&hkGetSeeds), reinterpret_cast<void**>(&oGetSeeds)) == MH_OK
             && InstallFeatureHooks()
             && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
         Event(ok ? "harness loaded" : "harness FAILED to hook");

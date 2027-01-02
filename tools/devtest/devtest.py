@@ -205,6 +205,8 @@ def launch(role, size, level, args):
         env["GTFODEV_AUTOSTART"] = "0" if args.lobby_only else "1"
         env["GTFODEV_PLAYERS"] = "1" if args.solo else "2"
         env["GTFODEV_GOD"] = "1" if args.god else "0"
+        env["GTFODEV_WAITS"] = "1" if args.waits else "0"
+        env["GTFODEV_SEED"] = str(args.seed)
         if role in args.modded:
             env["GTFODEV_MOD"] = system.game_path(args.dll)
             (game_dir(role) / "GTFOHax.log").unlink(missing_ok=True)
@@ -573,6 +575,10 @@ def main():
     s.add_argument("--lobby-only", action="store_true", help="stop once both are in the lobby")
     s.add_argument("--solo", action="store_true", help="host only")
     s.add_argument("--god", action="store_true", help="players can't die")
+    s.add_argument("--seed", type=int, default=0, metavar="N",
+                   help="build the same level every time, except for the enemies (default: random)")
+    s.add_argument("--waits", action="store_true",
+                   help="keep the intro and the elevator ride, and pick the rundown in the menu, like a player")
     s.add_argument("--headless", action="store_true",
                    help="run the games without a window (Linux with gamescope)")
     s.add_argument("--d3d12", action="store_true", help="run the games in Direct3D 12 instead of 11")
@@ -594,14 +600,14 @@ def main():
     s.add_argument("--timeout", type=int, default=300)
     s = command("send", cmd_send, "send a command to a running game")
     s.add_argument("role", choices=ROLES)
-    s.add_argument("command", choices=("leave", "quit", "close", "eject", "hosttimeout", "start", "fail",
+    s.add_argument("command", choices=("leave", "quit", "close", "eject", "hosttimeout", "start", "fail", "win", "back",
                                         "checkpoint", "reload", "mod", "key", "resize", "frametimes", "scout",
                                         "look", "spawn", "gear", "wield", "fire", "mouse", "marker", "offsets",
                                         "poke", "info", "hurt", "infect", "trace", "chat", "terminal", "hold", "record",
                                         "probe", "gears", "load", "item", "warp", "lookat", "find", "enemies", "killall",
                                         "types", "shake", "puzzle", "scans", "hack", "realterminal", "page", "settingsfield", "keydown", "keyup"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
-                        "fail: fail the expedition; checkpoint: store one (send it to both games); reload: go back to it; "
+                        "fail, win: end the expedition; back: to the lobby after it; checkpoint: store one (send it to both games); reload: go back to it; "
                         "eject: drop out of the level as if the host was lost for good; "
                         "hosttimeout: tell the client its connection to the host timed out; "
                         "start: start the level; mod: load the mod now; "
