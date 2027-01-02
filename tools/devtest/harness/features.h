@@ -1105,6 +1105,71 @@ namespace
             Event("screen | " + Str(reinterpret_cast<app::String*>(buffer->fields._items->vector[i])));
     }
 
+    // What this game knows about a terminal, and the last lines on its screen, whether somebody uses it or not
+    void TerminalInfo(size_t index, int count)
+    {
+        const auto terminals = Terminals();
+        if (index >= terminals.size())
+            return Event("there is no such terminal");
+        auto* terminal = terminals[index];
+        const auto& f = terminal->fields;
+        const auto& c = f.m_command->fields;
+        const auto name = [](app::PlayerAgent* agent) {
+            return agent ? Str(app::SNet_Player_GetName(app::PlayerAgent_get_Owner(agent, nullptr), nullptr)) : "-";
+        };
+        auto* object = app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(terminal), nullptr);
+        const auto* node = app::LG_ComputerTerminal_get_SpawnNode(terminal, nullptr);
+        const std::string zone = node && node->fields.m_zone ? std::to_string(app::LG_Zone_get_Alias(node->fields.m_zone, nullptr)) : "-";
+        Event("terminalinfo " + std::to_string(index) + " " + Str(f._ItemKey_k__BackingField) + " id=" + std::to_string(f.m_syncID) + " zone=" + zone
+            + " state=" + std::to_string(static_cast<int>(f._CurrentStateName_k__BackingField))
+            + " enabled=" + std::to_string(app::Behaviour_get_enabled(reinterpret_cast<app::Behaviour*>(terminal), nullptr))
+            + " active=" + std::to_string(app::GameObject_get_activeInHierarchy(object, nullptr))
+            + " locked=" + std::to_string(f._IsPasswordProtected_k__BackingField)
+            + " usable=" + std::to_string(app::LG_ComputerTerminal_CanInteract(terminal, nullptr))
+            + " here=" + name(f.m_localInteractionSource) + " other=" + name(f.m_syncedInteractionSource)
+            + " waiting=" + std::to_string(c.m_outputQueue->fields._size) + " callback=" + std::to_string(c.OnEndOfQueue != nullptr)
+            + " paused=" + std::to_string(f.m_isWaitingForAnyKeyInLinePause) + " lines=" + std::to_string(c.m_linesSinceCommand)
+            + "/" + std::to_string(c.m_maxLines) + " typed=[" + Str(f.m_currentLine) + "]");
+        std::string commands;
+        const auto* names = c.m_commandsPerString;
+        for (int i = 0; names && i < names->fields.count; i++)
+            commands += " " + Str(names->fields.entries->vector[i].key) + ":" + std::to_string(static_cast<int>(names->fields.entries->vector[i].value));
+        Event("commands" + commands);
+        std::string logs;
+        if (const auto* files = f.m_localLogs)
+            for (int i = 0; i < files->fields.count; i++)
+                logs += " " + Str(files->fields.entries->vector[i].key);
+        Event("logs" + logs);
+        const int size = c.m_screenBuffer->fields._size;
+        for (int i = (std::max)(0, size - count); i < size; i++)
+            Event("line | " + Str(reinterpret_cast<app::String*>(c.m_screenBuffer->fields._items->vector[i])));
+    }
+
+    // The sound of a terminal's ping, which every game plays for itself, and its marker, which the host sends to all
+    void (*oPlayPing)(app::LG_GenericTerminalItem*, MethodInfo*);
+    void hkPlayPing(app::LG_GenericTerminalItem* item, MethodInfo* method)
+    {
+        Event("PING sound of " + Str(item->fields._TerminalItemKey_k__BackingField));
+        oPlayPing(item, method);
+    }
+
+    void (*oMarkerState)(app::SyncedNavMarkerWrapper*, app::pNavMarkerState, app::pNavMarkerState, bool, MethodInfo*);
+    void hkMarkerState(app::SyncedNavMarkerWrapper* marker, app::pNavMarkerState oldState, app::pNavMarkerState newState,
+        bool isDropin, MethodInfo* method)
+    {
+        oMarkerState(marker, oldState, newState, isDropin, method);
+        if (newState.style == app::eNavMarkerStyle__Enum::TerminalPing)
+            Event("PING marker status " + std::to_string(static_cast<int>(newState.status)) + " at " + ToText(newState.worldPos));
+    }
+
+    // The achievements for reading logs throw without PlayFab's title data. The game would then handle the same READ
+    // command again in every frame.
+    void (*oReadAllLogs)(app::Achievement_ReadAllLogs*, app::pLogRead, MethodInfo*);
+    void hkReadAllLogs(app::Achievement_ReadAllLogs*, app::pLogRead, MethodInfo*) {}
+
+    void (*oReadCharacterLogs)(app::Achievement_ReadCharacterLogs*, app::pLogRead, MethodInfo*);
+    void hkReadCharacterLogs(app::Achievement_ReadCharacterLogs*, app::pLogRead, MethodInfo*) {}
+
     // Ends the current part of a reactor's wave early. Only works on the host.
     void SkipReactorWait()
     {
@@ -1265,7 +1330,7 @@ namespace
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
             "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "killall", "types",
-            "shake", "drama", "tap", "interactions", "watch" };
+            "shake", "drama", "tap", "interactions", "watch", "terminalinfo", "terminalstate", "command" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -1380,6 +1445,30 @@ namespace
                 index = -1;
             Terminal(player, action, index);
         }
+        else if (op == "terminalinfo")
+        {
+            size_t index = 0;
+            int count = 0;
+            in >> index >> count;
+            TerminalInfo(index, count);
+        }
+        else if (op == "terminalstate")
+        {
+            size_t index = 0;
+            int state = 0;
+            in >> index >> state;
+            if (const auto terminals = Terminals(); index < terminals.size())
+                app::LG_ComputerTerminal_ChangeState(terminals[index], static_cast<app::TERM_State__Enum>(state), nullptr);
+        }
+        else if (op == "command")
+        {
+            size_t index = 0;
+            std::string text;
+            in >> index;
+            std::getline(in >> std::ws, text);
+            if (const auto terminals = Terminals(); index < terminals.size())
+                app::LG_ComputerTerminalCommandInterpreter_EvaluateInput(terminals[index]->fields.m_command, NewStr(text.c_str()), nullptr);
+        }
         else if (op == "terminals")
         {
             std::string which;
@@ -1463,6 +1552,10 @@ namespace
             && Hook(app::Interact_Timed_TriggerInteractionAction, &hkInteracted, &oInteracted)
             && Hook(app::SentryGunInstance_OnSpawn, &hkSentryPlaced, &oSentryPlaced)
             && Hook(app::SentryGunInstance_OnDespawn, &hkSentryGone, &oSentryGone)
-            && Hook(app::MineDeployerInstance_OnSpawn, &hkMinePlaced, &oMinePlaced);
+            && Hook(app::MineDeployerInstance_OnSpawn, &hkMinePlaced, &oMinePlaced)
+            && Hook(app::LG_GenericTerminalItem_PlayPing, &hkPlayPing, &oPlayPing)
+            && Hook(app::SyncedNavMarkerWrapper_OnStateChange, &hkMarkerState, &oMarkerState)
+            && Hook(app::Achievement_ReadAllLogs_OnReadLog, &hkReadAllLogs, &oReadAllLogs)
+            && Hook(app::Achievement_ReadCharacterLogs_OnReadLog, &hkReadCharacterLogs, &oReadCharacterLogs);
     }
 }

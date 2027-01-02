@@ -67,6 +67,7 @@
     <ClCompile Include="hacks\rooms.cpp" />
     <ClCompile Include="hacks\codes.cpp" />
     <ClCompile Include="hacks\loading.cpp" />
+    <ClCompile Include="hacks\terminals.cpp" />
     <ClCompile Include="hacks\fullbright.cpp" />
     <ClCompile Include="hacks\security_door.cpp" />
     <ClCompile Include="hacks\player.cpp" />
@@ -120,6 +121,7 @@
     <ClInclude Include="hacks\rooms.h" />
     <ClInclude Include="hacks\codes.h" />
     <ClInclude Include="hacks\loading.h" />
+    <ClInclude Include="hacks\terminals.h" />
     <ClInclude Include="hacks\fullbright.h" />
     <ClInclude Include="hacks\player.h" />
     <ClInclude Include="hooks.h" />

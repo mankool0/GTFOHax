@@ -77,6 +77,7 @@ These `send` commands test the aimbot and anything else that needs enemies and g
 - `trace YAW SECONDS` looks to the side, and then prints how many degrees the view is away from the scouted direction
   every 50 ms. Shows how the aimbot moves the camera.
 - `mouse X Y [down|up]` moves the mouse in the window and presses or releases the left button.
+  `mouse X Y STEPS` turns the wheel, down if STEPS is negative. `text LINE` types into the mod's menu.
 - `poke OFFSET BYTES` overwrites memory in the mod's DLL, to change a setting without clicking through the menu.
 - `offsets SHOWN POSITION LIMBTYPE` tells it where the mod keeps the hit point marker. `marker` then prints it,
   and so do `fire` and `HIT`. It stays `none` while the aimbot is off, waits for its hold
@@ -134,6 +135,10 @@ These are for the other features. Distances are in metres, positions are the gam
   `reactor_verify CODE` or a password, and `screen N` prints the last lines on it. `puzzle finish` solves the scan that
   starts a reactor, and `reactor` skips its warmup or wave, on the host. R7C3 has an uplink, two corrupted ones and a
   password, R4B1 a reactor.
+- `terminalinfo N LINES` prints the state of a terminal, its commands and logs, and the last lines on its screen, from any
+  distance. Compare them in both games. `command N LINE` sends a command as if somebody was there, and
+  `terminalstate N STATE` changes its `TERM_State`, such as 1 (awake) or 0 (asleep). Terminals that sleep don't print
+  anything. `PING` lines tell when a terminal's ping makes its sound, and when its marker shows up.
 - `keydown CODE` and `keyup CODE` hold a key, for hotkeys that only work while they are down.
 
 Some enemy types are leftovers that break the level when they spawn or get hit, such as 19 (`Striker_Boss`): the game

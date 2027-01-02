@@ -94,6 +94,9 @@
     <ClCompile Include="hacks\loading.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\terminals.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="hacks\fullbright.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
@@ -247,6 +250,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\loading.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\terminals.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\fullbright.h">

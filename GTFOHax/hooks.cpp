@@ -9,6 +9,7 @@
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
 #include "hacks/loading.h"
+#include "hacks/terminals.h"
 #include "hacks/fullbright.h"
 #include "hacks/codes.h"
 
@@ -1981,6 +1982,7 @@ void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, 
         // No restore needed - a real exit destroys the scanner objects with their fields.
         g_origScanReq.clear();
         g_origScanRadiusSqr.clear();
+        Terminals::Reset();
 
         G::worldItemsMtx.lock();
         ESP::worldItems.clear();
@@ -2201,6 +2203,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     RefreshWorldVec(ESP::worldHSUItems, G::worldHSUMtx);
     RefreshWorldVec(ESP::worldBulkheadDCs, G::worldBulkheadMtx);
     RefreshWorldVec(ESP::worldSecurityDoors, G::worldSecurityDoorMtx);
+    Terminals::Update();
 
     Codes::Update(Player::showCodesToggleKey.isToggled());
 
