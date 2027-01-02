@@ -107,6 +107,9 @@ namespace
         float maxKick = 0;
         int startClip = 0;
         float startPack = 0;
+        float startStamina = 0, minStamina = 1;
+        double chargeStart = 0;
+        float charge = 0, swingDamage = 0; // seconds until the first full charge, and the damage of the last charged swing
     } g_rec;
 
     bool IsRecording() { return g_rec.end != 0; }
@@ -222,6 +225,33 @@ namespace
         return app::Transform_get_forward(app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(camera), nullptr), nullptr);
     }
 
+    float Stamina(app::LocalPlayerAgent* player)
+    {
+        return player->fields._.Stamina ? player->fields._.Stamina->fields.m_currentStamina : -1;
+    }
+
+    void RecordMelee(app::LocalPlayerAgent* player)
+    {
+        using State = app::eMeleeWeaponState__Enum;
+        static State last = State::None;
+        auto* item = player->fields._.Inventory->fields.m_wieldedItem;
+        if (ClassName(item) != "MeleeWeaponFirstPerson")
+            return;
+        const auto& weapon = reinterpret_cast<app::MeleeWeaponFirstPerson*>(item)->fields;
+        const auto state = weapon._CurrentStateName_k__BackingField;
+        const bool charging = state == State::AttackChargeUpLeft || state == State::AttackChargeUpRight;
+        if (state != last)
+        {
+            g_rec.chargeStart = charging ? Now() : 0;
+            if (state == State::AttackChargeReleaseLeft || state == State::AttackChargeReleaseRight)
+                g_rec.swingDamage = weapon.m_damageToDeal;
+        }
+        last = state;
+        if (charging && g_rec.chargeStart && !g_rec.charge
+            && reinterpret_cast<app::MWS_ChargeUp*>(weapon.m_states->vector[static_cast<int>(state)])->fields.m_chargeUpDone)
+            g_rec.charge = static_cast<float>(Now() - g_rec.chargeStart);
+    }
+
     void StartRecording(app::LocalPlayerAgent* player, double seconds)
     {
         g_rec = {};
@@ -231,6 +261,7 @@ namespace
         g_rec.startDir = CameraForward();
         g_rec.startClip = Clip(player);
         g_rec.startPack = PackOfWielded(player);
+        g_rec.startStamina = Stamina(player);
     }
 
     void TickRecording()
@@ -251,6 +282,8 @@ namespace
             g_rec.maxSpeed = (std::max)(g_rec.maxSpeed, std::sqrt(v.x * v.x + v.z * v.z));
         }
         g_rec.maxHeight = (std::max)(g_rec.maxHeight, pos.y - g_rec.startPos.y);
+        g_rec.minStamina = (std::min)(g_rec.minStamina, Stamina(player));
+        RecordMelee(player);
         g_rec.maxKick = (std::max)(g_rec.maxKick, AngleBetween(g_rec.startDir, CameraForward()));
         if (Now() < g_rec.end)
             return;
@@ -262,13 +295,37 @@ namespace
                     + " spread " + std::to_string(ray.spread) + " ang " + std::to_string(ray.angX) + "," + std::to_string(ray.angY)
                     + " hit " + (ray.hitsSomething ? ToText(ray.hit) : "nothing"));
         const float dx = pos.x - g_rec.startPos.x, dz = pos.z - g_rec.startPos.z;
-        char line[400];
+        char line[500];
         std::snprintf(line, sizeof(line), "recorded rays=%d glueshots=%d bursts=%d reacts=%d shakes=%d speed=%.2f moved=%.2f "
-            "height=%.2f kick=%.3f clip0=%d clip1=%d pack0=%.2f pack1=%.2f",
+            "height=%.2f kick=%.3f clip0=%d clip1=%d pack0=%.2f pack1=%.2f stamina0=%.3f lowest=%.3f stamina1=%.3f "
+            "charge=%.3f damage=%.2f",
             static_cast<int>(g_rec.rays.size()), g_rec.glueShots, g_rec.glueBursts, g_rec.hitReacts, g_rec.shakes, g_rec.maxSpeed,
-            std::sqrt(dx * dx + dz * dz), g_rec.maxHeight, g_rec.maxKick, g_rec.startClip, Clip(player), g_rec.startPack, PackOfWielded(player));
+            std::sqrt(dx * dx + dz * dz), g_rec.maxHeight, g_rec.maxKick, g_rec.startClip, Clip(player), g_rec.startPack, PackOfWielded(player),
+            g_rec.startStamina, g_rec.minStamina, Stamina(player), g_rec.charge, g_rec.swingDamage);
         g_rec = {};
         Event(line);
+    }
+
+    // ---- Stamina: it depends on whether the game thinks there is combat
+
+    int g_drama = -1;
+    void (*oDramaChangeState)(app::DRAMA_State__Enum, bool, MethodInfo*);
+    void hkDramaChangeState(app::DRAMA_State__Enum state, bool sync, MethodInfo* method)
+    {
+        oDramaChangeState(g_drama >= 0 ? static_cast<app::DRAMA_State__Enum>(g_drama) : state, sync, method);
+    }
+
+    uint32_t (*oSound)(app::CellSoundPlayer*, uint32_t, app::Vector3, MethodInfo*);
+    uint32_t hkSound(app::CellSoundPlayer* self, uint32_t id, app::Vector3 pos, MethodInfo* method)
+    {
+        auto* player = LocalPlayer();
+        if (player && player->fields._.Breathing && player->fields._.Breathing->fields.m_sfxBreathe == self)
+        {
+            const auto* events = (*app::EVENTS__TypeInfo)->static_fields;
+            Event(std::string("breathing ") + (id == events->STAMINA_EXHAUSTED_LOOP ? "heavy" : id == events->STAMINA_EXHAUSTED_STOP
+                ? "heavy stopped" : id == events->STAMINA_FULLY_RESTED ? "rested" : std::to_string(id)));
+        }
+        return oSound(self, id, pos, method);
     }
 
     // ---- Shakes: how far one moves the view while the player stands still
@@ -473,6 +530,10 @@ namespace
             player->fields._.Damage->fields._._Health_k__BackingField, player->fields._.Damage->fields.Infection,
             player->fields._.Locomotion ? static_cast<int>(player->fields._.Locomotion->fields.m_currentStateEnum) : -1,
             static_cast<int>(app::FocusStateManager_get_CurrentState(nullptr)), pos.x, pos.y, pos.z);
+        line += text;
+        std::snprintf(text, sizeof(text), " stamina=%.3f breathing=%.3f drama=%d", Stamina(player),
+            player->fields._.Breathing ? player->fields._.Breathing->fields.m_staminaRTPC : -1,
+            static_cast<int>(app::DramaManager_get_CurrentStateEnum(nullptr)));
         Event(line + text);
     }
 
@@ -746,7 +807,7 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "hack", "gears",
-            "dimension", "item", "load", "realterminal", "enemies", "killall", "types", "shake" };
+            "dimension", "item", "load", "realterminal", "enemies", "killall", "types", "shake", "drama" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -844,6 +905,13 @@ namespace
             in >> kind;
             Shake(player, kind);
         }
+        else if (op == "drama")
+        {
+            int mood = -1;
+            g_drama = in >> mood ? mood : -1;
+            if (g_drama >= 0)
+                app::DramaManager_ChangeState(static_cast<app::DRAMA_State__Enum>(g_drama), false, nullptr);
+        }
         else if (op == "enemies")
         {
             float dist = 60;
@@ -879,6 +947,8 @@ namespace
             && Hook(app::Weapon_CastWeaponRay_1, &hkCastRay1, &oCastRay1)
             && Hook(app::GlueGun_FireSingle, &hkGlueSingle, &oGlueSingle)
             && Hook(app::GlueGun_FireBurst, &hkGlueBurst, &oGlueBurst)
-            && Hook(app::Dam_PlayerDamageLocal_Hitreact, &hkHitreact, &oHitreact);
+            && Hook(app::Dam_PlayerDamageLocal_Hitreact, &hkHitreact, &oHitreact)
+            && Hook(app::DramaManager_ChangeState, &hkDramaChangeState, &oDramaChangeState)
+            && Hook(app::CellSoundPlayer_Post, &hkSound, &oSound);
     }
 }

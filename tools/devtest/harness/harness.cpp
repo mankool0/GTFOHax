@@ -507,7 +507,9 @@ namespace
             const std::string name = player == reinterpret_cast<app::PlayerAgent*>(self) ? "me"
                 : owner && app::SNet_Player_get_IsBot(owner, nullptr) ? "bot" : "other";
             Event("player " + HealthText(name.c_str(), player->fields.Damage->fields._) + " infection "
-                + std::to_string(player->fields.Damage->fields.Infection) + " at " + ToText(player->fields._.m_position));
+                + std::to_string(player->fields.Damage->fields.Infection) + " stamina "
+                + std::to_string(player->fields.Stamina ? player->fields.Stamina->fields.m_currentStamina : -1)
+                + " at " + ToText(player->fields._.m_position));
         }
 
         auto* nodes = (*app::StaticUpdateManager__TypeInfo)->static_fields->courseNodes;

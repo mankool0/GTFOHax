@@ -311,6 +311,7 @@ namespace
         v("FastDrop", Loading::fastDrop);
         v("GodmodeToggleKey", Player::godmodeToggleKey);
         v("InfiAmmoToggleKey", Player::infiAmmoToggleKey);
+        v("InfiStaminaToggleKey", Player::infiStaminaToggleKey);
         v("GlueInstantToggleKey", Player::glueInstantToggleKey);
         v("InstaHackToggleKey", Player::instaHackToggleKey);
         v("InstantScanToggleKey", Player::instantScanToggleKey);

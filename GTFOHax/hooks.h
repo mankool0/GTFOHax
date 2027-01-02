@@ -29,6 +29,8 @@ namespace Hooks
     void hkInteract_Hack_TriggerInteractionAction(app::Interact_Hack* __this, app::PlayerAgent* source, MethodInfo* method);
     void hkCP_Bioscan_Core_Master_OnPlayerScanChangedCheckProgress(app::CP_Bioscan_Core* __this, float scanProgress, app::List_1_Player_PlayerAgent_* playersInScan, int32_t inScanMax, app::Boolean__Array* reqObjsInScan, MethodInfo* method);
     void hkCP_Bioscan_Core_Update(app::CP_Bioscan_Core* __this, MethodInfo* method);
+    void hkPlayerStamina_UseStamina(app::PlayerStamina* __this, app::PlayerStamina_ActionCost cost, float deltaTime, MethodInfo* method);
+    void hkPlayerStamina_LateUpdate(app::PlayerStamina* __this, MethodInfo* method);
     void hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, MethodInfo* method);
     void hkItemDataBlock_OnPostSetup(app::ItemDataBlock* __this, MethodInfo* method);
     
