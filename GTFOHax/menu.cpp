@@ -180,6 +180,7 @@ void RenderTabPlayer()
 {
     ToggleRow("player_godmode", Player::godmodeToggleKey, ROW_HOST_PARTLY | ROW_HELP);
     ToggleRow("player_infinite_ammo", Player::infiAmmoToggleKey);
+    ToggleRow("player_infinite_stamina", Player::infiStaminaToggleKey, ROW_HELP);
     ToggleRow("player_gluegun_no_cooldown", Player::glueInstantToggleKey);
     ToggleRow("player_instant_hack", Player::instaHackToggleKey);
     ToggleRow("player_instant_scan", Player::instantScanToggleKey, ROW_HOST | ROW_HELP);

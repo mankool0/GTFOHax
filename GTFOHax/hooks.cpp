@@ -1022,6 +1022,8 @@ void Hooks::InitHooks()
     HOOKATTACH(CP_Bioscan_Core_Master_OnPlayerScanChangedCheckProgress);
     HOOKATTACH(CP_Bioscan_Core_Update);
     HOOKATTACH(PLOC_Base_GetHorizontalVelocityFromInput);
+    HOOKATTACH(PlayerStamina_UseStamina);
+    HOOKATTACH(PlayerStamina_LateUpdate);
     HOOKATTACH(BulletWeaponArchetype_Update);
     HOOKATTACH(ArtifactPickup_Core_Setup);
     HOOKATTACH(CommodityPickup_Core_Setup);
@@ -1720,6 +1722,30 @@ app::Vector3 Hooks::hkPLOC_Base_GetHorizontalVelocityFromInput(app::PLOC_Base* _
     }
 
     return vel;
+}
+
+// Only the player's own agent has stamina. The bots and the other players have no PlayerStamina, not even on the host.
+void Hooks::hkPlayerStamina_UseStamina(app::PlayerStamina* __this, app::PlayerStamina_ActionCost cost, float deltaTime, MethodInfo* method)
+{
+    if (Player::infiStaminaToggleKey.isToggled())
+        return;
+
+    static auto fpOFunc = reinterpret_cast<void (*)(app::PlayerStamina*, app::PlayerStamina_ActionCost, float, MethodInfo*)>(hooks["PlayerStamina_UseStamina"]);
+    fpOFunc(__this, cost, deltaTime, method);
+}
+
+// The game recovers stamina in here, but only after a rest, and in combat not all of it
+void Hooks::hkPlayerStamina_LateUpdate(app::PlayerStamina* __this, MethodInfo* method)
+{
+    if (Player::infiStaminaToggleKey.isToggled())
+    {
+        if (__this->fields.m_currentStamina < 1.0f)
+            app::PlayerStamina_ResetStamina(__this, nullptr);
+        return;
+    }
+
+    static auto fpOFunc = reinterpret_cast<void (*)(app::PlayerStamina*, MethodInfo*)>(hooks["PlayerStamina_LateUpdate"]);
+    fpOFunc(__this, method);
 }
 
 void Hooks::hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, MethodInfo* method)

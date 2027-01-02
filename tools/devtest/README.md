@@ -69,9 +69,9 @@ These `send` commands test the aimbot and anything else that needs enemies and g
   2 the special one. `wield SLOT` takes it in hand.
 - `fire` shoots once. Every bullet that hits an enemy prints a `HIT` line with where it hit and which damage type
   the limb has.
-- `info` prints what the features of the mod change, as that game sees it: the shadow distance, the fog, the health
-  and infection of the players, and the enemies that are hurt or were hit last. Compare the host and the client to see
-  who decides about what.
+- `info` prints what the features of the mod change, as that game sees it: the shadow distance, the fog, the health,
+  infection and stamina of the players, and the enemies that are hurt or were hit last. Compare the host and the client to
+  see who decides about what.
 - `hurt AMOUNT [all]` hurts the player, or everybody. Don't use `--god` for this. `infect AMOUNT` infects the player;
   1 is the most.
 - `trace YAW SECONDS` looks to the side, and then prints how many degrees the view is away from the scouted direction
@@ -89,10 +89,15 @@ These are for the other features. Distances are in metres, positions are the gam
   forward, with a value of 1) or 10 (crouch). The game's `InputAction` has them all. Windows that are in the
   background don't get real input, so this is the way to press the trigger for longer than one shot.
 - `record SECONDS [ACTION SECONDS VALUE...]` does the same, and prints every shot (`ray own` for the player's, with its
-  origin, direction and spread), and how far the player moved, how much ammo it took, the recoil and the screen shakes.
+  origin, direction and spread), and how far the player moved, how much ammo and stamina it took, the recoil and the
+  screen shakes. With a melee weapon, `charge` is how many seconds the first full charge took, and `damage` belongs to the
+  last charged swing.
 - `shake KIND` shakes the view like `damage`, `melee`, `level` (explosions and rooms), `elevator` or `cough` do, and
   prints how far that moved and turned the camera. Stand still for it, and compare it with `none`.
-- `probe` prints the item in hand, the ammo, the health, infection and state of the player.
+- `probe` prints the item in hand, the ammo, the health, infection, stamina and state of the player.
+- `drama N` keeps the game in a `DRAMA_State`, such as 6 (combat) or 2 (exploration), whatever the enemies do. Stamina
+  costs and recovers differently in combat. `drama` alone ends that. `breathing` lines show when the player starts and
+  stops panting.
 - `gears SLOT` lists the weapons for `gear`. New ones start empty: `load` fills the magazine. `item ID AMMO` puts a
   consumable or resource pack in the backpack (102 is a medi pack, 100 a full one).
 - `warp X Y Z` teleports, `lookat X Y Z` aims at a position.

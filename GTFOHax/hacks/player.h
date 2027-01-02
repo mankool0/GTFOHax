@@ -7,6 +7,7 @@ namespace Player
 {
     extern KeyBindToggle godmodeToggleKey;
     extern KeyBindToggle infiAmmoToggleKey;
+    extern KeyBindToggle infiStaminaToggleKey;
     extern KeyBindToggle glueInstantToggleKey;
     extern KeyBindToggle instaHackToggleKey;
     extern KeyBindToggle instantScanToggleKey;

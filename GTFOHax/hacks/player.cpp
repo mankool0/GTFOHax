@@ -8,6 +8,7 @@ namespace Player
 {
     KeyBindToggle godmodeToggleKey;
     KeyBindToggle infiAmmoToggleKey;
+    KeyBindToggle infiStaminaToggleKey;
     KeyBindToggle glueInstantToggleKey;
     KeyBindToggle instaHackToggleKey;
     KeyBindToggle instantScanToggleKey;
@@ -50,6 +51,7 @@ namespace Player
     {
         Config::HandleToggle(godmodeToggleKey, "player_godmode");
         Config::HandleToggle(infiAmmoToggleKey, "player_infinite_ammo");
+        Config::HandleToggle(infiStaminaToggleKey, "player_infinite_stamina");
         Config::HandleToggle(glueInstantToggleKey, "player_gluegun_no_cooldown");
         Config::HandleToggle(instaHackToggleKey, "player_instant_hack");
         Config::HandleToggle(instantScanToggleKey, "player_instant_scan");
