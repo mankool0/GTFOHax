@@ -607,7 +607,7 @@ def main():
                                         "probe", "gears", "load", "item", "warp", "lookat", "find", "enemies", "drift", "killall",
                                         "types", "shake", "melee", "drama", "tap", "interactions", "watch", "puzzle", "scans", "door", "hack",
                                         "realterminal", "terminals", "type", "screen", "reactor", "page", "settingsfield", "keydown", "keyup",
-                                        "booster", "measure", "tooldata", "detonate", "setammo", "stopbots"),
+                                        "booster", "measure", "tooldata", "detonate", "setammo", "stopbots", "weakdoor", "items"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
                         "fail, win: end the expedition; back: to the lobby after it; checkpoint: store one (send it to both games); reload: go back to it; "
                         "eject: drop out of the level as if the host was lost for good; "

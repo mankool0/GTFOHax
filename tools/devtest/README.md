@@ -134,9 +134,14 @@ These are for the other features. Distances are in metres, positions are the gam
   `reactor_verify CODE` or a password, and `screen N` prints the last lines on it. `puzzle finish` solves the scan that
   starts a reactor, and `reactor` skips its warmup or wave, on the host. R7C3 has an uplink, two corrupted ones and a
   password, R4B1 a reactor.
-- `measure SECONDS` prints every change of the players' health, the ammo, and the health and foam of the enemies, when
-  an enemy freezes and for how long, and how fast each turret fired. Compare the host and the client.
-- `tooldata` prints what the game's data says about natural healing, ammo, turrets and fog repellers.
+- `measure SECONDS` prints every change of the players' health, the ammo, and the health and foam of the enemies and the
+  weak doors, when an enemy freezes and for how long, and how fast each turret fired. At the end it adds up the balls of
+  foam: who fired them, how strong they were and where they landed. Compare the host and the client.
+- `tooldata` prints what the game's data says about natural healing, ammo, turrets, fog repellers, mines and foam on doors.
+- `weakdoor list|goto|use|hit [N]` is for the weak doors. `goto N DISTANCE` can be negative, for the other side, and
+  `spawn` then puts enemies further away from the door. `use` opens or closes it, and `hit N TYPE` damages it like an
+  enemy (the game's `eDoorDamageType`).
+- `items TEXT` lists the items with that in their name, with the ids for `item`.
 - `detonate` sets off all mines, `setammo AMOUNT` sets how much ammo the player has for both guns and the tool.
 - `stopbots` makes the bots stay where they are, so that they don't stand in the way. Only for the host.
 - `booster PLAYER MODIFIER VALUE` gives a player a booster for this level, such as 3 (`HealSupport`) with 0.5 for 50 %
