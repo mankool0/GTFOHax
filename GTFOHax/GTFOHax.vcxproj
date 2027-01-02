@@ -73,6 +73,7 @@
     <ClCompile Include="InputUtil.cpp" />
     <ClCompile Include="utils\math.cpp" />
     <ClCompile Include="menu.cpp" />
+    <ClCompile Include="menu_style.cpp" />
     <ClCompile Include="ui.cpp" />
     <ClCompile Include="user\main.cpp" />
   </ItemGroup>
@@ -123,6 +124,7 @@
     <ClInclude Include="InputUtil.h" />
     <ClInclude Include="math.h" />
     <ClInclude Include="menu.h" />
+    <ClInclude Include="menu_style.h" />
     <ClInclude Include="ui.h" />
     <ClInclude Include="user\main.h" />
   </ItemGroup>

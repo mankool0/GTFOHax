@@ -82,6 +82,7 @@ namespace G {
     extern ImVec2 viewSize;
 
     extern ImFont* defaultFont;
+    extern ImFont* scalableFont; // the menu's when it isn't shown at the normal size
     extern ImFont* espFont;
     extern bool chineseFontAvailable;
 

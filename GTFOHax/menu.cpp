@@ -7,6 +7,7 @@
 #include "hacks/loading.h"
 #include "config/config.h"
 #include "ui.h"
+#include "menu_style.h"
 #include "imgui_internal.h"
 #include "i18n/i18n.h"
 #include <algorithm>
@@ -50,7 +51,14 @@ void RenderWatermark()
         ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
         window_flags |= ImGuiWindowFlags_NoMove;
     }
-    ImGui::SetNextWindowBgAlpha(0.35f);
+    // It isn't a part of the menu, so it doesn't change with that one's style
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.06f, 0.06f, 0.35f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.43f, 0.43f, 0.50f, 0.50f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(32.0f, 32.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::Begin("Watermark", 0, window_flags);
     ImGui::PushFont(G::espFont);
     static const std::string version = LIBRARY_VERSION;
@@ -58,6 +66,8 @@ void RenderWatermark()
     ImGui::Text(watermarkText.c_str());
     ImGui::PopFont();
     ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(3);
 }
 
 static void ColorButton(const char* id, ImVec4& color)
@@ -118,7 +128,7 @@ static void RowTags(const char* key, int flags)
     {
         const bool notHost = G::inLevel && !(*app::SNet__TypeInfo)->static_fields->_IsMaster_k__BackingField;
         ImGui::SameLine();
-        ImGui::TextColored(notHost ? ImVec4(1.0f, 0.6f, 0.2f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%s", I18N::T("host_tag"));
+        ImGui::TextColored(notHost ? ImGui::ColorConvertU32ToFloat4(MenuStyle::TextColor(IM_COL32(255, 153, 51, 255))) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%s", I18N::T("host_tag"));
         if (flags & ROW_HOST_PARTLY)
             ImGui::SetItemTooltip("%s", I18N::T((std::string(key) + "_client").c_str()));
         else
@@ -226,14 +236,14 @@ void RenderTabPlayer()
 static void NamedSlider(const char* key, int* value, int min, int max, const char* format = "%d")
 {
     ImGui::Text("%s", I18N::T(key));
-    ImGui::SetNextItemWidth(-21);
+    ImGui::SetNextItemWidth(-MenuStyle::Scaled(21.0f));
     ImGui::SliderInt((std::string("##") + key).c_str(), value, min, max, format);
 }
 
 static void NamedSlider(const char* key, float* value, float min, float max, const char* format)
 {
     ImGui::Text("%s", I18N::T(key));
-    ImGui::SetNextItemWidth(-21);
+    ImGui::SetNextItemWidth(-MenuStyle::Scaled(21.0f));
     ImGui::SliderFloat((std::string("##") + key).c_str(), value, min, max, format);
 }
 
@@ -248,7 +258,7 @@ static void FeatureSwitch(const char* key, bool& enabled)
 
 static void FeatureSlider(const char* id, const char* formatKey, int& value, int min, int max, bool enabled)
 {
-    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SameLine(MenuStyle::Scaled(FEATURE_VALUE_X));
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::BeginDisabled(!enabled);
     ImGui::SliderInt(id, &value, min, max, I18N::T(formatKey), ImGuiSliderFlags_AlwaysClamp);
@@ -261,7 +271,7 @@ static void FeatureName(const char* key)
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(I18N::T(key));
     HelpMarker((std::string(key) + "_help").c_str());
-    ImGui::SameLine(FEATURE_VALUE_X);
+    ImGui::SameLine(MenuStyle::Scaled(FEATURE_VALUE_X));
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
@@ -280,7 +290,7 @@ static bool BeginSectionTable(const char* id)
 {
     if (!ImGui::BeginTable(id, 3, ImGuiTableFlags_SizingStretchSame))
         return false;
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 140.0f);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, MenuStyle::Scaled(140.0f));
     ImGui::TableSetupColumn("Visible");
     ImGui::TableSetupColumn("NonVisible");
     ImGui::TableNextRow();
@@ -380,7 +390,7 @@ static void RenderItemSettings()
     FeatureSlider("##ItemDotDistance", "esp_item_dot_distance", ESP::itemDotDistance, 10, 250, ESP::itemDots);
 
     static ImGuiTextFilter search;
-    ImGui::SetNextItemWidth(205);
+    ImGui::SetNextItemWidth(MenuStyle::Scaled(205.0f));
     if (ImGui::InputTextWithHint("##Search", I18N::T("esp_item_search"), search.InputBuf, IM_ARRAYSIZE(search.InputBuf)))
         search.Build();
     // For all items that were found
@@ -393,7 +403,7 @@ static void RenderItemSettings()
         return;
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("Color");
-    ImGui::TableSetupColumn("Distance", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    ImGui::TableSetupColumn("Distance", ImGuiTableColumnFlags_WidthFixed, MenuStyle::Scaled(110.0f));
     ImGui::TableSetupColumn("AlwaysNamed");
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(2);
@@ -440,7 +450,7 @@ void RenderTabESP()
         ImGui::PushID(key);
         ImGui::Checkbox(I18N::T(key), &toggle->toggledOn);
         ImGui::SameLine();
-        ImGui::SetCursorPosX(205);
+        ImGui::SetCursorPosX(MenuStyle::Scaled(205.0f));
         ImGui::Hotkey("", *toggle);
         ImGui::PopID();
     }
@@ -450,7 +460,7 @@ void RenderTabESP()
     ImGui::TextUnformatted(I18N::T("esp_reveal_key"));
     HelpMarker("esp_reveal_help");
     ImGui::SameLine();
-    ImGui::SetCursorPosX(205);
+    ImGui::SetCursorPosX(MenuStyle::Scaled(205.0f));
     ImGui::Hotkey("", ESP::revealKey);
     ImGui::PopID();
 
@@ -625,6 +635,14 @@ void RenderTabMisc()
     ImGui::Separator();
 #endif
 
+    if (ImGui::CollapsingHeader(I18N::T("menu_style")))
+    {
+        ImGui::PushID("MenuStyle");
+        MenuStyle::RenderSettings();
+        ImGui::PopID();
+        ImGui::Separator();
+    }
+
     static int selectedIndex = 0;
     if (ImGui::BeginCombo("##SpawnEnemyCombo", Enemy::enemyNames[selectedIndex].c_str()))
     {
@@ -666,10 +684,8 @@ static std::string FormatText(const char* key, const std::string& arg)
     return Config::Format({ key, { arg } });
 }
 
-// The menu's popups and the messages over the game share one look: square windows with text as large as the menu's. All
-// their sizes are multiples of a unit.
-constexpr ImU32 TEXT_MAIN = IM_COL32_WHITE;
-constexpr ImU32 TEXT_SECONDARY = IM_COL32(190, 190, 190, 255);
+// The menu's popups and the messages over the game share one look, with text as large as the menu's. All their sizes are
+// multiples of a unit.
 constexpr ImU32 TEXT_WARNING = IM_COL32(255, 176, 46, 255);
 constexpr ImU32 TEXT_ERROR = IM_COL32(255, 128, 112, 255);
 
@@ -685,8 +701,8 @@ static constexpr float UNIT_CAP_HEIGHT = 0.72f;
 
 static float PopupUnit()
 {
-    static const float unit = std::round(G::defaultFont->LegacySize * GetCapHeight(G::defaultFont) / UNIT_CAP_HEIGHT);
-    return unit;
+    static const float unit = G::defaultFont->LegacySize * GetCapHeight(G::defaultFont) / UNIT_CAP_HEIGHT;
+    return MenuStyle::Scaled(std::round(unit));
 }
 
 static float PopupFontSize(float unit)
@@ -743,11 +759,11 @@ static void Gap(float height)
     ImGui::Dummy(ImVec2(0.0f, std::round(height)));
 }
 
-static void PopupText(const std::string& text, ImU32 color = TEXT_MAIN)
+static void PopupText(const std::string& text, ImU32 color = ImGui::ColorConvertFloat4ToU32(MenuStyle::settings.colors.text))
 {
     const float fontSize = ImGui::GetFontSize();
     const float lineGap = (std::max)(0.0f, std::round(PopupUnit() * 1.45f - fontSize));
-    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::PushStyleColor(ImGuiCol_Text, MenuStyle::TextColor(color));
     bool first = true;
     for (const std::string& line : WrapText(text, ImGui::GetContentRegionAvail().x))
     {
@@ -797,19 +813,13 @@ static int PopupButtons(std::initializer_list<PopupButton> buttons)
         switch (button.style)
         {
         case ButtonStyle::Primary:
-            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(41, 98, 176, 255));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(52, 116, 204, 255));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(33, 82, 150, 255));
+            MenuStyle::PushPrimaryButton();
             break;
         case ButtonStyle::Secondary:
-            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 255, 255, 26));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 46));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 60));
+            MenuStyle::PushSecondaryButton();
             break;
         case ButtonStyle::Destructive:
-            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(153, 61, 61, 255));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(179, 71, 71, 255));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(128, 48, 48, 255));
+            MenuStyle::PushDestructiveButton();
             break;
         }
         ImGui::BeginDisabled(!button.enabled);
@@ -838,7 +848,7 @@ static bool IsCancelKeyPressed()
 static void PopPopupStyle()
 {
     ImGui::PopStyleVar(5);
-    ImGui::PopStyleColor(3);
+    ImGui::PopStyleColor(2);
     ImGui::PopFont();
 }
 
@@ -851,15 +861,13 @@ static bool BeginMenuPopup(const char* title, const char* id)
         popupOpenTime = ImGui::GetTime();
     }
 
-    // ImGui reads this color at the end of the frame, so it can't be pushed
-    ImGui::GetStyle().Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
-
     const float unit = PopupUnit();
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
     ImGui::PushFont(G::espFont, PopupFontSize(unit));
     const float frameHeightPadding = (std::max)(0.0f, std::round((unit * 2.1f - ImGui::GetFontSize()) / 2));
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(15, 15, 15, 250));
-    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(110, 110, 128, 128));
+    ImVec4 background = MenuStyle::settings.colors.background;
+    background.w = 0.98f;
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, background);
     ImGui::PushStyleColor(ImGuiCol_TitleBg, ImGui::GetColorU32(ImGuiCol_TitleBgActive));
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::clamp((float)(ImGui::GetTime() - popupOpenTime) / 0.12f, 0.05f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
@@ -916,12 +924,12 @@ static bool RenderNameDialog()
 
     // The problem is next to the label if possible, so that nothing moves when it appears
     const float left = ImGui::GetCursorPosX();
-    PopupText(I18N::T("config_name"), TEXT_SECONDARY);
+    PopupText(I18N::T("config_name"), MenuStyle::SecondaryText());
     if (!problemText.empty() && problemFits)
     {
         ImGui::SameLine();
         ImGui::SetCursorPosX(left + available - std::ceil(TextWidth(problemText)));
-        ImGui::PushStyleColor(ImGuiCol_Text, TEXT_ERROR);
+        ImGui::PushStyleColor(ImGuiCol_Text, MenuStyle::TextColor(TEXT_ERROR));
         ImGui::TextUnformatted(problemText.c_str());
         ImGui::PopStyleColor();
     }
@@ -998,7 +1006,7 @@ static void RenderConfigDialog()
         if (IsActiveSave(configDialogSave))
         {
             Gap(PopupUnit() * 0.4f);
-            PopupText(I18N::T("config_confirm_delete_active"), TEXT_SECONDARY);
+            PopupText(I18N::T("config_confirm_delete_active"), MenuStyle::SecondaryText());
         }
         const int clicked = PopupButtons({ cancel, { I18N::T("config_delete"), ButtonStyle::Destructive } });
         if (clicked == 1 && Config::Delete(configDialogSave))
@@ -1286,20 +1294,30 @@ void DrawMenu()
 {
     static int page = 0;
     static const int TAB_COUNT = 5;
+    static const char* const WINDOW_NAME = "GTFO Hax";
 
-    ImGui::Begin("GTFO Hax");
+    MenuStyle::Push();
+    // As much fits into the window after choosing another size
+    static int lastSize = MenuStyle::settings.size;
+    if (const ImGuiWindow* window = ImGui::FindWindowByName(WINDOW_NAME); window && lastSize != MenuStyle::settings.size)
+    {
+        const float factor = (float)MenuStyle::settings.size / lastSize;
+        const ImVec2 screen = ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowSize(ImVec2((std::min)(std::round(window->SizeFull.x * factor), screen.x), (std::min)(std::round(window->SizeFull.y * factor), screen.y)));
+    }
+    lastSize = MenuStyle::settings.size;
+    ImGui::Begin(WINDOW_NAME);
+    const float tabWidth = (ImGui::GetContentRegionAvail().x - (TAB_COUNT - 1) * ImGui::GetStyle().ItemSpacing.x) / TAB_COUNT;
     for (int i = 0; i < TAB_COUNT; i++)
     {
         const char* tabName = GetTab(i);
         if (i == page)
         {
-            ImGui::PushStyleColor(ImGuiCol_Button, (ImVec4)ImColor::HSV(7.0f, 0.6f, 0.6f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, (ImVec4)ImColor::HSV(7.0f, 0.7f, 0.7f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, (ImVec4)ImColor::HSV(7.0f, 0.8f, 0.8f));
-            ImGui::Button(tabName, ImVec2(ImGui::GetWindowSize().x / TAB_COUNT - 9, 0));
+            MenuStyle::PushTabButton();
+            ImGui::Button(tabName, ImVec2(tabWidth, 0));
             ImGui::PopStyleColor(3);
         }
-        else if (ImGui::Button(tabName, ImVec2(ImGui::GetWindowSize().x / TAB_COUNT - 9, 0)))
+        else if (ImGui::Button(tabName, ImVec2(tabWidth, 0)))
             page = i;
 
         if (i < TAB_COUNT - 1)
@@ -1330,4 +1348,5 @@ void DrawMenu()
     RenderNotices();
 
     ImGui::End();
+    MenuStyle::Pop();
 }

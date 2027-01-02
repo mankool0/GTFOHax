@@ -7,8 +7,8 @@
 #include "InputUtil.h"
 
 // Saves are named files with all settings. The empty name is the Default save, GTFOHax.json; the others are in
-// the GTFOHax-saves folder. The menu keys, the language and the last used save are the same for all of them and
-// are kept in GTFOHax-shared.json.
+// the GTFOHax-saves folder. The menu keys, the language, the style of the menu and the last used save are the same for
+// all of them and are kept in GTFOHax-shared.json.
 //
 // Load runs before the hooks are created. Everything else has to be called on the render thread: that is the
 // only one that uses the world ESP map, and the settings other threads read are only ever changed in place.

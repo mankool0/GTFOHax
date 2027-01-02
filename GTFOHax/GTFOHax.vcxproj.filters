@@ -58,6 +58,9 @@
     <ClCompile Include="..\imgui\backends\imgui_impl_win32.cpp">
       <Filter>imgui</Filter>
     </ClCompile>
+    <ClCompile Include="menu_style.cpp">
+      <Filter>gtfohax</Filter>
+    </ClCompile>
     <ClCompile Include="menu.cpp">
       <Filter>gtfohax</Filter>
     </ClCompile>
@@ -208,6 +211,9 @@
       <Filter>imgui</Filter>
     </ClInclude>
     <ClInclude Include="menu.h">
+      <Filter>gtfohax</Filter>
+    </ClInclude>
+    <ClInclude Include="menu_style.h">
       <Filter>gtfohax</Filter>
     </ClInclude>
     <ClInclude Include="ui.h">
