@@ -64,6 +64,7 @@
     <ClCompile Include="hacks\enemy.cpp" />
     <ClCompile Include="hacks\esp.cpp" />
     <ClCompile Include="hacks\esp_render.cpp" />
+    <ClCompile Include="hacks\open_door.cpp" />
     <ClCompile Include="hacks\rooms.cpp" />
     <ClCompile Include="hacks\codes.cpp" />
     <ClCompile Include="hacks\loading.cpp" />
@@ -117,6 +118,7 @@
     <ClInclude Include="hacks\enemy.h" />
     <ClInclude Include="hacks\esp.h" />
     <ClInclude Include="hacks\esp_render.h" />
+    <ClInclude Include="hacks\open_door.h" />
     <ClInclude Include="hacks\rooms.h" />
     <ClInclude Include="hacks\codes.h" />
     <ClInclude Include="hacks\loading.h" />

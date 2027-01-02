@@ -48,6 +48,7 @@ namespace Config
     std::string Format(const Message& message);
     // The one to show right now, or nullptr
     const Toast* GetToast();
+    void ShowToast(const char* key, std::vector<std::string> args);
     // Checks the hotkey of a feature, and shows if that turned it on or off. nameKey is its name in the menu.
     void HandleToggle(KeyBindToggle& toggle, const char* nameKey);
 

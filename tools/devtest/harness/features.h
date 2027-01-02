@@ -790,6 +790,71 @@ namespace
             DescribeDoor(player, door, index);
     }
 
+    // ---- Behind a security door
+
+    template <typename List>
+    int CountOf(const List* list) { return list ? list->fields._size : 0; }
+
+    // As if its key, power cell or bulkhead key was used now, in whatever state the door is
+    void UnlockDoorLate(app::LocalPlayerAgent* player, size_t index)
+    {
+        const auto doors = SecurityDoors();
+        if (index >= doors.size())
+            return Event("doorway FAILED");
+        const auto& locks = reinterpret_cast<app::LG_SecurityDoor_Locks*>(doors[index]->fields.m_locks)->fields;
+        if (locks.m_powerGeneratorNeeded)
+            UseGenerator(player, locks.m_powerGeneratorNeeded);
+        else if (locks.m_bulkheadDCNeeded)
+            app::LG_SecurityDoor_OnBulkheadDCUnlock(doors[index], nullptr);
+        else
+            app::LG_SecurityDoor_UseChainedPuzzleOrUnlock(doors[index], app::SNet_get_LocalPlayer(nullptr), nullptr);
+    }
+
+    // For opening a door in another way than the game does: whether one can get through, what the level does when that
+    // happens, and how the enemies behind it are. Without a door, the alarms and the objectives.
+    void Doorway(size_t index)
+    {
+        const auto& events = (*app::Mastermind__TypeInfo)->static_fields->Current->fields.m_events;
+        const auto objectives = app::WardenObjectiveManager_get_CurrentState(nullptr);
+        Event("doorway alarms=" + std::to_string(CountOf(events)) + " objectives (status/step) main="
+            + std::to_string(static_cast<int>(objectives.main_status)) + "/" + std::to_string(static_cast<int>(objectives.main_subObj))
+            + " second=" + std::to_string(static_cast<int>(objectives.second_status)) + "/" + std::to_string(static_cast<int>(objectives.second_subObj))
+            + " third=" + std::to_string(static_cast<int>(objectives.third_status)) + "/" + std::to_string(static_cast<int>(objectives.third_subObj)));
+
+        const auto doors = SecurityDoors();
+        if (index >= doors.size())
+            return;
+        const auto& door = doors[index]->fields;
+        auto* gate = door._Gate_k__BackingField;
+        auto* area = gate->fields._.m_linksTo;
+        auto* zone = area ? area->fields.m_zone : nullptr;
+        if (!zone || ClassName(door.m_sync) != "LG_Door_Sync")
+            return Event("doorway FAILED");
+        const auto state = app::LG_Door_Sync_GetCurrentSyncState(reinterpret_cast<app::LG_Door_Sync*>(door.m_sync), nullptr);
+        const auto* data = zone->fields.m_settings->fields.m_zoneData;
+        auto* puzzle = reinterpret_cast<app::LG_SecurityDoor_Locks*>(door.m_locks)->fields._ChainedPuzzleToSolve_k__BackingField;
+        int modes[5] = {};
+        auto* nodes = zone->fields.m_courseNodes;
+        for (int i = 0; i < CountOf(nodes); i++)
+            for (int j = 0; j < CountOf(nodes->fields._items->vector[i]->fields.m_enemiesInNode); j++)
+                if (auto* enemy = nodes->fields._items->vector[i]->fields.m_enemiesInNode->fields._items->vector[j]; enemy && enemy->fields.m_alive)
+                    modes[static_cast<int>(enemy->fields.AI->fields._.m_mode) % 5]++;
+        std::string line = "doorway " + std::to_string(index) + " synced=" + std::to_string(static_cast<int>(state.status))
+            + " opened=" + std::to_string(state.hasBeenOpenedDuringGame) + " approached=" + std::to_string(state.hasBeenApproached)
+            + " traversable=" + std::to_string(gate->fields.m_isTraversable) + " checkpoint=" + std::to_string(gate->fields.IsCheckpointDoor)
+            + " saved at " + ToText((*app::CheckpointManager__TypeInfo)->static_fields->Current->fields.m_stateReplicator->fields.m_currentState.doorLockPosition)
+            + " layer=" + std::to_string(static_cast<int>(door.m_linksToLayerType)) + " scanning=" + std::to_string(puzzle && app::ChainedPuzzleInstance_get_IsActive(puzzle, nullptr))
+            + " behind: asleep=" + std::to_string(modes[4]) + " awake=" + std::to_string(modes[1]) + " scouts=" + std::to_string(modes[3]) + " other=" + std::to_string(modes[0] + modes[2]);
+        if (data)
+            line += " events: approach=" + std::to_string(CountOf(data->fields._EventsOnApproachDoor_k__BackingField))
+                + " unlock=" + std::to_string(CountOf(data->fields._EventsOnUnlockDoor_k__BackingField))
+                + " scanstart=" + std::to_string(CountOf(data->fields._EventsOnDoorScanStart_k__BackingField))
+                + " scandone=" + std::to_string(CountOf(data->fields._EventsOnDoorScanDone_k__BackingField))
+                + " open=" + std::to_string(CountOf(data->fields._EventsOnOpenDoor_k__BackingField))
+                + " enter=" + std::to_string(CountOf(data->fields._EventsOnEnter_k__BackingField));
+        Event(line);
+    }
+
     // ---- Hacking
 
     app::HackingTool* WieldedHackingTool(app::LocalPlayerAgent* player)
@@ -1263,7 +1328,7 @@ namespace
             return true;
         }
 
-        static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
+        static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "doorway", "hack", "gears",
             "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "killall", "types",
             "shake", "drama", "tap", "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
@@ -1343,6 +1408,16 @@ namespace
             float distance = 5;
             in >> action >> index >> distance;
             Door(player, action, index, distance);
+        }
+        else if (op == "doorway")
+        {
+            int index = -1;
+            std::string action;
+            in >> index >> action;
+            if (action == "unlock")
+                UnlockDoorLate(player, index);
+            else
+                Doorway(index);
         }
         else if (op == "hack")
         {
