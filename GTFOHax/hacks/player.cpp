@@ -11,6 +11,7 @@ namespace Player
     KeyBindToggle infiStaminaToggleKey;
     KeyBindToggle glueInstantToggleKey;
     KeyBindToggle instaHackToggleKey;
+    KeyBindToggle instantInteractToggleKey;
     KeyBindToggle instantScanToggleKey;
     KeyBindToggle soloScanToggleKey;
     KeyBindToggle autoScanToggleKey;
@@ -55,6 +56,7 @@ namespace Player
         Config::HandleToggle(infiStaminaToggleKey, "player_infinite_stamina");
         Config::HandleToggle(glueInstantToggleKey, "player_gluegun_no_cooldown");
         Config::HandleToggle(instaHackToggleKey, "player_instant_hack");
+        Config::HandleToggle(instantInteractToggleKey, "player_instant_interact");
         Config::HandleToggle(instantScanToggleKey, "player_instant_scan");
         Config::HandleToggle(soloScanToggleKey, "player_solo_scan");
         Config::HandleToggle(autoScanToggleKey, "player_auto_scan");

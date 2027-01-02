@@ -314,6 +314,7 @@ namespace
         v("InfiStaminaToggleKey", Player::infiStaminaToggleKey);
         v("GlueInstantToggleKey", Player::glueInstantToggleKey);
         v("InstaHackToggleKey", Player::instaHackToggleKey);
+        v("InstantInteractToggleKey", Player::instantInteractToggleKey);
         v("InstantScanToggleKey", Player::instantScanToggleKey);
         v("SoloScanToggleKey", Player::soloScanToggleKey);
         v("AutoScanToggleKey", Player::autoScanToggleKey);

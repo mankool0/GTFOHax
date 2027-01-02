@@ -27,6 +27,7 @@ namespace Hooks
     void hkHackingMinigame_TimingGrid_StartGame(app::HackingMinigame_TimingGrid* __this, MethodInfo* method);
     void hkHackingTool_UpdateHackSequence(app::HackingTool* __this, MethodInfo* method);
     void hkInteract_Hack_TriggerInteractionAction(app::Interact_Hack* __this, app::PlayerAgent* source, MethodInfo* method);
+    bool hkInteract_Timed_PlayerCheckInput(app::Interact_Timed* __this, app::PlayerAgent* agent, MethodInfo* method);
     void hkCP_Bioscan_Core_Master_OnPlayerScanChangedCheckProgress(app::CP_Bioscan_Core* __this, float scanProgress, app::List_1_Player_PlayerAgent_* playersInScan, int32_t inScanMax, app::Boolean__Array* reqObjsInScan, MethodInfo* method);
     void hkCP_Bioscan_Core_Update(app::CP_Bioscan_Core* __this, MethodInfo* method);
     void hkPlayerStamina_UseStamina(app::PlayerStamina* __this, app::PlayerStamina_ActionCost cost, float deltaTime, MethodInfo* method);
