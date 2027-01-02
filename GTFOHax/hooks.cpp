@@ -1,5 +1,6 @@
 #include "hooks.h"
 #include "menu.h"
+#include "menu_style.h"
 #include "ui.h"
 #include "hacks/player.h"
 #include "framework/helpers.h"
@@ -2527,6 +2528,7 @@ void Hooks::hkLocalPlayerAgent_LateUpdate(app::LocalPlayerAgent* __this, MethodI
 static void InitImGuiContextAndFonts(HWND hwnd)
 {
     ImGui::CreateContext();
+    MenuStyle::Apply();
 
     ImGuiIO& io = ImGui::GetIO();
     ImFontConfig config;
@@ -2571,6 +2573,7 @@ static void InitImGuiContextAndFonts(HWND hwnd)
     G::espFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(
         Fonts::GetRobotoFontDataTTFBase85(), 14, &config);
 #endif
+    G::scalableFont = G::chineseFontAvailable ? G::defaultFont : io.Fonts->AddFontDefaultVector();
 
     I18N::InitializeAfterFontLoad(G::chineseFontAvailable);
 
@@ -2935,7 +2938,7 @@ static void RenderImGuiOnSwapChain(IDXGISwapChain* pSwapChain, UINT Flags)
         BuildImGuiFrame();
 
         ImDrawData* drawData = ImGui::GetDrawData();
-        if (!drawData || drawData->CmdListsCount <= 0)
+        if (!drawData || drawData->CmdLists.empty())
             return;
         // ImGui_ImplDX12_RenderDrawData would return without moving on to its next buffers
         if (drawData->DisplaySize.x <= 0.0f || drawData->DisplaySize.y <= 0.0f)

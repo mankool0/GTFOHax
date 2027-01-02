@@ -668,20 +668,20 @@ namespace
         const ESP::AgentESPSection& section = *enemy.section;
         const float ratio = enemy.health / enemy.healthMax;
         const float height = enemy.boxMax.y - enemy.boxMin.y;
-        const ImVec2 topRight(enemy.boxMin.x - 2, enemy.boxMin.y);
-        const ImVec2 bottomLeft(enemy.boxMin.x - (section.healthBarThickness + 4.0f), enemy.boxMin.y + height);
-        const ImVec2 fillBottomLeft(bottomLeft.x + 1, bottomLeft.y);
-        const ImVec2 fillTopRight(topRight.x - 1, fillBottomLeft.y - (height - 2) * ratio - 2.0f);
+        const ImVec2 topLeft(enemy.boxMin.x - (section.healthBarThickness + 4.0f), enemy.boxMin.y);
+        const ImVec2 bottomRight(enemy.boxMin.x - 2, enemy.boxMax.y);
+        const ImVec2 fillTopLeft(topLeft.x + 1, bottomRight.y - (height - 2) * ratio - 2.0f);
+        const ImVec2 fillBottomRight(bottomRight.x - 1, bottomRight.y);
         // Green when full, yellow at half, red when almost dead
         const ImVec4 color((std::min)((2.0f * (100 - (ratio * 100.0f))) / 100.0f, 1.0f), (std::min)((2.0f * (ratio * 100.0f)) / 100.0f, 1.0f), 0.0f, 1.0f);
 
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-        drawList->AddRect(bottomLeft, topRight, FadeOutline(IM_COL32_BLACK, entry.opacity));
-        drawList->AddRectFilled(fillBottomLeft, fillTopRight, Fade(color, entry.opacity));
+        drawList->AddRect(topLeft, bottomRight, FadeOutline(IM_COL32_BLACK, entry.opacity));
+        drawList->AddRectFilled(fillTopLeft, fillBottomRight, Fade(color, entry.opacity));
 
         if (section.healthBarText && (ratio != 1.0f || section.healthBarTextFull))
         {
-            DrawLabel(ImVec2(fillTopRight.x - (section.healthBarThickness / 2), fillTopRight.y), Fade(section.healthBarTextColor, entry.opacity),
+            DrawLabel(ImVec2(fillBottomRight.x - (section.healthBarThickness / 2), fillTopLeft.y), Fade(section.healthBarTextColor, entry.opacity),
                 FadeOutline(section.healthBarTextOutlineColor, entry.opacity), std::to_string(llround(enemy.health)), Align::Above);
         }
     }

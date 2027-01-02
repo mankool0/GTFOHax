@@ -7,6 +7,7 @@
 #include "player.h"
 #include "aimbot.h"
 #include "i18n/i18n.h"
+#include "menu_style.h"
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -270,6 +271,35 @@ static std::map<std::string, std::function<void()>> tests = {
     CHECK(!Config::Save() && Noticed("notice_save_newer") && ReadJson(DEFAULT) == doc);
     CHECK(Config::Create("Mine", false) && Config::Active() == "Mine");
     CHECK(!Config::Switch("") && Config::Active() == "Mine");
+} },
+{ "menu_style", [] {
+    // A shared file from before there was a style, and then one with values that can't be used
+    WriteText(SHARED, json{ {"Version", SaveFile::CURRENT_VERSION}, {"Language", "English"} }.dump());
+    Config::Load();
+    const MenuStyle::Settings classic = MenuStyle::settings;
+    CHECK(classic.size == 100 && classic.rounding == 0 && classic.colors.background.w == 0.94f);
+
+    MenuStyle::settings.size = 150;
+    MenuStyle::settings.colors.accent = ImVec4(1.0f, 0.5f, 0.25f, 1.0f);
+    Config::UpdateInput(); // the first one always looks for changes
+    json style = ReadJson(SHARED)["MenuStyle"];
+    CHECK(style["Size"] == 150 && style["Accent"]["Y"] == 0.5f);
+
+    MenuStyle::settings.rounding = 6;
+    Config::UpdateInput();
+    CHECK(ReadJson(SHARED)["MenuStyle"]["Rounding"] == 0); // still being changed
+    MenuStyle::revision++;
+    Config::UpdateInput();
+    json shared = ReadJson(SHARED);
+    CHECK(shared["MenuStyle"]["Rounding"] == 6);
+    CHECK(!Config::HasUnsavedChanges()); // it isn't in the saves
+
+    shared["MenuStyle"]["Size"] = "big";
+    shared["MenuStyle"]["Text"] = 5;
+    WriteText(SHARED, shared.dump());
+    Config::Load();
+    CHECK(MenuStyle::settings.rounding == 6 && MenuStyle::settings.colors.accent.y == 0.5f);
+    CHECK(MenuStyle::settings.colors.text.x == classic.colors.text.x);
 } },
 { "newer_shared", [] {
     json doc = { {"Version", SaveFile::CURRENT_VERSION + 1}, {"MenuKey", { {"KeyCode", (int)KeyBind::F5} }}, {"New", 1} };

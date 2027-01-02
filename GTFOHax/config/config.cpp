@@ -10,6 +10,7 @@
 #include "helpers.h"
 #include "savefile.h"
 #include "i18n/i18n.h"
+#include "menu_style.h"
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -380,6 +381,17 @@ namespace
         v("CycleSavesKey", Config::cycleKey);
         v("LastSave", active);
         v("Language", I18N::chosenLanguage);
+        v.Object("MenuStyle", [](V& v) {
+            MenuStyle::Settings& style = MenuStyle::settings;
+            v("Background", style.colors.background);
+            v("Text", style.colors.text);
+            v("Accent", style.colors.accent);
+            v("Fields", style.colors.fields);
+            v("Title", style.colors.title);
+            v("Tab", style.colors.tab);
+            v("Size", style.size);
+            v("Rounding", style.rounding);
+        });
     }
 
     json Snapshot()
@@ -697,9 +709,10 @@ namespace Config
         {
             static KeyBind menuKey, unloadKey, cycle;
             static std::string lastActive, language;
+            static int styleRevision;
             static bool first = true;
             if (first || !(menuKey == G::menuKey) || !(unloadKey == G::unloadKey) || !(cycle == cycleKey) || lastActive != active
-                || language != I18N::chosenLanguage)
+                || language != I18N::chosenLanguage || styleRevision != MenuStyle::revision)
             {
                 first = false;
                 menuKey = G::menuKey;
@@ -707,6 +720,7 @@ namespace Config
                 cycle = cycleKey;
                 lastActive = active;
                 language = I18N::chosenLanguage;
+                styleRevision = MenuStyle::revision;
                 if (SharedSnapshot() != savedShared && !SaveShared())
                     AddNotice("notice_shared_failed");
             }

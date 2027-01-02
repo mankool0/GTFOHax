@@ -52,6 +52,7 @@ namespace G {
     ImVec2 viewSize;
 
     ImFont* defaultFont;
+    ImFont* scalableFont;
     ImFont* espFont;
     bool chineseFontAvailable = false;
 

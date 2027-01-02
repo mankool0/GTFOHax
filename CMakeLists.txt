@@ -60,6 +60,7 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/InputUtil.cpp
     ${SRC_DIR}/hooks.cpp
     ${SRC_DIR}/menu.cpp
+    ${SRC_DIR}/menu_style.cpp
     ${SRC_DIR}/i18n/i18n.cpp
 )
 
