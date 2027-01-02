@@ -10,6 +10,7 @@ namespace ESP
 
     bool itemDots = false;
     int itemDotDistance = 60;
+    int textSize = 14;
 
     AgentESP enemyESP;
 

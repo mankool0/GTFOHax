@@ -2492,6 +2492,9 @@ static void InitImGuiContextAndFonts(HWND hwnd)
     ImGuiIO& io = ImGui::GetIO();
     ImFontConfig config;
     config.FontLoaderFlags |= ImGuiFreeTypeBuilderFlags_ForceAutoHint;
+    // The lines of small letters are thinner than a pixel, which makes them darker than the color that was chosen
+    ImFontConfig espConfig = config;
+    espConfig.RasterizerMultiply = 1.5f;
 
 #if ENABLE_CHINESE
     const ImWchar* chineseRanges = io.Fonts->GetGlyphRangesChineseFull();
@@ -2519,18 +2522,19 @@ static void InitImGuiContextAndFonts(HWND hwnd)
 
     if (loadedFontPath) {
         G::defaultFont = menuFont;
-        G::espFont = io.Fonts->AddFontFromFileTTF(loadedFontPath, 14.0f, &config, chineseRanges);
+        G::popupFont = menuFont;
+        G::espFont = io.Fonts->AddFontFromFileTTF(loadedFontPath, 14.0f, &espConfig, chineseRanges);
         G::chineseFontAvailable = true;
     } else {
         G::defaultFont = io.Fonts->AddFontDefault();
-        G::espFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(
-            Fonts::GetRobotoFontDataTTFBase85(), 14, &config);
+        G::popupFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(Fonts::GetRobotoFontDataTTFBase85(), 14, &config);
+        G::espFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(Fonts::GetRobotoFontDataTTFBase85(), 14, &espConfig);
         G::chineseFontAvailable = false;
     }
 #else
     G::defaultFont = io.Fonts->AddFontDefault();
-    G::espFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(
-        Fonts::GetRobotoFontDataTTFBase85(), 14, &config);
+    G::popupFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(Fonts::GetRobotoFontDataTTFBase85(), 14, &config);
+    G::espFont = io.Fonts->AddFontFromMemoryCompressedBase85TTF(Fonts::GetRobotoFontDataTTFBase85(), 14, &espConfig);
 #endif
     G::scalableFont = G::chineseFontAvailable ? G::defaultFont : io.Fonts->AddFontDefaultVector();
 
