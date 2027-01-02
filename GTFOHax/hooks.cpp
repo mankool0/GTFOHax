@@ -1025,6 +1025,7 @@ void Hooks::InitHooks()
     HOOKATTACH(PlayerStamina_UseStamina);
     HOOKATTACH(PlayerStamina_LateUpdate);
     HOOKATTACH(BulletWeaponArchetype_Update);
+    HOOKATTACH(MWS_ChargeUp_Enter);
     HOOKATTACH(ArtifactPickup_Core_Setup);
     HOOKATTACH(CommodityPickup_Core_Setup);
     HOOKATTACH(ConsumablePickup_Core_Setup);
@@ -1764,6 +1765,17 @@ void Hooks::hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, M
     }
 
     fpOFunc(__this, method);
+}
+
+// Instant Melee Charge: the game sets the time to full power when a charge starts, and divides the elapsed time by it
+// in every frame. The warning and the swing that come by themselves have their own times.
+void Hooks::hkMWS_ChargeUp_Enter(app::MWS_ChargeUp* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::MWS_ChargeUp*, MethodInfo*)>(hooks["MWS_ChargeUp_Enter"]);
+    fpOFunc(__this, method);
+
+    if (Player::instantMeleeChargeToggleKey.isToggled())
+        __this->fields.m_maxDamageTime = 0.0001f; // not 0, because the elapsed time can be 0 too
 }
 
 // Objects can be set up twice, such as the HSU that is the objective

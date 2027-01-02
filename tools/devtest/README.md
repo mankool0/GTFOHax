@@ -94,6 +94,11 @@ These are for the other features. Distances are in metres, positions are the gam
   last charged swing.
 - `shake KIND` shakes the view like `damage`, `melee`, `level` (explosions and rooms), `elevator` or `cough` do, and
   prints how far that moved and turned the camera. Stand still for it, and compare it with `none`.
+- `melee SECONDS [STAMINA]` attacks with the melee weapon in hand (`gear 10 N`, then `wield 10`) and holds the button that
+  long. Prints when the weapon changed its state, how strong a charged attack was when it was let go (`power`, 1 is full),
+  and when and how often the blinks and sounds for "charged" and "about to swing" came. `MELEE` lines tell what was hit
+  and, on the host, the health of the enemy. STAMINA is 1 unless you set it, as it changes the charge time. `melee info`
+  prints the times and the damage of the weapon.
 - `probe` prints the item in hand, the ammo, the health, infection, stamina and state of the player.
 - `drama N` keeps the game in a `DRAMA_State`, such as 6 (combat) or 2 (exploration), whatever the enemies do. Stamina
   costs and recovers differently in combat. `drama` alone ends that. `breathing` lines show when the player starts and

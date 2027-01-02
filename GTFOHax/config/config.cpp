@@ -318,6 +318,7 @@ namespace
         v("SoloScanToggleKey", Player::soloScanToggleKey);
         v("AutoScanToggleKey", Player::autoScanToggleKey);
         v("FullAutoToggleKey", Player::fullAutoToggleKey);
+        v("InstantMeleeChargeToggleKey", Player::instantMeleeChargeToggleKey);
         v("NoRecoilToggleKey", Player::noRecoilToggleKey);
         v("NoSpreadToggleKey", Player::noSpreadToggleKey);
         v("NoShakeToggleKey", Player::noShakeToggleKey);

@@ -32,6 +32,7 @@ namespace Hooks
     void hkPlayerStamina_UseStamina(app::PlayerStamina* __this, app::PlayerStamina_ActionCost cost, float deltaTime, MethodInfo* method);
     void hkPlayerStamina_LateUpdate(app::PlayerStamina* __this, MethodInfo* method);
     void hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, MethodInfo* method);
+    void hkMWS_ChargeUp_Enter(app::MWS_ChargeUp* __this, MethodInfo* method);
     void hkItemDataBlock_OnPostSetup(app::ItemDataBlock* __this, MethodInfo* method);
     
     void hkArtifactPickup_Core_Setup(app::ArtifactPickup_Core* __this, app::ArtifactCategory__Enum category, MethodInfo* method);
