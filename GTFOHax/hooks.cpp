@@ -11,6 +11,7 @@
 #include "hacks/loading.h"
 #include "hacks/fullbright.h"
 #include "hacks/codes.h"
+#include "hacks/tool_strength.h"
 
 #include <utility>
 #include <vector>
@@ -1079,6 +1080,7 @@ void Hooks::InitHooks()
     HOOKATTACH(CoroutineManager_EaseLocalPos);
     HOOKATTACH(CoroutineManager_EaseLocalRot);
     HOOKATTACH(CoroutineManager_EaseLocalScale);
+    ToolStrength::AttachHooks();
 
     g_hooksEnabled = true;
     const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
@@ -2162,6 +2164,7 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
     G::localPlayer = reinterpret_cast<app::PlayerAgent*>(__this);
 
     G::RunQueuedActions();
+    ToolStrength::UpdateHooks();
     UpdateFullHealthRevive(__this);
 
     if (g_cursorSyncNeeded.exchange(false, std::memory_order_acq_rel))

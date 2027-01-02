@@ -642,15 +642,21 @@ namespace
         return line;
     }
 
-    std::vector<app::LG_SecurityDoor*> SecurityDoors()
+    // Always in the same order, and the same in every game
+    template <typename T>
+    std::vector<T*> FindDoors(const char* name)
     {
-        auto doors = FindObjects<app::LG_SecurityDoor>("LevelGeneration", "LG_SecurityDoor");
-        // Always in the same order, and the same in every game
+        auto doors = FindObjects<T>("LevelGeneration", name);
         std::sort(doors.begin(), doors.end(), [](auto* a, auto* b) {
             const auto x = PositionOf(a), y = PositionOf(b);
             return x.x != y.x ? x.x < y.x : x.z < y.z;
         });
         return doors;
+    }
+
+    std::vector<app::LG_SecurityDoor*> SecurityDoors()
+    {
+        return FindDoors<app::LG_SecurityDoor>("LG_SecurityDoor");
     }
 
     // The state, and everything the game writes at the door
