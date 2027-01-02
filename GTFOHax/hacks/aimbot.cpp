@@ -855,6 +855,13 @@ namespace Aimbot
         const float halfFov = settings.aimFov * 0.5f;
         const int32_t bulletRayMask = GetBulletRayMask(settings.visibleOnly);
 
+        // Once it has a target, it keeps it while it can be shot, also when another enemy would be the better choice now.
+        // Without a key to hold, silent aim has no moment to choose another one, so there it follows the crosshair.
+        const bool keepsTarget = settings.holdOnly || settings.GetMode() == AimMode::MoveCamera;
+        app::EnemyAgent* const keptEnemy = keepsTarget ? lockedEnemy.load() : nullptr;
+        static std::chrono::steady_clock::time_point lastClearShot; // at the kept enemy
+        const auto now = std::chrono::steady_clock::now();
+
         // Validating the limbs of an enemy is expensive, and there can be hundreds of enemies in a level. So take them
         // best first, and stop at the first one that can be hit. For the FOV priority the angle to the closest limb is
         // only known after validating, so an enemy first comes up at the smallest angle it could have, and then
@@ -890,6 +897,12 @@ namespace Aimbot
                 minAngle = (std::max)(0.0f, Math::Vector3AngleDeg(playerForwardVec, delta) - asinf(radius / dist) * 57.29577951308232f);
             if (minAngle > halfFov)
                 continue;
+
+            if (enemyInfo->enemyAgent == keptEnemy)
+            {
+                candidates.push_back({ enemyInfo, -1.0f, true }); // comes first
+                continue;
+            }
 
             switch (settings.priority)
             {
@@ -931,29 +944,46 @@ namespace Aimbot
 
             int limbCandCount = 0;
             float minAngle = 999.0f;
-            for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
+            const auto findLimbs = [&](bool visibleOnly)
             {
-                const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
-                if (!IsLimbDamageableCandidate(bone, allowArmor))
-                    continue;
-                if (settings.visibleOnly && !bone.visible)
-                    continue;
+                limbCandCount = 0;
+                for (int bi = 0; bi < enemyInfo->damageableBoneCount; bi++)
+                {
+                    const Enemy::Bone& bone = enemyInfo->damageableBones[bi];
+                    if (!IsLimbDamageableCandidate(bone, allowArmor))
+                        continue;
+                    if (visibleOnly && !bone.visible)
+                        continue;
 
-                app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
-                float angle = Math::Vector3AngleDeg(playerForwardVec, boneDelta);
-                if (angle > halfFov)
-                    continue;
+                    app::Vector3 boneDelta = Math::Vector3Sub(bone.position, localEyePos);
+                    float angle = Math::Vector3AngleDeg(playerForwardVec, boneDelta);
+                    if (angle > halfFov)
+                        continue;
 
-                minAngle = (std::min)(minAngle, angle);
-                limbCands[limbCandCount++] = {
-                    bi,
-                    GetLimbTier(bone.limbType),
-                    roundf(bone.health * 100.0f),
-                    angle
-                };
-            }
+                    minAngle = (std::min)(minAngle, angle);
+                    limbCands[limbCandCount++] = {
+                        bi,
+                        GetLimbTier(bone.limbType),
+                        roundf(bone.health * 100.0f),
+                        angle
+                    };
+                }
 
-            if (limbCandCount == 0)
+                // Sort limbs best-first: Weakspot > Normal > Armor, then higher limb HP (avoids overkill
+                // waste on partially damaged clamped tumors), then closest angle to crosshair.
+                std::sort(limbCands, limbCands + limbCandCount, [](const LimbCandidate& a, const LimbCandidate& b) {
+                    if (a.tier != b.tier)
+                        return a.tier > b.tier;
+                    if (a.health != b.health)
+                        return a.health > b.health;
+                    return a.angle < b.angle;
+                });
+            };
+            findLimbs(settings.visibleOnly);
+
+            // Another enemy or a pillar in between for a moment isn't a reason to change the target
+            const bool keepCovered = enemyInfo->enemyAgent == keptEnemy && now - lastClearShot < std::chrono::milliseconds(500);
+            if (limbCandCount == 0 && !keepCovered)
                 continue;
 
             if (!cand.exact)
@@ -962,16 +992,6 @@ namespace Aimbot
                 std::push_heap(candidates.begin(), candidates.end(), isWorse);
                 continue;
             }
-
-            // Sort limbs best-first: Weakspot > Normal > Armor, then higher limb HP (avoids overkill
-            // waste on partially damaged clamped tumors), then closest angle to crosshair.
-            std::sort(limbCands, limbCands + limbCandCount, [](const LimbCandidate& a, const LimbCandidate& b) {
-                if (a.tier != b.tier)
-                    return a.tier > b.tier;
-                if (a.health != b.health)
-                    return a.health > b.health;
-                return a.angle < b.angle;
-            });
 
             int chosenIdx = -1;
             app::Vector3 chosenAimPos{};
@@ -1007,8 +1027,19 @@ namespace Aimbot
                 }
             }
 
-            if (chosenIdx == -1)
-                continue;
+            if (chosenIdx != -1)
+            {
+                lastClearShot = now;
+            }
+            else
+            {
+                if (keepCovered)
+                    findLimbs(false);
+                if (!keepCovered || limbCandCount == 0)
+                    continue;
+                chosenIdx = limbCands[0].index;
+                chosenAimPos = enemyInfo->damageableBones[chosenIdx].position;
+            }
 
             const Enemy::Bone& bestBone = enemyInfo->damageableBones[chosenIdx];
             lockedEnemy = enemyInfo->enemyAgent;
@@ -1037,10 +1068,9 @@ namespace Aimbot
                     targetColliderId = 0;
                     targetUseOutwardOffset = false;
                 }
-                // Smoothing is how much of the angle to the target is left after 1/60 s, at any distance and frame rate
-                const float left = settings.smoothing > 0.0f ? powf(settings.smoothing, app::Time_get_deltaTime(NULL) * 60.0f) : 0.0f;
-                app::Vector3 boneVec = app::Vector3_Normalize(Math::Vector3Sub(chosenAimPos, localEyePos), NULL);
-                app::Vector3 aimVec = app::Vector3_Slerp(boneVec, playerForwardVec, left, NULL);
+                app::Vector3 aimVec = Math::Vector3Sub(chosenAimPos, localEyePos);
+                if (settings.smoothing > 0.0f)
+                    aimVec = Math::TurnTowards(playerForwardVec, aimVec, settings.GetTurnSpeed() * app::Time_get_deltaTime(NULL));
                 app::FPSCamera_SetLookDirection(localPlayerAgent->fields.m_FPSCamera, aimVec, NULL);
             }
             foundEnemy = true;

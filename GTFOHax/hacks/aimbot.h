@@ -1,6 +1,7 @@
 #pragma once
 #include "globals.h"
 #include "InputUtil.h"
+#include <algorithm>
 #include <vector>
 #include <chrono>
 #include <map>
@@ -128,6 +129,8 @@ namespace Aimbot
         MagicBullet, // also fires them from next to the target
     };
 
+    constexpr float MAX_SMOOTHING = 0.99f;
+
     struct Settings
     {
         KeyBindToggle toggleKey;
@@ -164,6 +167,8 @@ namespace Aimbot
         //AimType aimType = AimType::Best;
         EnemyPriority priority = EnemyPriority::FOV;
 
+        // How fast the view turns to the target, in degrees per second. Without smoothing it's instant.
+        float GetTurnSpeed() const { return 1000.0f * (1.0f - (std::min)(smoothing, MAX_SMOOTHING)); }
         AimMode GetMode() const { return !silentAim ? AimMode::MoveCamera : magicBullet ? AimMode::MagicBullet : AimMode::Silent; }
         void SetMode(AimMode mode)
         {

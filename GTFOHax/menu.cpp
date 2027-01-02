@@ -496,6 +496,7 @@ void RenderTabAimbot()
 
     ImGui::PushID("Hold");
     ImGui::Checkbox(I18N::T("aimbot_on_hold"), &settings.holdOnly);
+    HelpMarker("aimbot_on_hold_help");
     HotkeyAtValueX(settings.holdKey);
     if (settings.holdOnly && !settings.holdKey.isSet() && !settings.holdKey.isWaiting())
         ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", I18N::T("aimbot_hold_needs_key"));
@@ -512,7 +513,10 @@ void RenderTabAimbot()
     if (mode == Aimbot::AimMode::MoveCamera)
     {
         ValueRow("aimbot_smoothing", ROW_HELP);
-        ImGui::SliderFloat("##Smoothing", &settings.smoothing, 0.0f, 0.999f);
+        char format[32] = "%.2f";
+        if (settings.smoothing > 0.0f)
+            snprintf(format, sizeof(format), "%%.2f (%.0f\xC2\xB0/s)", settings.GetTurnSpeed());
+        ImGui::SliderFloat("##Smoothing", &settings.smoothing, 0.0f, Aimbot::MAX_SMOOTHING, format);
     }
     else if (mode == Aimbot::AimMode::MagicBullet)
     {
