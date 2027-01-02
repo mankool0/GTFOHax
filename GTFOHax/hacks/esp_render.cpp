@@ -668,10 +668,11 @@ namespace
         const ESP::AgentESPSection& section = *enemy.section;
         const float ratio = enemy.health / enemy.healthMax;
         const float height = enemy.boxMax.y - enemy.boxMin.y;
-        const ImVec2 topLeft(enemy.boxMin.x - (section.healthBarThickness + 4.0f), enemy.boxMin.y);
-        const ImVec2 bottomRight(enemy.boxMin.x - 2, enemy.boxMax.y);
-        const ImVec2 fillTopLeft(topLeft.x + 1, bottomRight.y - (height - 2) * ratio - 2.0f);
-        const ImVec2 fillBottomRight(bottomRight.x - 1, bottomRight.y);
+        // A full bar is as tall as the box, with the outline around it
+        const ImVec2 topLeft(enemy.boxMin.x - (section.healthBarThickness + 4.0f), enemy.boxMin.y - 1);
+        const ImVec2 bottomRight(enemy.boxMin.x - 2, enemy.boxMax.y + 1);
+        const ImVec2 fillTopLeft(topLeft.x + 1, enemy.boxMax.y - (height - 2) * ratio - 2.0f);
+        const ImVec2 fillBottomRight(bottomRight.x - 1, enemy.boxMax.y);
         // Green when full, yellow at half, red when almost dead
         const ImVec4 color((std::min)((2.0f * (100 - (ratio * 100.0f))) / 100.0f, 1.0f), (std::min)((2.0f * (ratio * 100.0f)) / 100.0f, 1.0f), 0.0f, 1.0f);
 
@@ -807,8 +808,12 @@ void RenderESP()
         CollectEnemies(entries, *frame);
     if (ESP::worldESPToggleKey.isToggled())
         CollectItems(entries);
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     // Nothing in the black bars
-    ImGui::GetBackgroundDrawList()->PushClipRect(G::viewPos, ImVec2(G::viewPos.x + G::viewSize.x, G::viewPos.y + G::viewSize.y));
+    drawList->PushClipRect(G::viewPos, ImVec2(G::viewPos.x + G::viewSize.x, G::viewPos.y + G::viewSize.y));
+    // Since 1.93, ImGui blurs the edges of filled rectangles between two pixels and draws lines half a pixel further up
+    // and to the left. This keeps the shapes as they were.
+    drawList->PushDrawFlag(ImDrawFlags_StrokeLegacy, true);
     ImGui::PushFont(G::espFont);
     FindFocus(entries);
     ApplyDetail(entries);
@@ -823,5 +828,6 @@ void RenderESP()
         Aimbot::RenderHitGhosts();   // Render magic bullet hit ghost effects
         Aimbot::RenderBulletRays();  // Render magic bullet trajectory rays
     }
-    ImGui::GetBackgroundDrawList()->PopClipRect();
+    drawList->PopDrawFlag();
+    drawList->PopClipRect();
 }
