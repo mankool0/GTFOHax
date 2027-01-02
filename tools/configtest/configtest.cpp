@@ -104,16 +104,17 @@ static std::map<std::string, std::function<void()>> tests = {
 { "esp_details", [] {
     WriteText(DEFAULT, Fixture()); // the new features are off, so everything looks like it did before
     Config::Load();
-    CHECK(!ESP::itemDots && !ESP::enemyESP.aimDetails && ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal);
+    CHECK(!ESP::itemDots && !ESP::enemyESP.aimDetails && ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal && ESP::textSize == 14);
     CHECK(ESP::espItemsMap["KEYCARD"]->alwaysNamed && !ESP::espItemsMap["Glow Stick"]->alwaysNamed && !ESP::espItemsMap["Terminal"]->alwaysNamed);
     ESP::itemDots = ESP::enemyESP.aimDetails = true;
     ESP::itemDotDistance = 80;
+    ESP::textSize = 20;
     ESP::enemyESP.outOfReach = ESP::OutOfReach::Hidden;
     ESP::espItemsMap["KEYCARD"]->alwaysNamed = false;
     CHECK(Config::HasUnsavedChanges() && Config::Create("New look", false));
-    CHECK(Config::Switch("") && !ESP::itemDots && !ESP::enemyESP.aimDetails && ESP::itemDotDistance == 60);
+    CHECK(Config::Switch("") && !ESP::itemDots && !ESP::enemyESP.aimDetails && ESP::itemDotDistance == 60 && ESP::textSize == 14);
     CHECK(ESP::enemyESP.outOfReach == ESP::OutOfReach::Normal && ESP::espItemsMap["KEYCARD"]->alwaysNamed);
-    CHECK(Config::Switch("New look") && ESP::itemDots && ESP::enemyESP.aimDetails && ESP::itemDotDistance == 80);
+    CHECK(Config::Switch("New look") && ESP::itemDots && ESP::enemyESP.aimDetails && ESP::itemDotDistance == 80 && ESP::textSize == 20);
     CHECK(ESP::enemyESP.outOfReach == ESP::OutOfReach::Hidden && !ESP::espItemsMap["KEYCARD"]->alwaysNamed);
     // Values that don't exist
     json broken = ReadJson(SAVES / "New look.json");

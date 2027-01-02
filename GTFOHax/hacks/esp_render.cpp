@@ -373,8 +373,8 @@ namespace
         return Fade(ImGui::GetColorU32(color), opacity);
     }
 
-    // Outlines are more transparent than what they are around. The copies of a text that make up its outline are on top
-    // of each other, so with the same opacity, only a dark smudge would be left of it.
+    // Outlines are more transparent than what they are around. With the same opacity, only a dark smudge would be left of
+    // a text.
     template <typename T>
     ImU32 FadeOutline(const T& color, float opacity)
     {
@@ -603,8 +603,12 @@ namespace
         ImDrawList* drawList = ImGui::GetBackgroundDrawList();
         const ImVec2 size = ImGui::CalcTextSize(text.c_str());
         const ImVec2 topLeft(pos.x - size.x / 2, align == Align::Above ? pos.y - size.y : pos.y);
-        for (const ImVec2& offset : { ImVec2(1, 1), ImVec2(-1, -1), ImVec2(1, -1), ImVec2(-1, 1) })
-            drawList->AddText(ImVec2(topLeft.x + offset.x, topLeft.y + offset.y), outlineColor, text.c_str());
+        // The copies that make up the outline are on top of each other, so each one has to be more transparent than it
+        const float outlineOpacity = (outlineColor >> IM_COL32_A_SHIFT) / 255.0f;
+        const ImU32 copyColor = Fade(outlineColor | IM_COL32_A_MASK, 1.0f - std::sqrt(1.0f - outlineOpacity));
+        for (const ImVec2& offset : { ImVec2(1, 1), ImVec2(-1, -1), ImVec2(1, -1), ImVec2(-1, 1),
+                 ImVec2(1, 0), ImVec2(-1, 0), ImVec2(0, 1), ImVec2(0, -1) })
+            drawList->AddText(ImVec2(topLeft.x + offset.x, topLeft.y + offset.y), copyColor, text.c_str());
         drawList->AddText(topLeft, color, text.c_str());
         return size.y;
     }
@@ -810,7 +814,7 @@ void RenderESP()
         CollectItems(entries);
     // Nothing in the black bars
     ImGui::GetBackgroundDrawList()->PushClipRect(G::viewPos, ImVec2(G::viewPos.x + G::viewSize.x, G::viewPos.y + G::viewSize.y));
-    ImGui::PushFont(G::espFont);
+    ImGui::PushFont(G::espFont, (float)std::clamp(ESP::textSize, ESP::MIN_TEXT_SIZE, ESP::MAX_TEXT_SIZE));
     FindFocus(entries);
     ApplyDetail(entries);
     SmoothOpacity(entries);

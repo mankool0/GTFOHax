@@ -403,6 +403,9 @@ namespace ESP
     extern KeyBindToggle worldESPToggleKey;
     extern bool itemDots; // far items are only dots
     extern int itemDotDistance;
+    constexpr int MIN_TEXT_SIZE = 10;
+    constexpr int MAX_TEXT_SIZE = 28;
+    extern int textSize; // for enemies and items
     extern AgentESP enemyESP;
 
     // While it's down, everything that is turned on is shown, at any distance and without what makes less of it visible

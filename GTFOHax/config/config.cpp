@@ -357,6 +357,7 @@ namespace
         });
 
         v("RevealKey", ESP::revealKey);
+        v("ESPTextSize", ESP::textSize);
 
         v.Object("EnemyAimbot", [](V& v) { DescribeAimbot(v, Aimbot::settings); });
     }

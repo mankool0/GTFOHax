@@ -77,6 +77,7 @@ namespace I18N {
         {"esp_items_none", {{Language::English, "No items found"} ZH("未找到物品")}},
         {"esp_reveal_key", {{Language::English, "Hold to show everything"} ZH("按住显示全部")}},
         {"esp_reveal_help", {{Language::English, "While you hold it, enemies and items are shown at any distance, and nothing is dimmed, hidden or only a dot. What you turned off stays off."} ZH("按住时显示任意距离的敌人和物品，并且不会变暗、隐藏或仅显示为圆点。已关闭的项目仍不显示。")}},
+        {"esp_text_size", {{Language::English, "Text Size"} ZH("文字大小")}},
         {"esp_item_dots", {{Language::English, "Far items as dots"} ZH("远处物品显示为圆点")}},
         {"esp_item_dots_help", {{Language::English, "Items farther away than this are only dots. Aim at one to see its name."} ZH("超过此距离的物品只显示圆点。瞄准即可查看名称。")}},
         {"esp_always_named", {{Language::English, "Always Named"} ZH("始终显示名称")}},

@@ -83,6 +83,7 @@ namespace G {
 
     extern ImFont* defaultFont;
     extern ImFont* scalableFont; // the menu's when it isn't shown at the normal size
+    extern ImFont* popupFont; // also for the watermark and the messages over the game
     extern ImFont* espFont;
     extern bool chineseFontAvailable;
 

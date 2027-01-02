@@ -53,6 +53,7 @@ namespace G {
 
     ImFont* defaultFont;
     ImFont* scalableFont;
+    ImFont* popupFont;
     ImFont* espFont;
     bool chineseFontAvailable = false;
 

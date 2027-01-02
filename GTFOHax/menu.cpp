@@ -60,7 +60,7 @@ void RenderWatermark()
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::Begin("Watermark", 0, window_flags);
-    ImGui::PushFont(G::espFont);
+    ImGui::PushFont(G::popupFont, 14.0f);
     static const std::string version = LIBRARY_VERSION;
     static const std::string watermarkText = "UnKnoWnCheaTs.me | mankool | V" + version;
     ImGui::Text(watermarkText.c_str());
@@ -464,6 +464,13 @@ void RenderTabESP()
     ImGui::Hotkey("", ESP::revealKey);
     ImGui::PopID();
 
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(I18N::T("esp_text_size"));
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(MenuStyle::Scaled(205.0f));
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::SliderInt("##TextSize", &ESP::textSize, ESP::MIN_TEXT_SIZE, ESP::MAX_TEXT_SIZE, "%d px", ImGuiSliderFlags_AlwaysClamp);
+
     if (ImGui::CollapsingHeader(I18N::T("esp_enemy")))
     {
         ImGui::PushID("Enemies");
@@ -707,7 +714,7 @@ static float PopupUnit()
 
 static float PopupFontSize(float unit)
 {
-    static const float capHeight = GetCapHeight(G::espFont);
+    static const float capHeight = GetCapHeight(G::popupFont);
     return std::round(unit * UNIT_CAP_HEIGHT / capHeight);
 }
 
@@ -863,7 +870,7 @@ static bool BeginMenuPopup(const char* title, const char* id)
 
     const float unit = PopupUnit();
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    ImGui::PushFont(G::espFont, PopupFontSize(unit));
+    ImGui::PushFont(G::popupFont, PopupFontSize(unit));
     const float frameHeightPadding = (std::max)(0.0f, std::round((unit * 2.1f - ImGui::GetFontSize()) / 2));
     ImVec4 background = MenuStyle::settings.colors.background;
     background.w = 0.98f;
@@ -1221,7 +1228,7 @@ void RenderToast()
 
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
     const float unit = std::round(PopupUnit() * 1.15f);
-    ImGui::PushFont(G::espFont, PopupFontSize(unit));
+    ImGui::PushFont(G::popupFont, PopupFontSize(unit));
     const float fontSize = ImGui::GetFontSize();
     const ImVec2 padding(std::round(unit * 1.1f), std::round(unit * 0.6f - (fontSize - unit * 1.2f) / 2));
     const float lineHeight = (std::max)(fontSize, std::round(unit * 1.45f));
