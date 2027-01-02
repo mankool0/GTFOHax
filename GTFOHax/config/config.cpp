@@ -326,6 +326,8 @@ namespace
         v("NoShakeToggleKey", Player::noShakeToggleKey);
         v("NoFogToggleKey", Player::noFogToggleKey);
         v("FullBrightToggleKey", Player::fullBrightToggleKey);
+        v("StealthToggleKey", Player::stealthToggleKey);
+        v("IgnoreNoisesToggleKey", Player::ignoreNoisesToggleKey);
         v("SpeedModToggleKey", Player::speedModToggleKey);
         v("SpeedMulti", Player::speedMulti);
         v("FullBrightIntensity", Player::fullBrightIntensity);

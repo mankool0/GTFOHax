@@ -547,6 +547,7 @@ namespace
         if (item && item->fields._ArchetypeData_k__BackingField)
             line += " firemode=" + std::to_string(static_cast<int>(item->fields._ArchetypeData_k__BackingField->fields._FireMode_k__BackingField))
                 + " damage=" + std::to_string(item->fields._ArchetypeData_k__BackingField->fields._Damage_k__BackingField);
+        line += " flashlight=" + std::to_string(inventory->fields._FlashlightEnabled_k__BackingField);
         const auto pos = player->fields._._.m_position;
         std::snprintf(text, sizeof(text), " health=%.2f infection=%.3f state=%d focus=%d x=%.2f y=%.2f z=%.2f",
             player->fields._.Damage->fields._._Health_k__BackingField, player->fields._.Damage->fields.Infection,
@@ -829,6 +830,14 @@ namespace
                 return Event("hack FAILED, there is no minigame");
             for (int i = 0; i < 3; i++)
                 app::HackingMinigame_TimingGrid_OnHit(reinterpret_cast<app::HackingMinigame_TimingGrid*>(tool->fields.m_activeMinigame), nullptr);
+            return;
+        }
+        if (action == "miss")
+        {
+            auto* tool = WieldedHackingTool(player);
+            if (!tool || ClassName(tool->fields.m_activeMinigame) != "HackingMinigame_TimingGrid")
+                return Event("hack FAILED, there is no minigame");
+            app::HackingMinigame_TimingGrid_OnMiss(reinterpret_cast<app::HackingMinigame_TimingGrid*>(tool->fields.m_activeMinigame), nullptr);
             return;
         }
         if (action == "goto")
@@ -1219,6 +1228,155 @@ namespace
         Event("killed " + std::to_string(enemies.size()));
     }
 
+    // Puts enemies around the player in a circle, where nothing is between them and the player
+    void SpawnRing(app::LocalPlayerAgent* player, int id, float dist, int count, int mode)
+    {
+        const auto eye = player->fields._.m_eyePosition;
+        std::vector<app::Vector3> places;
+        for (int yaw = 0; yaw < 360; yaw += 5)
+        {
+            const auto dir = Turned(static_cast<float>(yaw));
+            app::RaycastHit wall{}, floor{};
+            if (BulletRay({ eye.x, eye.y - 0.9f, eye.z }, dir, dist + 0.7f, wall) || BulletRay(eye, dir, dist + 0.7f, wall))
+                continue;
+            if (BulletRay({ eye.x + dir.x * dist, eye.y, eye.z + dir.z * dist }, { 0, -1, 0 }, 2.5f, floor))
+                places.push_back(floor.m_Point);
+        }
+        int placed = 0;
+        for (; placed < count && !places.empty(); placed++)
+        {
+            const auto pos = places[placed * places.size() / count];
+            app::EnemyAllocator_SpawnEnemy((*app::EnemyAllocator__TypeInfo)->static_fields->Current, id,
+                player->fields._.m_courseNode, static_cast<app::AgentMode__Enum>(mode), pos,
+                app::Quaternion_LookRotation_1({ eye.x - pos.x, 0, eye.z - pos.z }, nullptr), nullptr, -1, nullptr);
+        }
+        Event("ring of " + std::to_string(placed) + ", " + std::to_string(places.size()) + " of 72 directions are free");
+    }
+
+    // Scouts only walk around and use their feelers as a group with a path
+    void SpawnScoutGroup(app::LocalPlayerAgent* player, float dist)
+    {
+        auto* blocks = (*app::GameDataBlockBase_1_EnemyGroupDataBlock___TypeInfo)->static_fields->Wrapper->fields._Blocks_k__BackingField;
+        for (int i = 0; i < blocks->fields._size; i++)
+        {
+            auto* block = blocks->fields._items->vector[i];
+            auto* roles = block->fields._Roles_k__BackingField;
+            if (!roles || roles->fields._size != 1 || roles->fields._items->vector[0]->fields._Role_k__BackingField != app::eEnemyRole__Enum::Scout)
+                continue;
+            const auto& at = player->fields._._.m_position;
+            const auto away = Turned(0);
+            app::Mastermind_SpawnGroup((*app::Mastermind__TypeInfo)->static_fields->Current, { at.x + away.x * dist, at.y, at.z + away.z * dist },
+                player->fields._.m_courseNode, app::EnemyGroupType__Enum::Patrolling, app::eEnemyGroupSpawnType__Enum::RandomInArea,
+                block, 1, {}, nullptr, nullptr);
+            return Event("scout group " + Str(block->fields._._name_k__BackingField));
+        }
+        Event("scout group FAILED, there is no such group");
+    }
+
+    void OpenSecurityDoor(app::LocalPlayerAgent* player)
+    {
+        auto doors = FindObjects<app::LG_SecurityDoor>("LevelGeneration", "LG_SecurityDoor");
+        SortByDistance(player, doors);
+        if (doors.empty())
+            return Event("opendoor FAILED, there is no security door");
+        Event("opendoor dist " + std::to_string(DistanceTo(player, PositionOf(doors.front()))));
+        app::LG_SecurityDoor_ForceOpenSecurityDoor(doors.front(), nullptr);
+    }
+
+    // Hits the closest enemy like a bullet of the player
+    void HitEnemy(app::LocalPlayerAgent* player, float damage)
+    {
+        auto enemies = EnemiesWithin(player, 60);
+        if (enemies.empty())
+            return Event("there is no enemy");
+        auto* enemy = *std::min_element(enemies.begin(), enemies.end(), [&](auto* a, auto* b)
+            { return DistanceTo(player, a->fields._.m_position) < DistanceTo(player, b->fields._.m_position); });
+        auto* limbs = enemy->fields.Damage->fields.DamageLimbs;
+        const auto dir = Turned(0);
+        app::Dam_EnemyDamageLimb_BulletDamage(limbs->vector[0], damage, reinterpret_cast<app::Agent*>(player),
+            enemy->fields._.m_position, dir, { -dir.x, 0, -dir.z }, false, 1, 1, 0, nullptr);
+        Event("hit enemy " + std::to_string(app::Agent_get_GlobalID(reinterpret_cast<app::Agent*>(enemy), nullptr)) + " alive "
+            + std::to_string(enemy->fields.m_alive));
+    }
+
+    // What the enemies are doing. Only the host knows their behaviour, the others just see how they move.
+    void ListSleepers(app::LocalPlayerAgent* player, float maxDist, bool each)
+    {
+        std::map<std::string, int> counts;
+        for (auto* enemy : EnemiesWithin(player, maxDist))
+        {
+            using Move = app::ES_StateEnum__Enum;
+            const auto move = app::EnemyLocomotion_get_CurrentStateEnum(enemy->fields.Locomotion, nullptr);
+            const auto behaviour = enemy->fields.AI->fields.m_behaviour->fields.m_currentStateName;
+            const std::string name = move == Move::HibernateWakeUp ? "waking" : move == Move::ScoutScream ? "screaming"
+                : move == Move::ScoutDetection ? "feeling" : move == Move::Hibernate ? "asleep"
+                : behaviour == app::EB_States__Enum::Patrolling || behaviour == app::EB_States__Enum::Patrolling_Investigate ? "patrolling"
+                : "awake";
+            counts[name]++;
+            if (each)
+                Event("sleeper " + std::to_string(app::Agent_get_GlobalID(reinterpret_cast<app::Agent*>(enemy), nullptr)) + " " + name
+                    + " dist " + std::to_string(DistanceTo(player, enemy->fields._.m_position)) + " behaviour " + std::to_string(static_cast<int>(behaviour))
+                    + " move " + std::to_string(static_cast<int>(move)) + " health " + std::to_string(enemy->fields.Damage->fields._._Health_k__BackingField));
+        }
+        std::string line = "sleepers";
+        for (const auto& [name, count] : counts)
+            line += " " + name + "=" + std::to_string(count);
+        Event(line);
+    }
+
+    // Every noise of a thing that the enemies get to hear. Those of the players' agents don't come through here.
+    void (*oProcessNoise)(app::NM_NoiseData, MethodInfo*);
+    void hkProcessNoise(app::NM_NoiseData noise, MethodInfo* method)
+    {
+        Event("noise heard at " + ToText(noise.position) + " radius " + std::to_string(noise.radiusMin) + " to " + std::to_string(noise.radiusMax)
+            + (noise.type == app::NM_NoiseType__Enum::InstaDetect ? " wakes all" : ""));
+        oProcessNoise(noise, method);
+    }
+
+    // Uses the closest thing that makes a noise, in the way the game does
+    void MakeNoise(app::LocalPlayerAgent* player, const std::string& kind, float min, float max)
+    {
+        auto* agent = reinterpret_cast<app::PlayerAgent*>(player);
+        const auto closest = [&]<typename T>(std::vector<T*> found) -> T*
+        {
+            SortByDistance(player, found);
+            Event("noise " + kind + (found.empty() ? " FAILED, there is none" : " dist " + std::to_string(DistanceTo(player, PositionOf(found.front())))));
+            return found.empty() ? nullptr : found.front();
+        };
+        if (kind == "door")
+        {
+            auto doors = FindObjects<app::LG_WeakDoor>("LevelGeneration", "LG_WeakDoor");
+            const auto broken = std::erase_if(doors, [](auto* door) { return door->fields._LastStatus_k__BackingField == app::eDoorStatus__Enum::Destroyed; });
+            Event("doors already broken " + std::to_string(broken));
+            if (auto* door = closest(doors))
+                for (int i = 0; i < 60; i++)
+                    app::LG_WeakDoor_AttemptDamage(door, app::eDoorDamageType__Enum::EnemyHeavy, player->fields._._.m_position,
+                        reinterpret_cast<app::Agent*>(player), nullptr);
+        }
+        else if (kind == "mine")
+        {
+            if (auto* mine = closest(FindObjects<app::MineDeployerInstance>("", "MineDeployerInstance")))
+                app::MineDeployerInstance_SyncedTrigger(mine, agent, nullptr);
+        }
+        else if (kind == "spitter")
+        {
+            if (auto* spitter = closest(FindObjects<app::InfectionSpitter>("", "InfectionSpitter")))
+                app::InfectionSpitter_OnIncomingDamage(spitter, 10, nullptr);
+        }
+        else if (kind == "here")
+        {
+            app::NM_NoiseData noise{};
+            noise.node = player->fields._.m_courseNode;
+            noise.position = player->fields._._.m_position;
+            noise.radiusMin = min;
+            noise.radiusMax = max;
+            noise.yScale = 1;
+            noise.type = app::NM_NoiseType__Enum::Detectable;
+            noise.includeToNeightbourAreas = true;
+            app::NoiseManager_MakeNoise(noise, nullptr);
+        }
+    }
+
     void ListEnemyTypes()
     {
         auto* wrapper = (*app::GameDataBlockBase_1_EnemyDataBlock___TypeInfo)->static_fields->Wrapper;
@@ -1265,7 +1423,8 @@ namespace
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
             "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "killall", "types",
-            "shake", "drama", "tap", "interactions", "watch" };
+            "shake", "drama", "tap", "interactions", "watch",
+            "ring", "sleepers", "scoutgroup", "opendoor", "noise", "hitenemy" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -1428,6 +1587,41 @@ namespace
             g_drift.clear();
             g_driftEnd = Now() + seconds;
         }
+        else if (op == "ring")
+        {
+            int id = 0, count = 0, mode = 4;
+            float dist = 0;
+            in >> id >> dist >> count >> mode;
+            SpawnRing(player, id, dist, count, mode);
+        }
+        else if (op == "sleepers")
+        {
+            float dist = 60;
+            std::string each;
+            in >> dist >> each;
+            ListSleepers(player, dist, each == "each");
+        }
+        else if (op == "scoutgroup")
+        {
+            float dist = 5;
+            in >> dist;
+            SpawnScoutGroup(player, dist);
+        }
+        else if (op == "opendoor")
+            OpenSecurityDoor(player);
+        else if (op == "hitenemy")
+        {
+            float damage = 1;
+            in >> damage;
+            HitEnemy(player, damage);
+        }
+        else if (op == "noise")
+        {
+            std::string kind;
+            float min = 9, max = 12;
+            in >> kind >> min >> max;
+            MakeNoise(player, kind, min, max);
+        }
         else if (op == "killall")
         {
             float dist = 60;
@@ -1463,6 +1657,7 @@ namespace
             && Hook(app::Interact_Timed_TriggerInteractionAction, &hkInteracted, &oInteracted)
             && Hook(app::SentryGunInstance_OnSpawn, &hkSentryPlaced, &oSentryPlaced)
             && Hook(app::SentryGunInstance_OnDespawn, &hkSentryGone, &oSentryGone)
-            && Hook(app::MineDeployerInstance_OnSpawn, &hkMinePlaced, &oMinePlaced);
+            && Hook(app::MineDeployerInstance_OnSpawn, &hkMinePlaced, &oMinePlaced)
+            && Hook(app::NoiseManager_ProcessNoise, &hkProcessNoise, &oProcessNoise);
     }
 }

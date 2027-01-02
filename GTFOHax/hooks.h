@@ -68,6 +68,12 @@ namespace Hooks
         uint32_t gearCategoryId, MethodInfo* method);
 
     float hkArchetypeDataBlock_GetSentryDamage(app::ArchetypeDataBlock* __this, app::PlayerAgent* owner, float distance, bool targetIsTagged, MethodInfo* method);
+    bool hkEnemyDetection_UpdateDirectionDistanceToTarget_Hibernate(app::EnemyDetection* __this, app::AgentTarget* agentTarget, float distanceMax, MethodInfo* method);
+    bool hkScoutAntenna_CheckDetection(app::ScoutAntenna* __this, app::AgentTarget* t, MethodInfo* method);
+    bool hkES_HitreactBase_PropagateHurt(app::ES_HitreactBase* __this, float chance, MethodInfo* method);
+    bool hkLG_SecurityDoor_TriggerLevelEventWithDelay_d_84_MoveNext(app::LG_SecurityDoor_TriggerLevelEventWithDelay_d_84* __this, MethodInfo* method);
+    void hkNoiseManager_MakeNoise(app::NM_NoiseData noiseData, MethodInfo* method);
+    void hkNoiseManager_ReceiveNoise(app::pNM_NoiseData data, MethodInfo* method);
     float hkDam_EnemyDamageLimb_ApplyWeakspotAndArmorModifiers(app::Dam_EnemyDamageLimb* __this, float dam, float precisionMulti, MethodInfo* method);
     float hkDam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers(app::Dam_EnemyDamageLimb_Custom* __this, float dam, float precisionMulti, MethodInfo* method);
 

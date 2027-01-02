@@ -22,6 +22,8 @@ namespace Player
     extern KeyBindToggle noShakeToggleKey;
     extern KeyBindToggle noFogToggleKey;
     extern KeyBindToggle fullBrightToggleKey;
+    extern KeyBindToggle stealthToggleKey;
+    extern KeyBindToggle ignoreNoisesToggleKey;
 
     extern KeyBindToggle speedModToggleKey;
     extern float speedMulti;

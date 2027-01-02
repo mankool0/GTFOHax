@@ -78,6 +78,7 @@ These `send` commands test the aimbot and anything else that needs enemies and g
   every 50 ms. Shows how the aimbot moves the camera.
 - `mouse X Y [down|up]` moves the mouse in the window and presses or releases the left button.
 - `poke OFFSET BYTES` overwrites memory in the mod's DLL, to change a setting without clicking through the menu.
+  `peek OFFSET COUNT` prints it.
 - `offsets SHOWN POSITION LIMBTYPE` tells it where the mod keeps the hit point marker. `marker` then prints it,
   and so do `fire` and `HIT`. It stays `none` while the aimbot is off, waits for its hold
   key, or has no enemy inside its FOV. The game copies come with the mod settings of your GTFO folder, in
@@ -119,13 +120,20 @@ These are for the other features. Distances are in metres, positions are the gam
   with their ids.
 - `drift SECONDS` compares the position that the game keeps for every enemy with where it really is. On a client, they
   differ for flyers and some squid bosses.
+- `ring ID DISTANCE COUNT [MODE]` puts enemies around the player in a circle, asleep unless MODE says something else.
+  `sleepers [DISTANCE] [each]` counts how many are asleep, waking up or awake. `hitenemy DAMAGE` hits the closest enemy like
+  a bullet. `scoutgroup` adds a scout that walks around, which one from `spawn` doesn't.
+- `opendoor` opens the closest security door, with everything the level does then.
+- `noise door|mine|spitter` breaks the closest weak door, sets off the closest mine or hurts the closest spitter.
+  `noise here [MIN MAX]` makes a noise like a failed hack at the player: it wakes sleepers up to MIN metres away, and disturbs
+  them up to MAX. On the host, `noise heard` lines show every noise of a thing that the enemies get to hear.
 - `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are. `puzzle finish`
   solves all that are active.
 - `door list|goto|use|lock|info [N]` is for the security doors. `list` prints their state and what the game writes at
   them, `use` does the next thing the door needs (the key, the power cell, the scan, ...), as if this player did it.
   `goto N DISTANCE` can be negative, for the other side of the door.
-- `hack goto|start|solve|info|status` goes to the closest lock that can be hacked and plays the minigame. `solve` is
-  for when Instant Hack is off.
+- `hack goto|start|solve|miss|info|status` goes to the closest lock that can be hacked and plays the minigame. `solve` and
+  `miss`, which makes a noise, are for when Instant Hack is off.
 - `realterminal on|off` uses the closest terminal, `page N` opens a page of the game's menu (0 closes it) and
   `settingsfield on|off` opens a text box in it. Hotkeys of the mod must not trigger while typing there.
 - `terminals` lists the terminals with a password, an uplink or a reactor, with the codes that this game would accept.
