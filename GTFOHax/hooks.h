@@ -51,6 +51,7 @@ namespace Hooks
 
     void hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo* method);
     void hkLocalPlayerAgent_LateUpdate(app::LocalPlayerAgent* __this, MethodInfo* method);
+    void hkFPSCamera_UpdateLocalPos(app::FPSCamera* __this, MethodInfo* method);
     void hkFPSCamera_OnPreCull(app::FPSCamera* __this, MethodInfo* method);
     bool hkDam_EnemyDamageBase_ProcessReceivedDamage(app::Dam_EnemyDamageBase* __this, float damage, app::Agent* damageSource,
         app::Vector3 position, app::Vector3 direction, app::ES_HitreactType__Enum hitreact, bool tryForceHitreact, int32_t limbID,

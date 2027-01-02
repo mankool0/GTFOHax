@@ -85,6 +85,8 @@ These are for the other features. Distances are in metres, positions are the gam
   background don't get real input, so this is the way to press the trigger for longer than one shot.
 - `record SECONDS [ACTION SECONDS VALUE...]` does the same, and prints every shot (`ray own` for the player's, with its
   origin, direction and spread), and how far the player moved, how much ammo it took, the recoil and the screen shakes.
+- `shake KIND` shakes the view like `damage`, `melee`, `level` (explosions and rooms), `elevator` or `cough` do, and
+  prints how far that moved and turned the camera. Stand still for it, and compare it with `none`.
 - `probe` prints the item in hand, the ammo, the health, infection and state of the player.
 - `gears SLOT` lists the weapons for `gear`. New ones start empty: `load` fills the magazine. `item ID AMMO` puts a
   consumable or resource pack in the backpack (102 is a medi pack, 100 a full one).

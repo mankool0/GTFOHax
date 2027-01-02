@@ -271,6 +271,79 @@ namespace
         Event(line);
     }
 
+    // ---- Shakes: how far one moves the view while the player stands still
+
+    struct ShakeTest
+    {
+        double end = 0;
+        std::string kind;
+        app::Vector3 startPos{}, startDir{};
+        float offset = 0, roll = 0, moved = 0, turned = 0;
+    } g_shake;
+
+    app::Vector3 CameraPosition()
+    {
+        auto* camera = app::Camera_get_main(nullptr);
+        return camera ? app::Transform_get_position(app::Component_1_get_transform(reinterpret_cast<app::Component_1*>(camera), nullptr), nullptr)
+            : app::Vector3{};
+    }
+
+    // The numbers of the cough are the ones that the game uses
+    void Shake(app::LocalPlayerAgent* player, const std::string& kind)
+    {
+        auto* camera = player->fields.m_FPSCamera;
+        g_shake = { Now() + 1.3, kind, CameraPosition(), CameraForward() };
+        if (kind == "level")
+            app::FPSCamera_Shake(camera, 1, 1, 20, { 1, 1, 0 }, nullptr);
+        else if (kind == "melee")
+            app::FPSCamera_Shake_1(camera, 1, 1, 20, nullptr);
+        else if (kind == "elevator")
+            camera->fields.m_constantShakeAmount = 1;
+        else if (kind == "damage")
+            app::Dam_PlayerDamageLocal_Hitreact(reinterpret_cast<app::Dam_PlayerDamageLocal*>(player->fields._.Damage), 5, { 1, 0, 0 },
+                true, false, false, nullptr);
+        else if (kind == "cough")
+            app::FPSCamera_AddHitReact(camera, 0.6f, { 0, 1, 0 }, 0, true, true, nullptr);
+        else if (kind != "none")
+        {
+            g_shake = {};
+            Event("shake FAILED, there is no " + kind);
+        }
+    }
+
+    void TickShake()
+    {
+        if (!g_shake.end)
+            return;
+        auto* player = LocalPlayer();
+        auto* camera = player ? player->fields.m_FPSCamera : nullptr;
+        if (!camera)
+        {
+            g_shake = {};
+            return Event("shake FAILED, the player is gone");
+        }
+
+        const auto length = [](const app::Vector3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+        const auto pos = CameraPosition();
+        g_shake.offset = (std::max)(g_shake.offset, length(camera->fields.m_localShake));
+        g_shake.roll = (std::max)(g_shake.roll, std::abs(camera->fields.m_localShakeRoll));
+        g_shake.moved = (std::max)(g_shake.moved, length({ pos.x - g_shake.startPos.x, pos.y - g_shake.startPos.y, pos.z - g_shake.startPos.z }));
+        g_shake.turned = (std::max)(g_shake.turned, AngleBetween(g_shake.startDir, CameraForward()));
+        if (Now() < g_shake.end)
+            return;
+
+        if (g_shake.kind == "elevator")
+            camera->fields.m_constantShakeAmount = 0;
+        const auto& size = camera->fields;
+        char line[300];
+        std::snprintf(line, sizeof(line), "shaken kind=%s offset=%.4f roll=%.3f moved=%.4f turned=%.3f size=%.3f,%.3f,%.3f left=%d",
+            g_shake.kind.c_str(), g_shake.offset, g_shake.roll, g_shake.moved, g_shake.turned,
+            size.m_shakeSizeMulX, size.m_shakeSizeMulY, size.m_shakeSizeMulRoll,
+            size.m_shakeInstances ? reinterpret_cast<app::List_1_System_Object_*>(size.m_shakeInstances)->fields._size : -1);
+        g_shake = {};
+        Event(line);
+    }
+
     // ---- Objects of the level
 
     template <typename T>
@@ -639,7 +712,7 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "hack", "gears",
-            "item", "load", "realterminal", "enemies", "killall", "types" };
+            "item", "load", "realterminal", "enemies", "killall", "types", "shake" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -726,6 +799,12 @@ namespace
         }
         else if (op == "types")
             ListEnemyTypes();
+        else if (op == "shake")
+        {
+            std::string kind;
+            in >> kind;
+            Shake(player, kind);
+        }
         else if (op == "enemies")
         {
             float dist = 60;

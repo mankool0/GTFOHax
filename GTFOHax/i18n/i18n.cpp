@@ -139,7 +139,7 @@ namespace I18N {
         {"player_instant_scan_help", {{Language::English, "A scan finishes as soon as enough players are in it."} ZH("扫描区内人数足够时立即完成扫描。")}},
         {"player_solo_scan_help", {{Language::English, "One player is enough for scans that need the whole team."} ZH("需要全队的扫描只需一名玩家。")}},
         {"player_auto_scan_help", {{Language::English, "You count as inside a scan wherever you are. Doesn't change scans that need an object."} ZH("无论身在何处都视为在扫描区内。不影响需要物品的扫描。")}},
-        {"player_no_shake_help", {{Language::English, "Your view doesn't shake when you take damage. It still does for other reasons."} ZH("受到伤害时视角不再抖动。其他原因的抖动仍然存在。")}},
+        {"player_no_shake_help", {{Language::English, "Your view doesn't shake from damage, melee hits, explosions, the elevator or anything else in the level.\nFor the kick of your weapons, use No Recoil."} ZH("受到伤害、近战命中、爆炸、电梯或关卡中的其他原因都不会再使视角抖动。\n武器的后坐力请使用“无后坐力”。")}},
         {"player_full_bright_help", {{Language::English, "A light on your camera, and no shadows. Only you can see it."} ZH("在你的镜头上添加灯光并关闭阴影。仅自己可见。")}},
         {"player_force_weakspot_help", {{Language::English, "Hits anywhere count as hits on the enemy's best weakspot. If it has none, they do 3 times the damage."} ZH("命中任何部位都视为命中敌人的最佳弱点。没有弱点时造成 3 倍伤害。")}},
         {"player_full_bright", {{Language::English, "Full Bright"} ZH("全亮")}},

@@ -964,6 +964,7 @@ namespace
         TickTrace();
         TickHeld();
         TickRecording();
+        TickShake();
         Tick();
         oUpdate(self, method);
     }

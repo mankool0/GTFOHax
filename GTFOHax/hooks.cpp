@@ -1001,6 +1001,7 @@ void Hooks::InitHooks()
     HOOKATTACH(LocalPlayerAgent_Update);
     HOOKATTACH(LocalPlayerAgent_LateUpdate);
     HOOKATTACH(FPSCamera_OnPreCull);
+    HOOKATTACH(FPSCamera_UpdateLocalPos);
 
     HOOKATTACH(Dam_EnemyDamageBase_ProcessReceivedDamage);
     HOOKATTACH(ArchetypeDataBlock_GetSentryDamage);
@@ -1182,6 +1183,22 @@ void Hooks::hkDam_PlayerDamageLocal_Hitreact(app::Dam_PlayerDamageLocal* __this,
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::Dam_PlayerDamageLocal*, float, app::Vector3, bool, bool, bool, MethodInfo*)>(hooks["Dam_PlayerDamageLocal_Hitreact"]);
     fpOFunc(__this, damage, direction, !Player::noShakeToggleKey.isToggled(), triggerGenericDialog, pushPlayer, method);
+}
+
+// Adds up the shakes of melee hits, explosions, the elevator and the level. They still run out while they have no size.
+void Hooks::hkFPSCamera_UpdateLocalPos(app::FPSCamera* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_UpdateLocalPos"]);
+    if (!Player::noShakeToggleKey.isToggled())
+        return fpOFunc(__this, method);
+
+    auto& camera = __this->fields;
+    const float sizeX = camera.m_shakeSizeMulX, sizeY = camera.m_shakeSizeMulY, sizeRoll = camera.m_shakeSizeMulRoll;
+    camera.m_shakeSizeMulX = camera.m_shakeSizeMulY = camera.m_shakeSizeMulRoll = 0.0f;
+    fpOFunc(__this, method);
+    camera.m_shakeSizeMulX = sizeX;
+    camera.m_shakeSizeMulY = sizeY;
+    camera.m_shakeSizeMulRoll = sizeRoll;
 }
 
 app::Vector2 Hooks::hkFPS_RecoilSystem_ApplyRecoil(app::FPS_RecoilSystem* __this, bool resetSimilarity, app::RecoilDataBlock* recoilData, MethodInfo* method)
