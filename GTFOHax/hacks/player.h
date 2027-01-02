@@ -42,9 +42,7 @@ namespace Player
     extern KeyBindToggle fullHpReviveToggleKey;
 
     // Full Bright Light Settings
-    extern float fullBrightRange;
     extern float fullBrightIntensity;
-    extern float fullBrightAngle;
     extern ImVec4 fullBrightColor;
 
     void UpdateInput();

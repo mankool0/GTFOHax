@@ -405,6 +405,30 @@ namespace
         Event("warped to " + ToText(pos));
     }
 
+    // Lists the dimensions of the level, and goes to one of them
+    void WarpToDimension(app::LocalPlayerAgent* player, int target)
+    {
+        auto* agent = reinterpret_cast<app::PlayerAgent*>(player);
+        const int count = app::Dimension_get_DimensionCount(nullptr);
+        for (int i = 0; i < count; i++)
+        {
+            app::Dimension* dimension = nullptr;
+            if (!app::Dimension_GetDimensionFromCreationIndex(i, &dimension, nullptr) || !dimension)
+                continue;
+            const auto index = app::Dimension_get_DimensionIndex(dimension, nullptr);
+            const auto* data = app::Dimension_get_DimensionData(dimension, nullptr);
+            Event("dimension " + std::to_string(static_cast<int>(index))
+                + (data && data->fields._IsOutside_k__BackingField ? " outside" : " inside"));
+            if (static_cast<int>(index) != target)
+                continue;
+
+            app::ValueTuple_2_UnityEngine_Vector3_UnityEngine_Vector3_ point{};
+            const bool warped = app::Dimension_GetValidDimensionWarpPoint(dimension, agent, false, &point, nullptr)
+                && app::PlayerAgent_TryWarpTo(agent, index, point.Item1, point.Item2, true, nullptr);
+            Event(std::string(warped ? "warped to " : "warp FAILED, to ") + ToText(point.Item1));
+        }
+    }
+
     void LookAt(app::LocalPlayerAgent* player, const app::Vector3& pos)
     {
         const auto eye = player->fields._.m_eyePosition;
@@ -712,7 +736,7 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "hack", "gears",
-            "item", "load", "realterminal", "enemies", "killall", "types", "shake" };
+            "dimension", "item", "load", "realterminal", "enemies", "killall", "types", "shake" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -740,6 +764,11 @@ namespace
             app::Vector3 pos{}, look{};
             in >> pos.x >> pos.y >> pos.z >> look.x >> look.y >> look.z;
             Warp(player, pos, look);
+        }
+        else if (op == "dimension")
+        {
+            int target;
+            WarpToDimension(player, in >> target ? target : -1);
         }
         else if (op == "lookat")
         {

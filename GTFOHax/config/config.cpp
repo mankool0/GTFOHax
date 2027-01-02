@@ -323,9 +323,7 @@ namespace
         v("FullBrightToggleKey", Player::fullBrightToggleKey);
         v("SpeedModToggleKey", Player::speedModToggleKey);
         v("SpeedMulti", Player::speedMulti);
-        v("FullBrightRange", Player::fullBrightRange);
         v("FullBrightIntensity", Player::fullBrightIntensity);
-        v("FullBrightAngle", Player::fullBrightAngle);
         v("FullBrightColor", Player::fullBrightColor);
         v("OutgoingDamageToggleKey", Player::outgoingDamageToggleKey);
         v("OutgoingDamageMulti", Player::outgoingDamageMulti);

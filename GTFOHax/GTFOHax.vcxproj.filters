@@ -88,6 +88,9 @@
     <ClCompile Include="hacks\loading.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\fullbright.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="config\config.cpp">
       <Filter>gtfohax\config</Filter>
     </ClCompile>
@@ -229,6 +232,9 @@
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="hacks\loading.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\fullbright.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="config\config.h">

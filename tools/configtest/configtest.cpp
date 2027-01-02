@@ -66,6 +66,8 @@ static json Settings(json doc)
 {
     for (const char* key : { "VisibleSection", "NonVisibleSection" })
         doc["EnemyESP"][key].erase("Type");
+    doc.erase("FullBrightRange");
+    doc.erase("FullBrightAngle");
     return doc;
 }
 

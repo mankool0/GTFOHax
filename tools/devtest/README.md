@@ -96,6 +96,7 @@ These are for the other features. Distances are in metres, positions are the gam
 - `gears SLOT` lists the weapons for `gear`. New ones start empty: `load` fills the magazine. `item ID AMMO` puts a
   consumable or resource pack in the backpack (102 is a medi pack, 100 a full one).
 - `warp X Y Z` teleports, `lookat X Y Z` aims at a position.
+- `dimension` lists the dimensions of the level and which of them are outside, `dimension N` goes to one.
 - `find NAMESPACE CLASS MAX` lists the closest objects of a class, and where they are on the screen. `-` is for classes
   without a namespace. Use it to check the ESP. `enemies DISTANCE` lists the enemies, where they face, and how many
   normal, weakspot and armor limbs they have. `killall DISTANCE` kills them, on the host. `types` lists all enemy types

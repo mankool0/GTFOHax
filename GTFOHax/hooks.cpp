@@ -8,6 +8,7 @@
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
 #include "hacks/loading.h"
+#include "hacks/fullbright.h"
 
 #include <utility>
 #include <vector>
@@ -19,7 +20,6 @@
 #include <cstring>
 #include <iostream>
 #include <map>
-#include <optional>
 #include <string>
 #include <misc/freetype/imgui_freetype.h>
 #include "utils/math.h"
@@ -1048,6 +1048,8 @@ void Hooks::InitHooks()
     HOOKATTACH(Dam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers);
 
     HOOKATTACH(PreLitVolume_Update);
+    HOOKATTACH(PreLitVolume_CollectCommands);
+    HOOKATTACH(FPSCamera_OnPostRender);
     HOOKATTACH(RenderPipe_CameraUpdate);
     HOOKATTACH(CM_SettingsInputField_Update);
 
@@ -2066,89 +2068,6 @@ void Hooks::hkLocalPlayerAgent_Update(app::LocalPlayerAgent* __this, MethodInfo*
         s_cameraCaptured = false;
     }
 
-    // Handle custom fullbright light
-    static app::Light* fullBrightLight = nullptr;
-
-    if (IsActive(Player::fullBrightToggleKey))
-    {
-        // Create the light if it doesn't exist
-        if (fullBrightLight == nullptr && G::mainCamera != nullptr)
-        {
-            // Get the camera's GameObject
-            auto cameraGameObject = app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(G::mainCamera), NULL);
-            if (cameraGameObject)
-            {
-                // Get UnityEngine.CoreModule assembly
-                auto domain = il2cpp_domain_get();
-                auto assembly = il2cpp_domain_assembly_open(domain, "UnityEngine.CoreModule");
-                if (assembly)
-                {
-                    auto image = il2cpp_assembly_get_image(assembly);
-                    if (image)
-                    {
-                        // Get Light class
-                        auto lightClass = il2cpp_class_from_name(image, "UnityEngine", "Light");
-                        if (lightClass)
-                        {
-                            auto lightType = il2cpp_class_get_type(lightClass);
-                            auto lightTypeObject = il2cpp_type_get_object(lightType);
-                            // Add Light component to camera's GameObject
-                            auto lightComponent = app::GameObject_AddComponent(cameraGameObject, reinterpret_cast<app::Type*>(lightTypeObject), NULL);
-                            fullBrightLight = reinterpret_cast<app::Light*>(lightComponent);
-
-                            if (fullBrightLight)
-                            {
-                                // Configure as spotlight
-                                app::Light_set_type(fullBrightLight, app::LightType__Enum::Spot, NULL);
-
-                                // Disable shadows for performance
-                                app::Light_set_shadows(fullBrightLight, app::LightShadows__Enum::None, NULL);
-
-                                // Set initial properties
-                                app::Light_set_range(fullBrightLight, Player::fullBrightRange, NULL);
-                                app::Light_set_intensity(fullBrightLight, Player::fullBrightIntensity, NULL);
-                                app::Light_set_spotAngle(fullBrightLight, Player::fullBrightAngle, NULL);
-
-                                app::Color lightColor;
-                                lightColor.r = Player::fullBrightColor.x;
-                                lightColor.g = Player::fullBrightColor.y;
-                                lightColor.b = Player::fullBrightColor.z;
-                                lightColor.a = Player::fullBrightColor.w;
-                                app::Light_set_color(fullBrightLight, lightColor, NULL);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Update light properties every frame from sliders
-        // Use Unity's op_Implicit check to detect destroyed objects
-        if (fullBrightLight != nullptr && !app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL))
-            fullBrightLight = nullptr;
-
-        if (fullBrightLight != nullptr)
-        {
-            app::Light_set_range(fullBrightLight, Player::fullBrightRange, NULL);
-            app::Light_set_intensity(fullBrightLight, Player::fullBrightIntensity, NULL);
-            app::Light_set_spotAngle(fullBrightLight, Player::fullBrightAngle, NULL);
-
-            app::Color lightColor;
-            lightColor.r = Player::fullBrightColor.x;
-            lightColor.g = Player::fullBrightColor.y;
-            lightColor.b = Player::fullBrightColor.z;
-            lightColor.a = Player::fullBrightColor.w;
-            app::Light_set_color(fullBrightLight, lightColor, NULL);
-        }
-    }
-    else if (fullBrightLight != nullptr)
-    {
-        // Destroy the light component when toggle is off
-        if (app::Object_1_op_Implicit(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL))
-            app::Object_1_Destroy_1(reinterpret_cast<app::Object_1*>(fullBrightLight), NULL);
-        fullBrightLight = nullptr;
-    }
-
     if (G::inLevel && s_missedSetup)
     {
         s_missedSetup = false;
@@ -2327,24 +2246,6 @@ void Hooks::hkRenderPipe_CameraUpdate(app::Camera* camera, app::RenderPipe_Camer
     // Call original
     fpOFunc(camera, cameraData, method);
 
-    // Disable shadows when fullbright is on. Only for the camera of the level, because the lobby and the loadout page
-    // have their own shadow distance and we would put the wrong one back.
-    static std::optional<float> shadowDistance;
-    if (camera == G::mainCamera)
-    {
-        if (IsActive(Player::fullBrightToggleKey))
-        {
-            if (!shadowDistance)
-                shadowDistance = app::QualitySettings_get_shadowDistance(NULL);
-            app::QualitySettings_set_shadowDistance(0.0f, NULL);
-        }
-        else if (shadowDistance)
-        {
-            app::QualitySettings_set_shadowDistance(*shadowDistance, NULL);
-            shadowDistance.reset();
-        }
-    }
-
     // The player doesn't exist in the lobby, but there is always a camera
     KeyBind::typingInGame = IsTypingInGame();
 
@@ -2390,6 +2291,24 @@ void Hooks::hkPreLitVolume_Update(app::PreLitVolume* __this, MethodInfo* method)
         density.Replace(__this->fields.m_fogDensity);
         altitude.Replace(__this->fields.m_densityHeightAltitude);
     }
+}
+
+void Hooks::hkPreLitVolume_CollectCommands(app::PreLitVolume* __this, app::CommandBuffer* cmd, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::PreLitVolume*, app::CommandBuffer*, MethodInfo*)>(
+        hooks["PreLitVolume_CollectCommands"]);
+    fpOFunc(__this, cmd, method);
+
+    // Only for the camera of the level, not the ones of the lobby and the loadout page
+    if (IsActive(Player::fullBrightToggleKey) && G::mainCamera != NULL && __this->fields.m_camera == G::mainCamera)
+        FullBright::AddLight(__this, cmd);
+}
+
+void Hooks::hkFPSCamera_OnPostRender(app::FPSCamera* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::FPSCamera*, MethodInfo*)>(hooks["FPSCamera_OnPostRender"]);
+    fpOFunc(__this, method);
+    FullBright::AfterRender(__this->fields._PrelitVolume_k__BackingField);
 }
 
 static bool IsMenuBlockedInputMessage(UINT uMsg, LPARAM lParam)
