@@ -1,0 +1,53 @@
+name: Build problem
+description: You can't build the mod
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Compare your steps with [Building](https://github.com/mankool0/GTFOHax#building) in the README first. After you pull changes, also run `git submodule update --init`.
+
+  - type: dropdown
+    id: compiler
+    attributes:
+      label: How do you build it?
+      options:
+        - Visual Studio on Windows
+        - MinGW on Linux
+        - Microsoft's compiler on Linux (tools/msvc)
+        - Something else
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Of Visual Studio, or of your Linux distribution, CMake and the compiler.
+      placeholder: Fedora 45, CMake 4.2, GCC 16.1
+    validations:
+      required: true
+
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Run `git log -1 --format=%h` in the repository.
+      placeholder: 46d2109
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The command that failed and everything it printed, not just the last error. It can contain your user name.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: For example, what you changed or already tried.
