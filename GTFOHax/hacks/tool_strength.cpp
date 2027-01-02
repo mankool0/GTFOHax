@@ -99,10 +99,11 @@ namespace ToolStrength
         if (wanted == enabled)
             return;
         enabled = wanted;
-        ForEachHook([wanted](auto target, auto*, auto&, const char* name) {
-            const MH_STATUS status = (wanted ? MH_EnableHook : MH_DisableHook)(reinterpret_cast<PVOID>(target));
-            if (status != MH_OK)
-                il2cppi_log_write(std::string(wanted ? "Enabling " : "Disabling ") + name + " failed: " + MH_StatusToString(status));
+        ForEachHook([wanted](auto target, auto*, auto&, const char*) {
+            (wanted ? MH_QueueEnableHook : MH_QueueDisableHook)(reinterpret_cast<PVOID>(target));
         });
+        // All at once, because every change stops the game's threads for a moment
+        if (const MH_STATUS status = MH_ApplyQueued(); status != MH_OK)
+            il2cppi_log_write(std::string("Switching the hooks for tools and packs failed: ") + MH_StatusToString(status));
     }
 }
