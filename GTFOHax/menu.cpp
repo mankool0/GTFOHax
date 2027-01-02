@@ -4,6 +4,7 @@
 #include "hacks/player.h"
 #include "hacks/enemy.h"
 #include "hacks/aimbot.h"
+#include "hacks/loading.h"
 #include "config/config.h"
 #include "ui.h"
 #include "imgui_internal.h"
@@ -606,6 +607,12 @@ void RenderTabMisc()
     // Store concatenated string in local variable to avoid use-after-free with temporaries
     std::string locationLabel = std::string(I18N::T("misc_location")) + "##Watermark";
     ImGui::Combo(locationLabel.c_str(), &G::watermarkCorner, cornerItems, 4);
+
+    ImGui::Separator();
+    ImGui::Checkbox(I18N::T("misc_fast_menus"), &Loading::fastMenus);
+    HelpMarker("misc_fast_menus_help");
+    ImGui::Checkbox(I18N::T("misc_fast_drop"), &Loading::fastDrop);
+    HelpMarker("misc_fast_drop_help");
 
     ImGui::Separator();
 #if ENABLE_CHINESE

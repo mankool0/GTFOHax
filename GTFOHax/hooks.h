@@ -70,5 +70,18 @@ namespace Hooks
     void hkPLOC_Downed_Update(app::PLOC_Downed* __this, MethodInfo* method);
     void hkDam_PlayerDamageLocal_OnRevive(app::Dam_PlayerDamageLocal* __this, app::pSetHealthData data, MethodInfo* method);
     app::Vector3 hkPLOC_Base_GetHorizontalVelocityFromInput(app::PLOC_Base* __this, float moveSpeed, MethodInfo* method);
+
+    void hkElevatorRide_Update(app::ElevatorRide* __this, MethodInfo* method);
+    bool hkElevatorRide_ElevatorEnd_d_115_MoveNext(app::ElevatorRide_ElevatorEnd_d_115* __this, MethodInfo* method);
+    bool hkElevatorRide_PlayerExit_d_119_MoveNext(app::ElevatorRide_PlayerExit_d_119* __this, MethodInfo* method);
+    void hkLG_Factory_Update(app::LG_Factory* __this, MethodInfo* method);
+
+    bool hkMainMenuGuiLayer_InjectSequence_d_63_MoveNext(app::MainMenuGuiLayer_InjectSequence_d_63* __this, MethodInfo* method);
+    void hkCM_PageExpeditionSuccess_Update(app::CM_PageExpeditionSuccess* __this, MethodInfo* method);
+    app::IEnumerator* hkCoroutineManager_SetActiveBlink(app::GameObject* go, float delay, bool endActive, bool destroyOnEnd, MethodInfo* method);
+    app::Coroutine* hkCoroutineManager_RevealText(app::TextMeshPro* tmPro, float delayBefore, float delayBetween, MethodInfo* method);
+    app::Coroutine* hkCoroutineManager_EaseLocalPos(app::Transform* trans, app::Vector3 sourcePos, app::Vector3 targetPos, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method);
+    app::Coroutine* hkCoroutineManager_EaseLocalRot(app::Transform* trans, app::Vector3 sourceEuler, app::Vector3 targetEuler, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method);
+    app::Coroutine* hkCoroutineManager_EaseLocalScale(app::Transform* trans, app::Vector3 startScale, app::Vector3 targetScale, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method);
 }
 

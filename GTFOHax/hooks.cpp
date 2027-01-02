@@ -7,6 +7,7 @@
 #include "hacks/esp_render.h"
 #include "fonts/fonts.h"
 #include "hacks/enemy.h"
+#include "hacks/loading.h"
 
 #include <utility>
 #include <vector>
@@ -928,6 +929,44 @@ static bool InitRenderHooks()
                         hooks[#fun] = reinterpret_cast<LPVOID>(fp ## fun)
 #define HOOKDETACH(fun) (HookDetach(reinterpret_cast<PVOID>(app::fun), #fun))
 
+// The coroutines that show a menu bit by bit: the intro, the rundowns, the levels of one, the lobby, and the screen
+// after a failed expedition. None of them waits for anything to load.
+#define MENU_COROUTINES(X) \
+    X(CM_PageIntro_Intro_Initializing_d_40) \
+    X(CM_PageIntro_Intro_HSUScan_d_41) \
+    X(CM_PageIntro_Intro_AfterInject_d_39) \
+    X(CM_PageRundown_New_Intro_Cortex_d_183) \
+    X(CM_PageRundown_New_Intro_RevealRundown_d_184) \
+    X(CM_PageRundown_New_RundowReveal_d_181) \
+    X(CM_PlayerLobbyBar_DoPlayIntro_d_111) \
+    X(CM_LobbyScrollItem_DoPlayIntro_d_47) \
+    X(CM_BoosterImplantSlot_DoPlayIntro_d_38) \
+    X(CM_PageExpeditionFail_ExpeditionFailedSequence_d_18)
+
+template <typename T>
+static bool RunMenuCoroutine(const char* name, T* coroutine, MethodInfo* method)
+{
+    auto fpOFunc = reinterpret_cast<bool (*)(T*, MethodInfo*)>(hooks[name]);
+    if (!Loading::fastMenus)
+        return fpOFunc(coroutine, method);
+
+    const Loading::MenuStep step;
+    const bool running = fpOFunc(coroutine, method);
+    if (running)
+        Loading::ShortenWait(coroutine->fields.__2__current, 0.0f);
+    return running;
+}
+
+#define HOOK_MENU_COROUTINE(type) \
+    static bool hk ## type ## _MoveNext(app::type* __this, MethodInfo* method) \
+    { \
+        return RunMenuCoroutine(#type "_MoveNext", __this, method); \
+    }
+namespace Hooks
+{
+    MENU_COROUTINES(HOOK_MENU_COROUTINE)
+}
+
 void Hooks::InitHooks()
 {
     MethodInfo* methodInfo = NULL;
@@ -1015,6 +1054,20 @@ void Hooks::InitHooks()
     HOOKATTACH(PLOC_Downed_Enter);
     HOOKATTACH(PLOC_Downed_Update);
     HOOKATTACH(Dam_PlayerDamageLocal_OnRevive);
+
+    HOOKATTACH(ElevatorRide_Update);
+    HOOKATTACH(ElevatorRide_ElevatorEnd_d_115_MoveNext);
+    HOOKATTACH(ElevatorRide_PlayerExit_d_119_MoveNext);
+    HOOKATTACH(LG_Factory_Update);
+#define ATTACH_MENU_COROUTINE(type) HOOKATTACH(type ## _MoveNext);
+    MENU_COROUTINES(ATTACH_MENU_COROUTINE)
+    HOOKATTACH(MainMenuGuiLayer_InjectSequence_d_63_MoveNext);
+    HOOKATTACH(CM_PageExpeditionSuccess_Update);
+    HOOKATTACH(CoroutineManager_SetActiveBlink);
+    HOOKATTACH(CoroutineManager_RevealText);
+    HOOKATTACH(CoroutineManager_EaseLocalPos);
+    HOOKATTACH(CoroutineManager_EaseLocalRot);
+    HOOKATTACH(CoroutineManager_EaseLocalScale);
 
     g_hooksEnabled = true;
     const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
@@ -1801,6 +1854,8 @@ void Hooks::hkGameStateManager_ChangeState(app::eGameStateName__Enum nextState, 
     // From here on, no object of the next level can be missed
     if (nextState <= app::eGameStateName__Enum::Generating)
         s_missedSetup = false;
+
+    Loading::OnGameStateChange(nextState);
 
     fpOFunc(nextState, method);
 
@@ -2997,4 +3052,99 @@ HRESULT __stdcall Hooks::hkPresent1(IDXGISwapChain1* pSwapChain, UINT SyncInterv
         RenderImGuiOnSwapChain(pSwapChain, PresentFlags);
     }
     return g_oPresent1(pSwapChain, SyncInterval, PresentFlags, pPresentParameters);
+}
+
+void Hooks::hkElevatorRide_Update(app::ElevatorRide* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::ElevatorRide*, MethodInfo*)>(hooks["ElevatorRide_Update"]);
+    fpOFunc(__this, method);
+    if (Loading::fastDrop)
+        Loading::HurryElevator(__this);
+}
+
+bool Hooks::hkElevatorRide_ElevatorEnd_d_115_MoveNext(app::ElevatorRide_ElevatorEnd_d_115* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::ElevatorRide_ElevatorEnd_d_115*, MethodInfo*)>(hooks["ElevatorRide_ElevatorEnd_d_115_MoveNext"]);
+    if (Loading::fastDrop)
+        Loading::HurryLanding(__this);
+    return fpOFunc(__this, method);
+}
+
+bool Hooks::hkElevatorRide_PlayerExit_d_119_MoveNext(app::ElevatorRide_PlayerExit_d_119* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::ElevatorRide_PlayerExit_d_119*, MethodInfo*)>(hooks["ElevatorRide_PlayerExit_d_119_MoveNext"]);
+    const bool running = fpOFunc(__this, method);
+
+    // With cargo it waits 4 seconds for the arm, which m_fastElevator has already moved all the way
+    if (running && Loading::fastDrop && __this->fields.__4__this->fields.m_fastElevator)
+        Loading::ShortenWait(__this->fields.__2__current, 0.5f);
+    return running;
+}
+
+void Hooks::hkLG_Factory_Update(app::LG_Factory* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::LG_Factory*, MethodInfo*)>(hooks["LG_Factory_Update"]);
+    Loading::BuildLevel(__this, fpOFunc, method);
+}
+
+// After the start button is pressed. Unlike the other menu coroutines, this one also fades the screen by itself.
+bool Hooks::hkMainMenuGuiLayer_InjectSequence_d_63_MoveNext(app::MainMenuGuiLayer_InjectSequence_d_63* __this, MethodInfo* method)
+{
+    auto& fields = __this->fields;
+    const bool isFading = fields.__1__state == 1 || fields.__1__state == 4 || fields.__1__state == 6;
+    if (Loading::fastMenus && isFading)
+        fields._timer_5__2 = fields._duration_5__3 + 1.0f;
+    return RunMenuCoroutine("MainMenuGuiLayer_InjectSequence_d_63_MoveNext", __this, method);
+}
+
+void Hooks::hkCM_PageExpeditionSuccess_Update(app::CM_PageExpeditionSuccess* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::CM_PageExpeditionSuccess*, MethodInfo*)>(hooks["CM_PageExpeditionSuccess_Update"]);
+
+    // When the button to leave shows up, if the game is ready for that
+    if (Loading::fastMenus)
+        __this->fields.m_showLobbybuttonTimer = 0.0f;
+    fpOFunc(__this, method);
+}
+
+// The end of a movement is one step later. Without a duration it would already be over when this returns.
+static float MenuDuration(float duration)
+{
+    return Loading::MenuStep::IsActive() ? (std::min)(duration, 0.01f) : duration;
+}
+
+app::IEnumerator* Hooks::hkCoroutineManager_SetActiveBlink(app::GameObject* go, float delay, bool endActive, bool destroyOnEnd, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<app::IEnumerator* (*)(app::GameObject*, float, bool, bool, MethodInfo*)>(hooks["CoroutineManager_SetActiveBlink"]);
+    return fpOFunc(go, Loading::MenuStep::IsActive() ? 0.0f : delay, endActive, destroyOnEnd, method);
+}
+
+app::Coroutine* Hooks::hkCoroutineManager_RevealText(app::TextMeshPro* tmPro, float delayBefore, float delayBetween, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<app::Coroutine* (*)(app::TextMeshPro*, float, float, MethodInfo*)>(hooks["CoroutineManager_RevealText"]);
+
+    // It adds at most one letter per frame, so that is never fast
+    if (Loading::MenuStep::IsActive())
+        return app::CoroutineManager_BlinkIn(tmPro, 0.0f, nullptr, nullptr);
+    return fpOFunc(tmPro, delayBefore, delayBetween, method);
+}
+
+using EaseFunction = app::Coroutine* (*)(app::Transform*, app::Vector3, app::Vector3, float, app::DelEasingFunction*, app::Action*, app::CoroutineManager_DelBoolCheck*, MethodInfo*);
+
+app::Coroutine* Hooks::hkCoroutineManager_EaseLocalPos(app::Transform* trans, app::Vector3 sourcePos, app::Vector3 targetPos, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<EaseFunction>(hooks["CoroutineManager_EaseLocalPos"]);
+    return fpOFunc(trans, sourcePos, targetPos, MenuDuration(duration), ease, onDone, checkAbort, method);
+}
+
+app::Coroutine* Hooks::hkCoroutineManager_EaseLocalRot(app::Transform* trans, app::Vector3 sourceEuler, app::Vector3 targetEuler, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<EaseFunction>(hooks["CoroutineManager_EaseLocalRot"]);
+    return fpOFunc(trans, sourceEuler, targetEuler, MenuDuration(duration), ease, onDone, checkAbort, method);
+}
+
+app::Coroutine* Hooks::hkCoroutineManager_EaseLocalScale(app::Transform* trans, app::Vector3 startScale, app::Vector3 targetScale, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<EaseFunction>(hooks["CoroutineManager_EaseLocalScale"]);
+    return fpOFunc(trans, startScale, targetScale, MenuDuration(duration), ease, onDone, checkAbort, method);
 }
