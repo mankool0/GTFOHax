@@ -53,6 +53,7 @@ set(GTFOHAX_SOURCES
     ${SRC_DIR}/hacks/loading.cpp
     ${SRC_DIR}/hacks/aimbot.cpp
     ${SRC_DIR}/hacks/enemy.cpp
+    ${SRC_DIR}/hacks/enemy_state.cpp
     ${SRC_DIR}/hacks/player.cpp
     ${SRC_DIR}/hacks/fullbright.cpp
     ${SRC_DIR}/hacks/security_door.cpp

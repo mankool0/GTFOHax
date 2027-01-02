@@ -1210,6 +1210,64 @@ namespace
         g_driftEnd = 0;
     }
 
+    // ---- What the enemies are doing, as this game sees it. Writes a line whenever it changes.
+
+    struct StateWatch
+    {
+        double end = 0;
+        float maxDist = 0;
+        std::map<uint32_t, std::string> last; // by the id, which is the same in every game
+    } g_states;
+
+    std::string EnemyStateText(app::EnemyAgent* enemy)
+    {
+        auto* locomotion = enemy->fields.Locomotion;
+        auto* state = locomotion ? locomotion->fields._.m_currentState : nullptr;
+        auto* ai = enemy->fields.AI;
+        return "state=" + std::to_string(state ? static_cast<int>(state->fields.m_stateEnum) : -1)
+            + " detecting=" + std::to_string(enemy->fields.IsHibernationDetecting)
+            + " mode=" + std::to_string(ai ? static_cast<int>(ai->fields._.m_mode) : -1)
+            + " target=" + std::to_string(ai && ai->fields._.m_target)
+            + " scoutpath=" + std::to_string(ai && ai->fields.m_scoutPath)
+            + " foam=" + std::to_string(enemy->fields.Damage->fields._IsStuckInGlue_k__BackingField);
+    }
+
+    void TickStates()
+    {
+        if (!g_states.end)
+            return;
+        auto* player = LocalPlayer();
+        if (!player || Now() >= g_states.end)
+        {
+            g_states = {};
+            return Event("states done");
+        }
+        // The clock is the same for both games on this PC. A change is seen at the start of the next frame.
+        char clock[60];
+        std::snprintf(clock, sizeof(clock), " clock=%.4f frame=%d", Now(), app::Time_get_frameCount(nullptr));
+        std::map<uint32_t, std::string> current;
+        for (auto* enemy : EnemiesWithin(player, 1000))
+        {
+            const uint32_t id = app::Agent_get_GlobalID(reinterpret_cast<app::Agent*>(enemy), nullptr);
+            const float dist = DistanceTo(player, enemy->fields._.m_position);
+            if (dist > g_states.maxDist && !g_states.last.contains(id))
+                continue;
+            const auto text = current[id] = EnemyStateText(enemy);
+            if (auto last = g_states.last.find(id); last != g_states.last.end() && last->second == text)
+                continue;
+            auto* detection = enemy->fields.AI ? enemy->fields.AI->fields.m_detection : nullptr;
+            char more[120] = "";
+            if (detection)
+                std::snprintf(more, sizeof(more), " range=%.1f status=%d buildup=%.2f", detection->fields.m_movementDetectionDistance,
+                    static_cast<int>(detection->fields.m_noiseDetectionStatus), detection->fields.m_biggestDetectionBuildup);
+            Event("enemystate " + std::to_string(id) + clock + " " + text + " dist=" + std::to_string(dist) + more);
+        }
+        for (const auto& [id, text] : g_states.last)
+            if (!current.contains(id))
+                Event("enemystate " + std::to_string(id) + clock + " gone");
+        g_states.last = std::move(current);
+    }
+
     // Only works on the host
     void KillEnemies(app::LocalPlayerAgent* player, float maxDist)
     {
@@ -1264,7 +1322,7 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
-            "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "killall", "types",
+            "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "states", "killall", "types",
             "shake", "drama", "tap", "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
@@ -1427,6 +1485,13 @@ namespace
             in >> seconds;
             g_drift.clear();
             g_driftEnd = Now() + seconds;
+        }
+        else if (op == "states")
+        {
+            g_states = {};
+            double seconds = 10;
+            in >> g_states.maxDist >> seconds;
+            g_states.end = Now() + seconds;
         }
         else if (op == "killall")
         {

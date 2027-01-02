@@ -1,6 +1,7 @@
 #pragma once
 #include "globals.h"
 #include "rooms.h"
+#include "enemy_state.h"
 #include <vector>
 #include <map>
 #include <unordered_map>
@@ -168,6 +169,7 @@ namespace Enemy
         {
             app::Vector3 bones[64]; // the ones that hasBone is set for
             app::Vector3 fallback;
+            EnemyState::State state; // only read if it's shown
         };
 
         app::Matrix4x4 viewMatrix;

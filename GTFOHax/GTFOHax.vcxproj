@@ -62,6 +62,7 @@
     <ClCompile Include="globals.cpp" />
     <ClCompile Include="hacks\aimbot.cpp" />
     <ClCompile Include="hacks\enemy.cpp" />
+    <ClCompile Include="hacks\enemy_state.cpp" />
     <ClCompile Include="hacks\esp.cpp" />
     <ClCompile Include="hacks\esp_render.cpp" />
     <ClCompile Include="hacks\rooms.cpp" />
@@ -115,6 +116,7 @@
     <ClInclude Include="globals.h" />
     <ClInclude Include="hacks\aimbot.h" />
     <ClInclude Include="hacks\enemy.h" />
+    <ClInclude Include="hacks\enemy_state.h" />
     <ClInclude Include="hacks\esp.h" />
     <ClInclude Include="hacks\esp_render.h" />
     <ClInclude Include="hacks\rooms.h" />

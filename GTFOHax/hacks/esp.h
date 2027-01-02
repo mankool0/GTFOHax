@@ -428,6 +428,14 @@ namespace ESP
         EnemyPart type;
         EnemyPart health;
         EnemyPart distance;
+        EnemyPart state = { .enabled = false }; // asleep, noticing somebody, awake, or what a scout does
+    };
+
+    // How one of these states looks
+    struct StateLook
+    {
+        ImVec4 color;    // of the plate behind the text, or of the text where there is no plate
+        EnemyPart plate; // for what has to be seen without reading it
     };
 
     // What happens to enemies that can't reach the player
@@ -445,6 +453,15 @@ namespace ESP
         bool aimDetails = false; // what is aimed at shows everything that is turned on, at any distance
         AgentESPSection visibleSec;
         AgentESPSection nonVisibleSec;
+
+        StateLook asleep = { ImColor(130, 190, 255), { .enabled = false } };
+        // All sleeping enemies nearby do this every few seconds, even behind walls. The game itself shows their glow up to
+        // this distance, so the plates don't distract from the ones that matter.
+        StateLook noticing = { ImColor(255, 220, 0), { .maxDistance = 16 } };
+        StateLook awake = { ImColor(255, 150, 60), { .enabled = false } };
+        StateLook patrolling = { ImColor(130, 190, 255), { .enabled = false } };
+        StateLook feelers = { ImColor(255, 220, 0) };
+        StateLook screaming = { ImColor(255, 70, 50) };
     };
 
     extern std::map<std::string, std::string> espItemsReverse;

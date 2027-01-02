@@ -119,6 +119,9 @@ These are for the other features. Distances are in metres, positions are the gam
   with their ids.
 - `drift SECONDS` compares the position that the game keeps for every enemy with where it really is. On a client, they
   differ for flyers and some squid bosses.
+- `states DISTANCE SECONDS` prints a line whenever the state of an enemy changes: its locomotion state (14 is asleep, 15
+  waking up), whether it is noticing somebody, its mode, and whether it has a target. The ids and the clock are the
+  same in both games, so the lines show how much later the client gets a change. Clients get the mode late or never.
 - `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are. `puzzle finish`
   solves all that are active.
 - `door list|goto|use|lock|info [N]` is for the security doors. `list` prints their state and what the game writes at

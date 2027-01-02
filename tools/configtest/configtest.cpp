@@ -173,6 +173,52 @@ static std::map<std::string, std::function<void()>> tests = {
     const ESP::EnemyPart& box = ESP::enemyESP.visibleSec.box;
     CHECK(box.IsShownAt(10.0f) && !box.IsShownAt(10.5f) && ESP::EnemyPart().IsShownAt(900.0f));
 } },
+{ "enemy_state", [] {
+    using Look = ESP::StateLook;
+    const std::pair<const char*, Look*> looks[] = { {"Asleep", &ESP::enemyESP.asleep}, {"Noticing", &ESP::enemyESP.noticing}, {"Awake", &ESP::enemyESP.awake},
+        {"Patrolling", &ESP::enemyESP.patrolling}, {"Feelers", &ESP::enemyESP.feelers}, {"Screaming", &ESP::enemyESP.screaming} };
+    auto sameColor = [](const ImVec4& a, const ImVec4& b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; };
+    std::vector<Look> original;
+    for (const auto& [key, look] : looks)
+        original.push_back(*look);
+    auto isOriginal = [&] {
+        for (size_t i = 0; i < std::size(looks); i++)
+            if (!sameColor(looks[i].second->color, original[i].color) || looks[i].second->plate.enabled != original[i].plate.enabled
+                || looks[i].second->plate.maxDistance != original[i].plate.maxDistance)
+                return false;
+        return true;
+    };
+    // A save from before doesn't have any of it
+    WriteText(DEFAULT, Fixture());
+    Config::Load();
+    ESP::EnemyPart& visible = ESP::enemyESP.visibleSec.state;
+    ESP::EnemyPart& hidden = ESP::enemyESP.nonVisibleSec.state;
+    CHECK(!visible.enabled && !hidden.enabled && visible.maxDistance == ESP::EnemyPart::NO_LIMIT && isOriginal());
+    CHECK(original[1].plate.enabled && original[1].plate.maxDistance == 16 && !original[0].plate.enabled && original[5].plate.IsShownAt(300.0f));
+
+    // Everything is different for each one, so nothing can be mixed up
+    visible = { true, 35 };
+    hidden = { false, 12 };
+    for (int i = 0; i < 6; i++)
+        *looks[i].second = { ImVec4(0.1f * i, 1.0f - 0.1f * i, 0.5f, 0.9f - 0.1f * i), { !original[i].plate.enabled, 20 + i } };
+    CHECK(Config::HasUnsavedChanges() && Config::Create("States", false));
+    CHECK(Config::Switch("") && !visible.enabled && isOriginal());
+    CHECK(Config::Switch("States") && visible.enabled && visible.maxDistance == 35 && !hidden.enabled && hidden.maxDistance == 12);
+    for (int i = 0; i < 6; i++)
+    {
+        const Look& look = *looks[i].second;
+        CHECK(sameColor(look.color, ImVec4(0.1f * i, 1.0f - 0.1f * i, 0.5f, 0.9f - 0.1f * i)));
+        CHECK(look.plate.enabled == !original[i].plate.enabled && look.plate.maxDistance == 20 + i);
+        CHECK(ReadJson(SAVES / "States.json")["EnemyESP"]["States"][looks[i].first]["PlateDistance"] == 20 + i);
+    }
+    // Only what is missing or wrong gets its default
+    json partly = ReadJson(SAVES / "States.json");
+    partly["EnemyESP"]["States"].erase("Noticing");
+    partly["EnemyESP"]["States"]["Awake"]["Color"] = "red";
+    WriteText(SAVES / "Partly.json", partly.dump());
+    CHECK(Config::Switch("Partly") && Noticed("notice_save_partly_damaged") && ESP::enemyESP.noticing.plate.maxDistance == 16);
+    CHECK(sameColor(ESP::enemyESP.awake.color, original[2].color) && ESP::enemyESP.awake.plate.maxDistance == 22 && ESP::enemyESP.asleep.plate.maxDistance == 20);
+} },
 { "rooms", [] {
     // 0 -blocked- 1 - 2 - 3, and 0 has another way to 3. 4 is behind a blocked door, and nothing leads to 5.
     std::vector<Rooms::Room> rooms = { { { { 1, true }, { 3, false } } }, { { { 0, true }, { 2, false } } },
@@ -196,6 +242,7 @@ static std::map<std::string, std::function<void()>> tests = {
 { "new_install", [] {
     Config::Load();
     CHECK(ESP::itemDots && ESP::enemyESP.aimDetails && ESP::enemyESP.outOfReach == ESP::OutOfReach::Dimmed && !Config::HasUnsavedChanges());
+    CHECK(!ESP::enemyESP.visibleSec.state.enabled && !ESP::enemyESP.nonVisibleSec.state.enabled);
     CHECK(ESP::enemyESP.visibleSec.box.maxDistance == 25 && ESP::enemyESP.nonVisibleSec.skeleton.maxDistance == 60 && ESP::enemyESP.visibleSec.name.maxDistance == ESP::EnemyPart::NO_LIMIT);
     CHECK(!ESP::worldESPToggleKey.toggledOn && !ESP::enemyESP.toggleKey.toggledOn && !fs::exists(DEFAULT));
     // A save from before keeps its look

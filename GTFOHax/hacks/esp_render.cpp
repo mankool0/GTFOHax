@@ -28,6 +28,7 @@ namespace
         bool type = false;
         bool health = false;
         bool distance = false;
+        bool state = false;
     };
 
     struct EnemyDetails
@@ -48,6 +49,8 @@ namespace
     {
         std::string text;
         ImU32 color;
+        ImU32 plateColor = 0; // behind the text, for what has to stand out
+        float outlineOpacity = 1.0f;
     };
 
     struct Entry
@@ -480,6 +483,7 @@ namespace
         parts.type = section.type.IsShownAt(distance);
         parts.health = section.health.IsShownAt(distance);
         parts.distance = section.distance.IsShownAt(distance);
+        parts.state = section.state.IsShownAt(distance);
         return parts;
     }
 
@@ -524,10 +528,44 @@ namespace
         entry.lowerLines.push_back({ std::move(text), entry.color });
     }
 
+    // Black or white, whichever can be read better on this color
+    ImU32 GetTextColorOn(const ImVec4& color)
+    {
+        const float brightness = 0.2126f * color.x * color.x + 0.7152f * color.y * color.y + 0.0722f * color.z * color.z;
+        return brightness > 0.18f ? IM_COL32_BLACK : IM_COL32_WHITE;
+    }
+
+    Line GetStateLine(const char* key, const ESP::StateLook& look, float distance)
+    {
+        const ImU32 color = ImGui::GetColorU32(look.color);
+        if (look.plate.IsShownAt(distance))
+            return { I18N::T(key), GetTextColorOn(look.color), color, 0.0f };
+        return { I18N::T(key), color, 0, look.color.w };
+    }
+
+    Line GetStateLine(EnemyState::State state, float distance)
+    {
+        using EnemyState::State;
+        const ESP::AgentESP& esp = ESP::enemyESP;
+        switch (state)
+        {
+        case State::Asleep: return GetStateLine("ingame_asleep", esp.asleep, distance);
+        case State::Noticing: return GetStateLine("ingame_noticing", esp.noticing, distance);
+        case State::Awake: return GetStateLine("ingame_awake", esp.awake, distance);
+        case State::Patrolling: return GetStateLine("ingame_patrolling", esp.patrolling, distance);
+        case State::Feelers: return GetStateLine("ingame_feelers", esp.feelers, distance);
+        case State::Screaming: return GetStateLine("ingame_screaming", esp.screaming, distance);
+        default: return {};
+        }
+    }
+
     void AddEnemyLines(Entry& entry)
     {
         const EnemyDetails& enemy = entry.enemy;
         const EnemyParts& parts = enemy.parts;
+        // Above everything else, so nothing else moves
+        if (parts.state && enemy.pose->state != EnemyState::State::Unknown)
+            entry.upperLines.push_back(GetStateLine(enemy.pose->state, entry.distance));
         if (enemy.highlighted && Aimbot::settings.targetHighlightMarker)
             entry.upperLines.push_back({ std::string("[") + I18N::T("esp_locked") + "]", ImGui::GetColorU32(Aimbot::settings.targetHighlightColor) });
 
@@ -624,6 +662,14 @@ namespace
         return size.y;
     }
 
+    // Behind a text that ends at this position
+    void DrawPlate(const ImVec2& pos, ImU32 color, const std::string& text)
+    {
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        const float halfWidth = size.x / 2 + 4.0f;
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(pos.x - halfWidth, pos.y - size.y), ImVec2(pos.x + halfWidth, pos.y), color, 3.0f);
+    }
+
     // Where the texts are: the upper ones end at the first point, the lower ones start at the second
     void GetLabelAnchors(const Entry& entry, ImVec2& upper, ImVec2& lower)
     {
@@ -649,7 +695,11 @@ namespace
         ImVec2 upper, lower;
         GetLabelAnchors(entry, upper, lower);
         for (auto line = entry.upperLines.rbegin(); line != entry.upperLines.rend(); ++line)
-            upper.y -= DrawLabel(upper, Fade(line->color, entry.opacity), outlineColor, line->text, Align::Above);
+        {
+            if (line->plateColor)
+                DrawPlate(upper, Fade(line->plateColor, entry.opacity), line->text);
+            upper.y -= DrawLabel(upper, Fade(line->color, entry.opacity), Fade(outlineColor, line->outlineOpacity), line->text, Align::Above);
+        }
         for (const Line& line : entry.lowerLines)
             lower.y += DrawLabel(lower, Fade(line.color, entry.opacity), outlineColor, line.text);
     }
