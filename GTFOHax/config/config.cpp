@@ -313,6 +313,7 @@ namespace
         v("InfiAmmoToggleKey", Player::infiAmmoToggleKey);
         v("InfiStaminaToggleKey", Player::infiStaminaToggleKey);
         v("GlueInstantToggleKey", Player::glueInstantToggleKey);
+        v("BioTrackerToggleKey", Player::bioTrackerToggleKey);
         v("InstaHackToggleKey", Player::instaHackToggleKey);
         v("InstantInteractToggleKey", Player::instantInteractToggleKey);
         v("InstantScanToggleKey", Player::instantScanToggleKey);
@@ -320,6 +321,7 @@ namespace
         v("AutoScanToggleKey", Player::autoScanToggleKey);
         v("ShowCodesToggleKey", Player::showCodesToggleKey);
         v("FullAutoToggleKey", Player::fullAutoToggleKey);
+        v("InstantReloadToggleKey", Player::instantReloadToggleKey);
         v("InstantMeleeChargeToggleKey", Player::instantMeleeChargeToggleKey);
         v("NoRecoilToggleKey", Player::noRecoilToggleKey);
         v("NoSpreadToggleKey", Player::noSpreadToggleKey);

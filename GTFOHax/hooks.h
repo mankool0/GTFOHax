@@ -24,6 +24,7 @@ namespace Hooks
     void hkShotgun_Fire(app::Shotgun* __this, bool resetRecoilSimilarity, MethodInfo* method);
     void hkGlueGun_Updatepressure(app::GlueGun* __this, app::PlayerInventoryBase_pSimpleItemSyncData* syncData, MethodInfo* method);
     void hkGlueGun_UpdateRecharging(app::GlueGun* __this, app::PlayerInventoryBase_pSimpleItemSyncData* syncData, MethodInfo* method);
+    void hkEnemyScanner_UpdateTagProgress(app::EnemyScanner* __this, int32_t maxTags, MethodInfo* method);
     void hkHackingMinigame_TimingGrid_StartGame(app::HackingMinigame_TimingGrid* __this, MethodInfo* method);
     void hkHackingTool_UpdateHackSequence(app::HackingTool* __this, MethodInfo* method);
     void hkInteract_Hack_TriggerInteractionAction(app::Interact_Hack* __this, app::PlayerAgent* source, MethodInfo* method);
@@ -33,6 +34,7 @@ namespace Hooks
     void hkPlayerStamina_UseStamina(app::PlayerStamina* __this, app::PlayerStamina_ActionCost cost, float deltaTime, MethodInfo* method);
     void hkPlayerStamina_LateUpdate(app::PlayerStamina* __this, MethodInfo* method);
     void hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, MethodInfo* method);
+    void hkPlayerInventoryLocal_TriggerReload(app::PlayerInventoryLocal* __this, MethodInfo* method);
     void hkMWS_ChargeUp_Enter(app::MWS_ChargeUp* __this, MethodInfo* method);
     void hkItemDataBlock_OnPostSetup(app::ItemDataBlock* __this, MethodInfo* method);
     

@@ -1017,6 +1017,7 @@ void Hooks::InitHooks()
     HOOKATTACH(Shotgun_Fire);
     HOOKATTACH(GlueGun_Updatepressure);
     HOOKATTACH(GlueGun_UpdateRecharging);
+    HOOKATTACH(EnemyScanner_UpdateTagProgress);
     HOOKATTACH(HackingMinigame_TimingGrid_StartGame);
     HOOKATTACH(HackingTool_UpdateHackSequence);
     HOOKATTACH(Interact_Hack_TriggerInteractionAction);
@@ -1027,6 +1028,7 @@ void Hooks::InitHooks()
     HOOKATTACH(PlayerStamina_UseStamina);
     HOOKATTACH(PlayerStamina_LateUpdate);
     HOOKATTACH(BulletWeaponArchetype_Update);
+    HOOKATTACH(PlayerInventoryLocal_TriggerReload);
     HOOKATTACH(MWS_ChargeUp_Enter);
     HOOKATTACH(ArtifactPickup_Core_Setup);
     HOOKATTACH(CommodityPickup_Core_Setup);
@@ -1564,6 +1566,16 @@ void Hooks::hkGlueGun_UpdateRecharging(app::GlueGun* __this, app::PlayerInventor
     return fpOFunc(__this, syncData, method);
 }
 
+// The game ends the cooldown once enough time has passed since m_rechargeStartTime, so moving that far back ends it now
+void Hooks::hkEnemyScanner_UpdateTagProgress(app::EnemyScanner* __this, int32_t maxTags, MethodInfo* method)
+{
+    if (Player::bioTrackerToggleKey.isToggled() && __this->fields.m_recharging)
+        __this->fields.m_rechargeStartTime = -1e9f;
+
+    static auto fpOFunc = reinterpret_cast<void (*)(app::EnemyScanner*, int32_t, MethodInfo*)>(hooks["EnemyScanner_UpdateTagProgress"]);
+    fpOFunc(__this, maxTags, method);
+}
+
 void Hooks::hkHackingMinigame_TimingGrid_StartGame(app::HackingMinigame_TimingGrid* __this, MethodInfo* method)
 {
     static auto fpOFunc = reinterpret_cast<void (*)(app::HackingMinigame_TimingGrid*, MethodInfo*)>(hooks["HackingMinigame_TimingGrid_StartGame"]);
@@ -1788,6 +1800,24 @@ void Hooks::hkBulletWeaponArchetype_Update(app::BulletWeaponArchetype* __this, M
     }
 
     fpOFunc(__this, method);
+}
+
+// Instant Reload: a reload is an animation, and one of its steps moves the ammo from the pack to the magazine. Only that
+// step is done here. The other players aren't told about the reload, or they would see and hear the whole animation.
+void Hooks::hkPlayerInventoryLocal_TriggerReload(app::PlayerInventoryLocal* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::PlayerInventoryLocal*, MethodInfo*)>(hooks["PlayerInventoryLocal_TriggerReload"]);
+    // Only guns can reload
+    auto* gun = reinterpret_cast<app::BulletWeapon*>(__this->fields._.m_wieldedItem);
+    if (!Player::instantReloadToggleKey.isToggled() || !gun || app::FirstPersonItemHolder_get_ItemIsBusy(__this->fields.m_FPItemHolder, nullptr))
+        return fpOFunc(__this, method);
+
+    app::PlayerInventoryLocal_DoReload(__this, nullptr);
+    // A normal reload hides the bullets of an empty magazine at its start. They are still hidden if it was interrupted.
+    app::BulletWeapon_UpdateMagazineCartridgesVisible(gun, true, nullptr);
+    // When the trigger started the reload, the game looks at this copy next, and would think that there is no ammo left
+    if (gun->fields.m_archeType)
+        gun->fields.m_archeType->fields.m_clip = static_cast<float>(gun->fields.m_clip);
 }
 
 // Instant Melee Charge: the game sets the time to full power when a charge starts, and divides the elapsed time by it
