@@ -37,6 +37,7 @@ namespace G {
 
     bool watermark = true;
     int watermarkCorner = 0;
+    bool unlockLevels = false;
 
     app::Camera* mainCamera = NULL;
     app::Matrix4x4 w2CamMatrix;

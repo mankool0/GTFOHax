@@ -1074,6 +1074,9 @@ void Hooks::InitHooks()
     MENU_COROUTINES(ATTACH_MENU_COROUTINE)
     HOOKATTACH(MainMenuGuiLayer_InjectSequence_d_63_MoveNext);
     HOOKATTACH(CM_PageExpeditionSuccess_Update);
+    HOOKATTACH(RundownManager_CheckExpeditionUnlocked);
+    HOOKATTACH(CM_PageRundown_New_UpdateTierIconsWithProgression);
+    HOOKATTACH(CM_PageRundown_New_Update);
     HOOKATTACH(CoroutineManager_SetActiveBlink);
     HOOKATTACH(CoroutineManager_RevealText);
     HOOKATTACH(CoroutineManager_EaseLocalPos);
@@ -3150,6 +3153,53 @@ void Hooks::hkCM_PageExpeditionSuccess_Update(app::CM_PageExpeditionSuccess* __t
     if (Loading::fastMenus)
         __this->fields.m_showLobbybuttonTimer = 0.0f;
     fpOFunc(__this, method);
+}
+
+// Unlocking levels only changes what the menu shows. What the player has finished is the same data that achievements are
+// based on, so that stays as it is, and the levels still show it.
+static bool IsUnlockingLevels()
+{
+    return G::running && G::unlockLevels;
+}
+
+bool Hooks::hkRundownManager_CheckExpeditionUnlocked(app::ExpeditionInTierData* exp, app::eRundownTier__Enum tier, app::RundownManager_RundownProgData rundownProg, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::ExpeditionInTierData*, app::eRundownTier__Enum, app::RundownManager_RundownProgData, MethodInfo*)>(hooks["RundownManager_CheckExpeditionUnlocked"]);
+    return IsUnlockingLevels() || fpOFunc(exp, tier, rundownProg, method);
+}
+
+void Hooks::hkCM_PageRundown_New_UpdateTierIconsWithProgression(app::CM_PageRundown_New* __this, app::RundownProgression* progression, app::RundownManager_RundownProgData progData, app::List_1_CellMenu_CM_ExpeditionIcon_New_* tierIcons, app::CM_RundownTierMarker* tierMarker, bool thisTierUnlocked, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::CM_PageRundown_New*, app::RundownProgression*, app::RundownManager_RundownProgData, app::List_1_CellMenu_CM_ExpeditionIcon_New_*, app::CM_RundownTierMarker*, bool, MethodInfo*)>(hooks["CM_PageRundown_New_UpdateTierIconsWithProgression"]);
+    fpOFunc(__this, progression, progData, tierIcons, tierMarker, thisTierUnlocked || IsUnlockingLevels(), method);
+}
+
+// Only runs while the page is open
+void Hooks::hkCM_PageRundown_New_Update(app::CM_PageRundown_New* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::CM_PageRundown_New*, MethodInfo*)>(hooks["CM_PageRundown_New_Update"]);
+    fpOFunc(__this, method);
+
+    static bool wasUnlocking = false;
+    if (wasUnlocking == IsUnlockingLevels())
+        return;
+    wasUnlocking = !wasUnlocking;
+    const auto* icons = __this->fields.m_expIconsAll;
+    if (!icons || icons->fields._size == 0) // no rundown is open
+        return;
+    app::CM_PageRundown_New_UpdateExpeditionIconProgression(__this, nullptr);
+
+    // The window of a level only checks the lock when it opens, so click on the level again
+    auto* window = __this->fields.m_expeditionWindow;
+    auto* windowObject = app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(window), nullptr);
+    if (!app::GameObject_get_activeInHierarchy(windowObject, nullptr))
+        return;
+    for (int i = 0; i < icons->fields._size; i++)
+    {
+        auto* icon = icons->fields._items->vector[i];
+        if (icon->fields._DataBlock_k__BackingField == window->fields.m_data)
+            app::CM_Item_OnBtnPress(reinterpret_cast<app::CM_Item*>(icon), nullptr, nullptr);
+    }
 }
 
 // The end of a movement is one step later. Without a duration it would already be over when this returns.

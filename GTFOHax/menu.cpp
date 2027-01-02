@@ -632,6 +632,8 @@ void RenderTabMisc()
     HelpMarker("misc_fast_menus_help");
     ImGui::Checkbox(I18N::T("misc_fast_drop"), &Loading::fastDrop);
     HelpMarker("misc_fast_drop_help");
+    ImGui::Checkbox(I18N::T("misc_unlock_levels"), &G::unlockLevels);
+    HelpMarker("misc_unlock_levels_help");
 
     ImGui::Separator();
 #if ENABLE_CHINESE

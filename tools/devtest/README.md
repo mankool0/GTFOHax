@@ -135,6 +135,12 @@ These are for the other features. Distances are in metres, positions are the gam
   starts a reactor, and `reactor` skips its warmup or wave, on the host. R7C3 has an uplink, two corrupted ones and a
   password, R4B1 a reactor.
 - `keydown CODE` and `keyup CODE` hold a key, for hotkeys that only work while they are down.
+- `levels` lists the levels of the open rundown as the menu shows them, what the locked ones need, and the progress. In
+  a lobby or a level, it also prints which one was chosen.
+  `rundown ID` opens a rundown, 0 goes back to all of them. `level NAME` clicks on a level such as `R1B1`, and prints
+  which buttons its window has. `level NAME host` also presses the button to host it, or to change to it in a lobby.
+  `level NAME finish` makes this game think that it was finished before, until the next rundown is opened. `popup`
+  closes the message about the tutorial. Start the games with `run LEVEL --menu` for these.
 
 Some enemy types are leftovers that break the level when they spawn or get hit, such as 19 (`Striker_Boss`): the game
 then throws an exception in every frame. The mod's menu doesn't offer those.
@@ -170,7 +176,9 @@ restore, which is a much faster way to catch timing-dependent crashes than relau
 
 ## Limits
 
-- Progression is empty and nothing is saved online.
+- Progression is empty and nothing is saved online, so the menu shows most levels as locked. `run` starts them anyway.
+- Without `--waits`, the elevator stops so quickly that a client can miss the start of the level and stay in the elevator.
+  This happened when only the host had the mod. Use `--waits` for that.
 - The emulator never tells the game that a peer stopped answering, as Steam does. `--host-exit kill` and
   `freeze` make up for it by triggering the game's own timeout handling on the client after 10 seconds.
   The game would also wait for the bots to lose the host, which they never do, so that wait is skipped.

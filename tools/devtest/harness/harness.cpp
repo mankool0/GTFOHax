@@ -44,6 +44,7 @@ namespace
     const int g_index = std::atoi(Env("GTFODEV_INDEX", "0").c_str());
     const int g_players = std::atoi(Env("GTFODEV_PLAYERS", "2").c_str());
     const bool g_autoStart = Env("GTFODEV_AUTOSTART", "1") == "1";
+    const bool g_stayInMenu = Env("GTFODEV_MENU", "0") == "1";
     const bool g_godMode = Env("GTFODEV_GOD", "0") == "1";
     const bool g_waits = Env("GTFODEV_WAITS", "0") == "1";
     const int g_seed = std::atoi(Env("GTFODEV_SEED", "0").c_str());
@@ -156,6 +157,21 @@ namespace
         Event("login stubbed");
     }
 
+    app::MainMenuGuiLayer* MainMenu()
+    {
+        auto* type = *app::MainMenuGuiLayer__TypeInfo;
+        return type && type->static_fields ? type->static_fields->Current : nullptr;
+    }
+
+    // Only if it shows the levels of a rundown
+    app::CM_PageRundown_New* RundownPage()
+    {
+        auto* menu = MainMenu();
+        auto* page = menu ? menu->fields.PageRundownNew : nullptr;
+        return page && page->fields.m_expIconsAll && page->fields.m_expIconsAll->fields._size > 0 ? page : nullptr;
+    }
+
+    // Opening a rundown clears it, and then the game asks the server again
     void EnsureProgression()
     {
         if (app::RundownManager_get_RundownProgressionReady(nullptr))
@@ -169,6 +185,10 @@ namespace
         auto* obj = reinterpret_cast<app::RundownProgression*>(il2cpp_object_new(klass));
         app::RundownProgression__ctor(obj, nullptr);
         app::RundownManager_set_RundownProgression(obj, nullptr);
+
+        // What the menu does when the answer of the server is there
+        if (auto* page = RundownPage())
+            app::CM_PageRundown_New_UpdateExpeditionIconProgression(page, nullptr);
     }
 
     int CountHumans(bool requireSpawned)
@@ -741,7 +761,7 @@ namespace
         else if (cmd == "start")
         {
             if (auto* lobby = CurrentState<app::GS_Lobby>(State::Lobby))
-                app::GS_Lobby_TryStartLevelTrigger(lobby, nullptr);
+                Event(app::GS_Lobby_TryStartLevelTrigger(lobby, nullptr) ? "level start accepted" : "level start refused");
         }
         else if (cmd == "chat on")
             app::PlayerChatManager_EnterChatMode((*app::PlayerChatManager__TypeInfo)->static_fields->Current, nullptr);
@@ -808,7 +828,6 @@ namespace
             flagsSet = true;
             app::Global_set_ShowStartupScreen(false, nullptr);
             app::Global_set_SkipIntro(!g_waits, nullptr);
-            app::Global_set_AllowFullRundown(true, nullptr);
             app::Global_set_FastElevator(!g_waits, nullptr);
             app::Global_set_StartInGodMode(g_godMode, nullptr);
             if (g_rundown)
@@ -829,12 +848,6 @@ namespace
             return;
         it->second = value;
         Event("wait " + std::string(name) + " " + std::to_string(value));
-    }
-
-    app::MainMenuGuiLayer* MainMenu()
-    {
-        auto* type = *app::MainMenuGuiLayer__TypeInfo;
-        return type && type->static_fields ? type->static_fields->Current : nullptr;
     }
 
     void TickWaits()
@@ -924,19 +937,10 @@ namespace
                 pickAt = Now() + 1;
             if (Now() < pickAt)
                 return false;
-            const std::string key = "Local_" + std::to_string(g_rundown);
-            auto* selections = page->fields.m_rundownSelections;
-            for (int i = 0; i < selections->fields._size; i++)
-            {
-                auto* selection = selections->fields._items->vector[i];
-                if (!selection || Str(selection->fields._RundownKey_k__BackingField) != key)
-                    continue;
-                picked = true;
-                Event("picking rundown " + key);
-                app::CM_RundownSelection_OnBtnPress(selection, nullptr, nullptr);
-                return false;
-            }
-            static bool once = (Event("rundown " + key + " is not in the menu"), true);
+            static bool tried = false;
+            if (!tried)
+                picked = OpenRundown(g_rundown);
+            tried = true;
             return false;
         }
 
@@ -969,7 +973,7 @@ namespace
         if (g_isHost)
         {
             static bool attempted = false;
-            if (attempted || !g_rundown || (g_waits && !PickRundown()))
+            if (attempted || !g_rundown || g_stayInMenu || (g_waits && !PickRundown()))
                 return;
             attempted = true;
             app::Global_set_RundownIdToLoad(g_rundown, nullptr);
@@ -993,6 +997,7 @@ namespace
     void TickLobby()
     {
         g_wasInLobby = true;  // from here on a client that drops out stays out
+        EnsureProgression();
         if (!g_isHost)
             return;
         static bool announced = false;

@@ -1230,6 +1230,149 @@ namespace
         }
     }
 
+    // ---- The levels in the menu
+
+    // Presses the button of a rundown. 0 goes back to the page with the rundowns.
+    bool OpenRundown(int id)
+    {
+        auto* menu = MainMenu();
+        auto* page = menu ? menu->fields.PageRundownNew : nullptr;
+        if (!page)
+            return false;
+        if (!id)
+        {
+            app::CM_Item_OnBtnPress(page->fields.m_selectRundownButton, nullptr, nullptr);
+            return true;
+        }
+        const std::string key = "Local_" + std::to_string(id);
+        auto* selections = page->fields.m_rundownSelections;
+        for (int i = 0; selections && i < selections->fields._size; i++)
+        {
+            auto* selection = selections->fields._items->vector[i];
+            if (!selection || Str(selection->fields._RundownKey_k__BackingField) != key)
+                continue;
+            Event("picking rundown " + key);
+            app::CM_RundownSelection_OnBtnPress(selection, nullptr, nullptr);
+            return true;
+        }
+        Event("rundown " + key + " is not in the menu");
+        return false;
+    }
+
+    std::string TextOf(app::TextMeshPro* text)
+    {
+        return text ? Str(app::TMP_Text_get_text(reinterpret_cast<app::TMP_Text*>(text), nullptr)) : "";
+    }
+
+    void ListLevels()
+    {
+        if (app::GameStateManager_get_CurrentStateName(nullptr) >= State::Lobby)
+            if (auto* active = app::RundownManager_get_ActiveExpedition(nullptr))
+                Event("chosen level " + Str(active->fields._Descriptive_k__BackingField->fields._PublicName_k__BackingField));
+
+        auto* page = RundownPage();
+        if (!page)
+            return Event("the menu shows no levels");
+
+        const auto& f = page->fields;
+        app::CM_RundownTierMarker* tiers[] = { f.m_tierMarker1, f.m_tierMarker2, f.m_tierMarker3, f.m_tierMarker4, f.m_tierMarker5 };
+        for (auto* tier : tiers)
+            if (tier)
+                Event("tier " + std::string(tier->fields.m_status == app::eRundownTierMarkerStatus__Enum::Locked ? "locked" : "unlocked")
+                    + " | " + TextOf(tier->fields.m_header));
+
+        static const char* statuses[] = { "locked", "locked, finished", "not played", "not finished", "finished", "scrambled" };
+        for (int i = 0; i < f.m_expIconsAll->fields._size; i++)
+        {
+            const auto& icon = f.m_expIconsAll->fields._items->vector[i]->fields;
+            const auto& level = icon._DataBlock_k__BackingField->fields;
+            auto* object = app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(f.m_expIconsAll->fields._items->vector[i]), nullptr);
+            std::string line = "level " + Str(icon._ShortName_k__BackingField) + " | " + statuses[static_cast<int>(icon._Status_k__BackingField)]
+                + " | " + (app::GameObject_get_activeInHierarchy(object, nullptr) ? "visible" : icon._IsHidden_k__BackingField ? "hidden" : "not there")
+                + " | access " + std::to_string(static_cast<int>(level._Accessibility_k__BackingField));
+            if (level._Accessibility_k__BackingField == app::eExpeditionAccessibility__Enum::UnlockedByExpedition && level._UnlockedByExpedition_k__BackingField)
+            {
+                const auto& by = level._UnlockedByExpedition_k__BackingField->fields;
+                line += std::string(" by ") + "?ABCDE"[static_cast<int>(by._Tier_k__BackingField)] + std::to_string(static_cast<int>(by._Exp_k__BackingField) + 1);
+            }
+            if (level._Accessibility_k__BackingField == app::eExpeditionAccessibility__Enum::UseCustomProgressionLock && level._CustomProgressionLock_k__BackingField)
+            {
+                const auto& lock = level._CustomProgressionLock_k__BackingField->fields;
+                for (int count : { lock._MainSectors_k__BackingField, lock._SecondarySectors_k__BackingField, lock._ThirdSectors_k__BackingField, lock._AllClearedSectors_k__BackingField })
+                    line += " " + std::to_string(count);
+            }
+            line += level._HideOnLocked_k__BackingField ? " | hidden when locked" : "";
+            line += level._HideRolePlayDataOnLocked_k__BackingField ? " | no text when locked" : "";
+            line += level._IsSinglePlayer_k__BackingField ? " | single player" : "";
+            Event(line + " | " + TextOf(icon.m_statusText));
+        }
+
+        app::RundownManager_RundownProgData done{};
+        if (app::RundownManager_TryGetAggregatedProgressionDataForCurrentRundown(&done, nullptr))
+            Event("progress main " + std::to_string(done.clearedMain) + "/" + std::to_string(done.totalMain) + " secondary " + std::to_string(done.clearedSecondary)
+                + "/" + std::to_string(done.totalSecondary) + " overload " + std::to_string(done.clearedThird) + "/" + std::to_string(done.totalThird)
+                + " everything " + std::to_string(done.clearedAllClear) + "/" + std::to_string(done.totalAllClear));
+        else
+            Event("progress unknown");
+    }
+
+    // Puts a level into the progress that this game got from its server, until the next rundown is opened
+    void FinishLevel(app::CM_ExpeditionIcon_New* icon)
+    {
+        auto* statics = (*app::RundownManager__TypeInfo)->static_fields;
+        auto* progress = statics->_RundownProgression_k__BackingField;
+        if (!progress || !progress->fields.Expeditions)
+            return Event("no progress yet");
+        const Il2CppClass* nested = nullptr;
+        void* iter = nullptr;
+        while (auto* k = il2cpp_class_get_nested_types(il2cpp_object_get_class(reinterpret_cast<Il2CppObject*>(progress)), &iter))
+            if (std::string(il2cpp_class_get_name(k)) == "Expedition")
+                nested = k;
+        if (!nested)
+            return Event("no class for the progress of a level");
+        auto* done = reinterpret_cast<app::RundownProgression_Expedition*>(il2cpp_object_new(nested));
+        app::RundownProgression_Expedition__ctor(done, nullptr);
+        done->fields.Layers.Main = { app::LayerProgressionState__Enum::Completed, 1 };
+
+        auto* dict = reinterpret_cast<Il2CppObject*>(progress->fields.Expeditions);
+        const auto* set = il2cpp_class_get_method_from_name(il2cpp_object_get_class(dict), "set_Item", 2);
+        auto* key = app::RundownManager_GetRundownProgressionExpeditionKey(icon->fields._Tier_k__BackingField, icon->fields._ExpIndex_k__BackingField, nullptr);
+        reinterpret_cast<void (*)(Il2CppObject*, app::String*, app::RundownProgression_Expedition*, const MethodInfo*)>(set->methodPointer)(dict, key, done, set);
+        app::CM_PageRundown_New_UpdateExpeditionIconProgression(RundownPage(), nullptr);
+    }
+
+    // Clicks on a level, and then on the button to host it
+    void PressLevel(const std::string& name, const std::string& action)
+    {
+        auto* page = RundownPage();
+        auto* icons = page ? page->fields.m_expIconsAll : nullptr;
+        for (int i = 0; icons && i < icons->fields._size; i++)
+        {
+            auto* icon = icons->fields._items->vector[i];
+            if (Str(icon->fields._ShortName_k__BackingField) != name)
+                continue;
+            if (action == "finish")
+                return FinishLevel(icon);
+
+            app::CM_Item_OnBtnPress(reinterpret_cast<app::CM_Item*>(icon), nullptr, nullptr);
+            auto* window = page->fields.m_expeditionWindow;
+            const bool isOpen = app::GameObject_get_activeInHierarchy(
+                app::Component_1_get_gameObject(reinterpret_cast<app::Component_1*>(window), nullptr), nullptr);
+            const bool canHost = isOpen && window->fields.m_hostButton->fields._._._IsVisible_k__BackingField;
+            const bool canChange = isOpen && window->fields.m_changeExpeditionButton->fields._._._IsVisible_k__BackingField;
+            Event("window of " + name + (isOpen ? " open" : " closed") + ", host button " + std::to_string(canHost) + ", change button "
+                + std::to_string(canChange) + ", text of " + std::to_string(TextOf(window->fields.m_wardenObjective).size()) + " and "
+                + std::to_string(TextOf(window->fields.m_wardenIntel).size()) + " bytes");
+            // These are what the buttons call after they were held
+            if (action == "host" && canHost)
+                app::CM_ExpeditionWindow__Setup_b__31_0(window, 0, nullptr);
+            else if (action == "host" && canChange)
+                app::CM_ExpeditionWindow__Setup_b__31_1(window, 0, nullptr);
+            return;
+        }
+        Event("no level " + name + " in the menu");
+    }
+
     // Returns false if it isn't one of these commands
     bool RunFeatureCommand(const std::string& cmd)
     {
@@ -1245,6 +1388,30 @@ namespace
                 app::FocusStateManager_EnterMenu(static_cast<app::eCM_MenuPage__Enum>(page), true, nullptr);
             else
                 app::FocusStateManager_ExitMenu(true, nullptr);
+            return true;
+        }
+        if (op == "levels")
+        {
+            ListLevels();
+            return true;
+        }
+        if (op == "rundown")
+        {
+            int id = 0;
+            in >> id;
+            OpenRundown(id);
+            return true;
+        }
+        if (op == "popup")
+        {
+            app::GlobalPopupMessageManager_CloseActivePopup(nullptr);
+            return true;
+        }
+        if (op == "level")
+        {
+            std::string name, action;
+            in >> name >> action;
+            PressLevel(name, action);
             return true;
         }
         if (op == "keydown" || op == "keyup")

@@ -87,6 +87,9 @@ namespace Hooks
 
     bool hkMainMenuGuiLayer_InjectSequence_d_63_MoveNext(app::MainMenuGuiLayer_InjectSequence_d_63* __this, MethodInfo* method);
     void hkCM_PageExpeditionSuccess_Update(app::CM_PageExpeditionSuccess* __this, MethodInfo* method);
+    bool hkRundownManager_CheckExpeditionUnlocked(app::ExpeditionInTierData* exp, app::eRundownTier__Enum tier, app::RundownManager_RundownProgData rundownProg, MethodInfo* method);
+    void hkCM_PageRundown_New_UpdateTierIconsWithProgression(app::CM_PageRundown_New* __this, app::RundownProgression* progression, app::RundownManager_RundownProgData progData, app::List_1_CellMenu_CM_ExpeditionIcon_New_* tierIcons, app::CM_RundownTierMarker* tierMarker, bool thisTierUnlocked, MethodInfo* method);
+    void hkCM_PageRundown_New_Update(app::CM_PageRundown_New* __this, MethodInfo* method);
     app::IEnumerator* hkCoroutineManager_SetActiveBlink(app::GameObject* go, float delay, bool endActive, bool destroyOnEnd, MethodInfo* method);
     app::Coroutine* hkCoroutineManager_RevealText(app::TextMeshPro* tmPro, float delayBefore, float delayBetween, MethodInfo* method);
     app::Coroutine* hkCoroutineManager_EaseLocalPos(app::Transform* trans, app::Vector3 sourcePos, app::Vector3 targetPos, float duration, app::DelEasingFunction* ease, app::Action* onDone, app::CoroutineManager_DelBoolCheck* checkAbort, MethodInfo* method);
