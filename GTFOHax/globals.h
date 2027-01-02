@@ -65,6 +65,7 @@ namespace G {
 
     extern bool watermark;
     extern int watermarkCorner;
+    extern bool unlockLevels;
 
     extern app::Camera* mainCamera;
     extern app::Matrix4x4 w2CamMatrix;

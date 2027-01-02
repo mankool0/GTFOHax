@@ -309,6 +309,7 @@ namespace
         v("WatermarkCorner", G::watermarkCorner);
         v("FastMenus", Loading::fastMenus);
         v("FastDrop", Loading::fastDrop);
+        v("UnlockLevels", G::unlockLevels);
         v("GodmodeToggleKey", Player::godmodeToggleKey);
         v("InfiAmmoToggleKey", Player::infiAmmoToggleKey);
         v("InfiStaminaToggleKey", Player::infiStaminaToggleKey);

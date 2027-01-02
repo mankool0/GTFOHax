@@ -202,7 +202,8 @@ def launch(role, size, level, args):
     if level:
         env.update(GTFODEV_RUNDOWN=str(level["rundown"]), GTFODEV_TIER=str(level["tier"]),
                    GTFODEV_INDEX=str(level["index"]))
-        env["GTFODEV_AUTOSTART"] = "0" if args.lobby_only else "1"
+        env["GTFODEV_AUTOSTART"] = "0" if args.lobby_only or args.menu else "1"
+        env["GTFODEV_MENU"] = "1" if args.menu else "0"
         env["GTFODEV_PLAYERS"] = "1" if args.solo else "2"
         env["GTFODEV_GOD"] = "1" if args.god else "0"
         env["GTFODEV_WAITS"] = "1" if args.waits else "0"
@@ -347,7 +348,7 @@ def cmd_run(args):
     args.modded = modded_roles(args)
     if args.modded and not args.dll.exists():
         die(f"{args.dll} not found, build the mod first")
-    if (args.host_exit or args.client_exit) and (args.solo or args.lobby_only):
+    if (args.host_exit or args.client_exit) and (args.solo or args.lobby_only or args.menu):
         die("--host-exit and --client-exit need both games in the level")
     if any(system.running(r) for r in ROLES):
         die("a dev game is already running, use: devtest.py stop")
@@ -365,6 +366,8 @@ def cmd_run(args):
         args.watch = PHASES[args.at][2]
     if args.lobby_only:
         goal = "state Lobby"
+    if args.menu:
+        goal = "menu ready"
     problem = events.wait({r: goal for r in roles}, args.timeout)
     if problem:
         die(f"{problem}\nThe games were left as they are; see: devtest.py logs")
@@ -573,6 +576,8 @@ def main():
                         "means the host)")
     s.add_argument("--dll", type=Path, default=MOD, help="mod build to load (default: the one you built)")
     s.add_argument("--lobby-only", action="store_true", help="stop once both are in the lobby")
+    s.add_argument("--menu", action="store_true",
+                   help="stop in the menu, with the level's rundown to be opened by hand")
     s.add_argument("--solo", action="store_true", help="host only")
     s.add_argument("--god", action="store_true", help="players can't die")
     s.add_argument("--seed", type=int, default=0, metavar="N",
@@ -606,7 +611,8 @@ def main():
                                         "poke", "info", "hurt", "infect", "trace", "chat", "terminal", "hold", "record",
                                         "probe", "gears", "load", "item", "warp", "lookat", "find", "enemies", "killall",
                                         "types", "shake", "melee", "drama", "tap", "interactions", "watch", "puzzle", "scans", "door", "hack",
-                                        "realterminal", "terminals", "type", "screen", "reactor", "page", "settingsfield", "keydown", "keyup"),
+                                        "realterminal", "terminals", "type", "screen", "reactor", "page", "settingsfield", "keydown", "keyup",
+                                        "levels", "rundown", "level", "popup"),
                    help="leave: exit to menu; quit: close the game normally; close: like Alt+F4; "
                         "fail, win: end the expedition; back: to the lobby after it; checkpoint: store one (send it to both games); reload: go back to it; "
                         "eject: drop out of the level as if the host was lost for good; "
