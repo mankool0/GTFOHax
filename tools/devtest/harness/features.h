@@ -1156,6 +1156,60 @@ namespace
         }
     }
 
+    // How far the position that the game keeps for an enemy is from where the enemy really is
+    struct Drift
+    {
+        std::string name;
+        app::Vector3 kept{}, shown{};
+        int frames = 0, updates = 0; // updates of the kept position
+        float moved = 0, sum = 0, max = 0;
+    };
+    std::map<app::EnemyAgent*, Drift> g_drift;
+    double g_driftEnd = 0;
+
+    float Distance(const app::Vector3& a, const app::Vector3& b)
+    {
+        return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+    }
+
+    void TickDrift()
+    {
+        auto* player = LocalPlayer();
+        if (!g_driftEnd || !player)
+            return;
+        for (auto* enemy : EnemiesWithin(player, 1000))
+        {
+            const auto kept = enemy->fields._.m_position;
+            const auto shown = PositionOf(enemy);
+            auto& drift = g_drift[enemy];
+            if (!drift.frames++)
+                drift.name = Str(app::Object_1_get_name(reinterpret_cast<app::Object_1*>(enemy), nullptr))
+                    + (enemy->fields.TransfromSync ? " flyer" : "");
+            else
+            {
+                drift.updates += Distance(kept, drift.kept) > 0;
+                drift.moved += Distance(shown, drift.shown);
+            }
+            drift.kept = kept;
+            drift.shown = shown;
+            const float off = Distance(kept, shown);
+            drift.sum += off;
+            drift.max = (std::max)(drift.max, off);
+        }
+        if (Now() < g_driftEnd)
+            return;
+        for (const auto& [enemy, drift] : g_drift)
+        {
+            char line[200];
+            std::snprintf(line, sizeof(line), "drift %s frames %d updates %d moved %.2f off by %.2f on average, %.2f at most",
+                drift.name.c_str(), drift.frames, drift.updates, drift.moved, drift.sum / drift.frames, drift.max);
+            Event(line);
+        }
+        Event("drift done " + std::to_string(g_drift.size()));
+        g_drift.clear();
+        g_driftEnd = 0;
+    }
+
     // Only works on the host
     void KillEnemies(app::LocalPlayerAgent* player, float maxDist)
     {
@@ -1210,7 +1264,7 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "door", "hack", "gears",
-            "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "killall", "types",
+            "dimension", "item", "load", "realterminal", "terminals", "type", "screen", "reactor", "enemies", "drift", "killall", "types",
             "shake", "drama", "tap", "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
@@ -1366,6 +1420,13 @@ namespace
             float dist = 60;
             in >> dist;
             ListEnemies(player, dist);
+        }
+        else if (op == "drift")
+        {
+            double seconds = 5;
+            in >> seconds;
+            g_drift.clear();
+            g_driftEnd = Now() + seconds;
         }
         else if (op == "killall")
         {

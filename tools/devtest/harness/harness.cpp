@@ -1124,6 +1124,7 @@ namespace
         TickShake();
         TickMelee();
         TickWatch();
+        TickDrift();
         Tick();
         oUpdate(self, method);
     }
