@@ -940,7 +940,14 @@ namespace
             const auto name = "player" + std::to_string(app::PlayerAgent_get_PlayerSlotIndex(player, nullptr)) + " ";
             now[name + "state"] = std::to_string(player->fields.Locomotion ? static_cast<int>(player->fields.Locomotion->fields.m_currentStateEnum) : -1);
             now[name + "health"] = std::to_string(player->fields.Damage->fields._._Health_k__BackingField);
-            now[name + "holds"] = ClassName(player->fields.Inventory->fields.m_wieldedItem);
+            auto* item = player->fields.Inventory->fields.m_wieldedItem;
+            now[name + "holds"] = ClassName(item);
+            now[name + "reloads"] = std::to_string(item && item->fields._IsReloading_k__BackingField);
+            // What this game thinks that the player has left. For others, the pack includes the magazine.
+            if (auto* owner = app::PlayerAgent_get_Owner(player, nullptr))
+                if (auto* backpack = app::PlayerBackpackManager_GetBackpack(owner, nullptr); backpack && backpack->fields.AmmoStorage)
+                    now[name + "ammo"] = std::to_string(backpack->fields.AmmoStorage->fields.StandardAmmo->fields.AmmoInPack) + " special "
+                        + std::to_string(backpack->fields.AmmoStorage->fields.SpecialAmmo->fields.AmmoInPack);
             if (auto* revive = player->fields.ReviveInteraction; revive && revive->fields._.m_timerIsActive)
                 now[name + "revived"] = std::to_string(static_cast<int>(revive->fields._.m_timerProgressRel * 10) * 10) + " percent by "
                     + std::to_string(revive->fields._.m_interactors ? revive->fields._.m_interactors->fields._size : 0);

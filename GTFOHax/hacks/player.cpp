@@ -10,6 +10,7 @@ namespace Player
     KeyBindToggle infiAmmoToggleKey;
     KeyBindToggle infiStaminaToggleKey;
     KeyBindToggle glueInstantToggleKey;
+    KeyBindToggle bioTrackerToggleKey;
     KeyBindToggle instaHackToggleKey;
     KeyBindToggle instantInteractToggleKey;
     KeyBindToggle instantScanToggleKey;
@@ -17,6 +18,7 @@ namespace Player
     KeyBindToggle autoScanToggleKey;
     KeyBindToggle showCodesToggleKey;
     KeyBindToggle fullAutoToggleKey;
+    KeyBindToggle instantReloadToggleKey;
     KeyBindToggle instantMeleeChargeToggleKey;
     KeyBindToggle noRecoilToggleKey;
     KeyBindToggle noSpreadToggleKey;
@@ -56,6 +58,7 @@ namespace Player
         Config::HandleToggle(infiAmmoToggleKey, "player_infinite_ammo");
         Config::HandleToggle(infiStaminaToggleKey, "player_infinite_stamina");
         Config::HandleToggle(glueInstantToggleKey, "player_gluegun_no_cooldown");
+        Config::HandleToggle(bioTrackerToggleKey, "player_bio_tracker_no_cooldown");
         Config::HandleToggle(instaHackToggleKey, "player_instant_hack");
         Config::HandleToggle(instantInteractToggleKey, "player_instant_interact");
         Config::HandleToggle(instantScanToggleKey, "player_instant_scan");
@@ -63,6 +66,7 @@ namespace Player
         Config::HandleToggle(autoScanToggleKey, "player_auto_scan");
         Config::HandleToggle(showCodesToggleKey, "player_show_codes");
         Config::HandleToggle(fullAutoToggleKey, "player_full_auto");
+        Config::HandleToggle(instantReloadToggleKey, "player_instant_reload");
         Config::HandleToggle(instantMeleeChargeToggleKey, "player_instant_melee_charge");
         Config::HandleToggle(noRecoilToggleKey, "player_no_recoil");
         Config::HandleToggle(noSpreadToggleKey, "player_no_spread");

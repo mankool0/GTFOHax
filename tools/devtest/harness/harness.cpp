@@ -690,13 +690,14 @@ namespace
 
 #include "features.h"
 #include "melee.h"
+#include "reload.h"
 
 namespace
 {
     void RunCommand(const std::string& cmd)
     {
         Event("command " + cmd);
-        if (RunCombatCommand(cmd) || RunFeatureCommand(cmd) || RunMeleeCommand(cmd))
+        if (RunCombatCommand(cmd) || RunFeatureCommand(cmd) || RunMeleeCommand(cmd) || RunReloadCommand(cmd))
             return;
         if (cmd == "quit")
             app::Application_Quit_1(nullptr);
@@ -1123,6 +1124,8 @@ namespace
         TickRecording();
         TickShake();
         TickMelee();
+        TickRefill();
+        TickTags();
         TickWatch();
         TickDrift();
         Tick();
@@ -1146,6 +1149,7 @@ namespace
                 reinterpret_cast<void*>(&hkGetSeeds), reinterpret_cast<void**>(&oGetSeeds)) == MH_OK
             && InstallFeatureHooks()
             && InstallMeleeHooks()
+            && InstallReloadHooks()
             && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
         Event(ok ? "harness loaded" : "harness FAILED to hook");
     }

@@ -95,9 +95,10 @@ These are for the other features. Distances are in metres, positions are the gam
 - `tap ACTION TIMES GAP` presses an action several times, GAP seconds apart.
 - `interactions MAX` lists the closest things the use key has to be held for, and for how long.
 - `watch SECONDS` prints with the time in milliseconds when such a bar is full, and when something changes: the health,
-  state and item in hand of every player, how far somebody is revived and by how many, the player's ammo, powered
-  generators, and placed sentries and mines. The clock is the same in both games, so send it to both to see when
-  something arrives on the other PC. `press` is when the last `hold` or `tap` started.
+  state, ammo and item in hand of every player, the steps of their reloads, tagged enemies, how far somebody is revived
+  and by how many, the player's ammo, powered generators, and placed sentries and mines. The clock is the same in both
+  games, so send it to both to see when something arrives on the other PC. `press` is when the last `hold` or `tap`
+  started.
 - `shake KIND` shakes the view like `damage`, `melee`, `level` (explosions and rooms), `elevator` or `cough` do, and
   prints how far that moved and turned the camera. Stand still for it, and compare it with `none`.
 - `melee SECONDS [STAMINA]` attacks with the melee weapon in hand (`gear 10 N`, then `wield 10`) and holds the button that
@@ -105,6 +106,13 @@ These are for the other features. Distances are in metres, positions are the gam
   and when and how often the blinks and sounds for "charged" and "about to swing" came. `MELEE` lines tell what was hit
   and, on the host, the health of the enemy. STAMINA is 1 unless you set it, as it changes the charge time. `melee info`
   prints the times and the damage of the weapon.
+- `refill CLIP PACK [key|trigger] [ACTION DELAY SECONDS]` puts that many bullets in the magazine and the pack (-1 is half a
+  magazine, and 3 of them), reloads the gun in hand, and shoots as soon as the gun lets it. `trigger` reloads with the
+  game's auto reload instead of the key. Prints the bullets before, after the reload and at the end, and the milliseconds
+  and frames from the key press to the full magazine and the shot. With ACTION, it presses that instead of shooting, DELAY
+  seconds after the key, such as 24 (the special weapon) or 9 (sprint).
+- `tags SECONDS` tags the closest enemies with the bio tracker in hand, again and again, and prints when each charge, tag
+  (with the number of enemies) and cooldown was.
 - `probe` prints the item in hand, the ammo, the health, infection, stamina and state of the player.
 - `drama N` keeps the game in a `DRAMA_State`, such as 6 (combat) or 2 (exploration), whatever the enemies do. Stamina
   costs and recovers differently in combat. `drama` alone ends that. `breathing` lines show when the player starts and

@@ -9,6 +9,7 @@ namespace Player
     extern KeyBindToggle infiAmmoToggleKey;
     extern KeyBindToggle infiStaminaToggleKey;
     extern KeyBindToggle glueInstantToggleKey;
+    extern KeyBindToggle bioTrackerToggleKey;
     extern KeyBindToggle instaHackToggleKey;
     extern KeyBindToggle instantInteractToggleKey;
     extern KeyBindToggle instantScanToggleKey;
@@ -16,6 +17,7 @@ namespace Player
     extern KeyBindToggle autoScanToggleKey;
     extern KeyBindToggle showCodesToggleKey;
     extern KeyBindToggle fullAutoToggleKey;
+    extern KeyBindToggle instantReloadToggleKey;
     extern KeyBindToggle instantMeleeChargeToggleKey;
     extern KeyBindToggle noRecoilToggleKey;
     extern KeyBindToggle noSpreadToggleKey;
