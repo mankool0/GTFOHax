@@ -38,11 +38,21 @@ namespace
         return (held && !held->lastFrame) || oButton[N](action, filter, method);
     }
 
+    int g_pressFrame = 0;
+    double g_pressTime = 0; // when the game first saw the last press of hold or tap
+
     template <int N>
     bool hkButtonDown(app::InputAction__Enum action, app::eFocusState__Enum filter, MethodInfo* method)
     {
         const auto* held = FindHeld(action, filter);
-        return (held && held->firstFrame == app::Time_get_frameCount(nullptr)) || oButtonDown[N](action, filter, method);
+        if (!held || held->firstFrame != app::Time_get_frameCount(nullptr))
+            return oButtonDown[N](action, filter, method);
+        if (g_pressFrame != held->firstFrame)
+        {
+            g_pressFrame = held->firstFrame;
+            g_pressTime = Now();
+        }
+        return true;
     }
 
     template <int N>
@@ -78,8 +88,20 @@ namespace
         }
     }
 
+    struct Taps
+    {
+        int action = 0, left = 0;
+        double gap = 0, next = 0;
+    } g_taps;
+
     void TickHeld()
     {
+        if (g_taps.left > 0 && Now() >= g_taps.next)
+        {
+            Hold(g_taps.action, g_taps.gap / 2, 1);
+            g_taps.left--;
+            g_taps.next = Now() + g_taps.gap;
+        }
         const int frame = app::Time_get_frameCount(nullptr);
         std::erase_if(g_held, [&](const HeldInput& held) { return held.lastFrame && frame > held.lastFrame; });
         for (auto& held : g_held)
@@ -674,6 +696,113 @@ namespace
             Event("lock status=" + std::to_string(static_cast<int>(app::LG_WeakLock_get_Status(lock, nullptr))));
     }
 
+    // ---- Holding the use key: what it can be held for, and when something comes of it
+
+    void ListInteractions(app::LocalPlayerAgent* player, int max)
+    {
+        auto all = FindObjects<app::Interact_Timed>("", "Interact_Timed");
+        SortByDistance(player, all);
+        int n = 0;
+        for (auto* interact : all)
+        {
+            const auto& f = interact->fields;
+            if (!f._.m_isActive || n++ >= max)
+                continue;
+            const auto pos = PositionOf(interact);
+            Event("interaction " + ClassName(interact) + " seconds=" + std::to_string(f.m_interactDuration) + " at " + ToText(pos)
+                + " dist " + std::to_string(DistanceTo(player, pos)) + " " + Str(f._InteractionMessage_k__BackingField));
+        }
+        Event("interactions " + std::to_string(all.size()));
+    }
+
+    struct Watch
+    {
+        double end = 0;
+        std::vector<app::LG_PowerGenerator_Core*> generators; // finding them takes longer than a frame
+        std::map<std::string, std::string> last;
+    } g_watch;
+
+    // The time is the same in both games, in ms
+    void WatchEvent(const std::string& text)
+    {
+        char line[64];
+        std::snprintf(line, sizeof(line), "watch %.1f press %.1f ", Now() * 1000, g_pressTime * 1000);
+        Event(line + text);
+    }
+
+    void (*oInteracted)(app::Interact_Timed*, app::PlayerAgent*, MethodInfo*);
+    void hkInteracted(app::Interact_Timed* self, app::PlayerAgent* source, MethodInfo* method)
+    {
+        if (g_watch.end)
+            WatchEvent("done " + ClassName(self) + " seconds=" + std::to_string(self->fields.m_interactDuration));
+        oInteracted(self, source, method);
+    }
+
+    void (*oSentryPlaced)(app::SentryGunInstance*, app::pGearSpawnData, MethodInfo*);
+    void hkSentryPlaced(app::SentryGunInstance* self, app::pGearSpawnData data, MethodInfo* method)
+    {
+        if (g_watch.end)
+            WatchEvent("sentry placed");
+        oSentryPlaced(self, data, method);
+    }
+
+    void (*oSentryGone)(app::SentryGunInstance*, MethodInfo*);
+    void hkSentryGone(app::SentryGunInstance* self, MethodInfo* method)
+    {
+        if (g_watch.end)
+            WatchEvent("sentry gone");
+        oSentryGone(self, method);
+    }
+
+    void (*oMinePlaced)(app::MineDeployerInstance*, app::pItemSpawnData, MethodInfo*);
+    void hkMinePlaced(app::MineDeployerInstance* self, app::pItemSpawnData data, MethodInfo* method)
+    {
+        if (g_watch.end)
+            WatchEvent("mine placed");
+        oMinePlaced(self, data, method);
+    }
+
+    void TickWatch()
+    {
+        if (!g_watch.end)
+            return;
+        std::map<std::string, std::string> now;
+        auto* players = (*app::PlayerManager_2__TypeInfo)->static_fields->PlayerAgentsInLevel;
+        for (int i = 0; players && i < players->fields._size; i++)
+        {
+            auto* player = players->fields._items->vector[i];
+            if (!player || !player->fields.Damage || !player->fields.Inventory)
+                continue;
+            const auto name = "player" + std::to_string(app::PlayerAgent_get_PlayerSlotIndex(player, nullptr)) + " ";
+            now[name + "state"] = std::to_string(player->fields.Locomotion ? static_cast<int>(player->fields.Locomotion->fields.m_currentStateEnum) : -1);
+            now[name + "health"] = std::to_string(player->fields.Damage->fields._._Health_k__BackingField);
+            now[name + "holds"] = ClassName(player->fields.Inventory->fields.m_wieldedItem);
+            if (auto* revive = player->fields.ReviveInteraction; revive && revive->fields._.m_timerIsActive)
+                now[name + "revived"] = std::to_string(static_cast<int>(revive->fields._.m_timerProgressRel * 10) * 10) + " percent by "
+                    + std::to_string(revive->fields._.m_interactors ? revive->fields._.m_interactors->fields._size : 0);
+        }
+        if (const auto* ammo = Ammo())
+        {
+            now["own tool ammo"] = std::to_string(ammo->ClassAmmo->fields.AmmoInPack);
+            now["own pack ammo"] = std::to_string(ammo->ResourcePackAmmo->fields.AmmoInPack);
+            now["own consumables"] = std::to_string(ammo->ConsumableAmmo->fields.AmmoInPack);
+        }
+        int powered = 0;
+        for (auto* generator : g_watch.generators)
+            powered += generator->fields.m_stateReplicator
+                && generator->fields.m_stateReplicator->fields.m_currentState.status == app::ePowerGeneratorStatus__Enum::Powered;
+        now["powered generators"] = std::to_string(powered);
+
+        for (const auto& [key, value] : now)
+            if (auto& last = g_watch.last[key]; last != value)
+                WatchEvent(key + " " + (last = value));
+        if (Now() >= g_watch.end)
+        {
+            g_watch = {};
+            Event("watched");
+        }
+    }
+
     // ---- Typing
 
     void SettingsField(bool on)
@@ -807,7 +936,8 @@ namespace
         }
 
         static const char* commands[] = { "hold", "record", "probe", "warp", "lookat", "find", "scans", "puzzle", "hack", "gears",
-            "dimension", "item", "load", "realterminal", "enemies", "killall", "types", "shake", "drama" };
+            "dimension", "item", "load", "realterminal", "enemies", "killall", "types", "shake", "drama", "tap",
+            "interactions", "watch" };
         if (std::find(std::begin(commands), std::end(commands), op) == std::end(commands))
             return false;
         auto* player = LocalPlayer();
@@ -827,6 +957,21 @@ namespace
             in >> length;
             StartRecording(player, length);
             HoldAll(in);
+        }
+        else if (op == "tap")
+            in >> g_taps.action >> g_taps.left >> g_taps.gap;
+        else if (op == "interactions")
+        {
+            int max = 10;
+            in >> max;
+            ListInteractions(player, max);
+        }
+        else if (op == "watch")
+        {
+            double seconds = 5;
+            in >> seconds;
+            g_watch = { 0, FindObjects<app::LG_PowerGenerator_Core>("LevelGeneration", "LG_PowerGenerator_Core") };
+            g_watch.end = Now() + seconds;
         }
         else if (op == "probe")
             Probe(player);
@@ -949,6 +1094,10 @@ namespace
             && Hook(app::GlueGun_FireBurst, &hkGlueBurst, &oGlueBurst)
             && Hook(app::Dam_PlayerDamageLocal_Hitreact, &hkHitreact, &oHitreact)
             && Hook(app::DramaManager_ChangeState, &hkDramaChangeState, &oDramaChangeState)
-            && Hook(app::CellSoundPlayer_Post, &hkSound, &oSound);
+            && Hook(app::CellSoundPlayer_Post, &hkSound, &oSound)
+            && Hook(app::Interact_Timed_TriggerInteractionAction, &hkInteracted, &oInteracted)
+            && Hook(app::SentryGunInstance_OnSpawn, &hkSentryPlaced, &oSentryPlaced)
+            && Hook(app::SentryGunInstance_OnDespawn, &hkSentryGone, &oSentryGone)
+            && Hook(app::MineDeployerInstance_OnSpawn, &hkMinePlaced, &oMinePlaced);
     }
 }

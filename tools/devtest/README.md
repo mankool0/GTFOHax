@@ -72,8 +72,8 @@ These `send` commands test the aimbot and anything else that needs enemies and g
 - `info` prints what the features of the mod change, as that game sees it: the shadow distance, the fog, the health,
   infection and stamina of the players, and the enemies that are hurt or were hit last. Compare the host and the client to
   see who decides about what.
-- `hurt AMOUNT [all]` hurts the player, or everybody. Don't use `--god` for this. `infect AMOUNT` infects the player;
-  1 is the most.
+- `hurt AMOUNT [all|bots|SLOT]` hurts the player, everybody, the bots or one player slot (0 to 3). Don't use `--god`
+  for this. `infect AMOUNT` infects the player; 1 is the most.
 - `trace YAW SECONDS` looks to the side, and then prints how many degrees the view is away from the scouted direction
   every 50 ms. Shows how the aimbot moves the camera.
 - `mouse X Y [down|up]` moves the mouse in the window and presses or releases the left button.
@@ -92,6 +92,12 @@ These are for the other features. Distances are in metres, positions are the gam
   origin, direction and spread), and how far the player moved, how much ammo and stamina it took, the recoil and the
   screen shakes. With a melee weapon, `charge` is how many seconds the first full charge took, and `damage` belongs to the
   last charged swing.
+- `tap ACTION TIMES GAP` presses an action several times, GAP seconds apart.
+- `interactions MAX` lists the closest things the use key has to be held for, and for how long.
+- `watch SECONDS` prints with the time in milliseconds when such a bar is full, and when something changes: the health,
+  state and item in hand of every player, how far somebody is revived and by how many, the player's ammo, powered
+  generators, and placed sentries and mines. The clock is the same in both games, so send it to both to see when
+  something arrives on the other PC. `press` is when the last `hold` or `tap` started.
 - `shake KIND` shakes the view like `damage`, `melee`, `level` (explosions and rooms), `elevator` or `cough` do, and
   prints how far that moved and turned the camera. Stand still for it, and compare it with `none`.
 - `melee SECONDS [STAMINA]` attacks with the melee weapon in hand (`gear 10 N`, then `wield 10`) and holds the button that

@@ -10,6 +10,7 @@ namespace Player
     extern KeyBindToggle infiStaminaToggleKey;
     extern KeyBindToggle glueInstantToggleKey;
     extern KeyBindToggle instaHackToggleKey;
+    extern KeyBindToggle instantInteractToggleKey;
     extern KeyBindToggle instantScanToggleKey;
     extern KeyBindToggle soloScanToggleKey;
     extern KeyBindToggle autoScanToggleKey;

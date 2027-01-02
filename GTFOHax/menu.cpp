@@ -183,6 +183,7 @@ void RenderTabPlayer()
     ToggleRow("player_infinite_stamina", Player::infiStaminaToggleKey, ROW_HELP);
     ToggleRow("player_gluegun_no_cooldown", Player::glueInstantToggleKey);
     ToggleRow("player_instant_hack", Player::instaHackToggleKey);
+    ToggleRow("player_instant_interact", Player::instantInteractToggleKey, ROW_HELP);
     ToggleRow("player_instant_scan", Player::instantScanToggleKey, ROW_HOST | ROW_HELP);
     ToggleRow("player_solo_scan", Player::soloScanToggleKey, ROW_HOST | ROW_HELP);
     ToggleRow("player_auto_scan", Player::autoScanToggleKey, ROW_HOST | ROW_HELP);

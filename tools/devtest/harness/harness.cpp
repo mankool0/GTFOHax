@@ -534,14 +534,20 @@ namespace
         Event("alive enemies " + std::to_string(alive));
     }
 
-    // Fall damage for this player or everybody, which goes through the host like any other
-    void Hurt(app::LocalPlayerAgent* self, float amount, bool everybody)
+    // Fall damage for this player, everybody ("all"), the bots ("bots") or a player slot, which goes through the host
+    // like any other
+    void Hurt(app::LocalPlayerAgent* self, float amount, const std::string& who)
     {
         auto* players = (*app::PlayerManager_2__TypeInfo)->static_fields->PlayerAgentsInLevel;
         for (int i = 0; players && i < players->fields._size; i++)
         {
             auto* player = players->fields._items->vector[i];
-            if (player && player->fields.Damage && (everybody || player == reinterpret_cast<app::PlayerAgent*>(self)))
+            if (!player || !player->fields.Damage)
+                continue;
+            auto* owner = app::PlayerAgent_get_Owner(player, nullptr);
+            if (who == "all" || (who == "bots" && owner && app::SNet_Player_get_IsBot(owner, nullptr))
+                || who == std::to_string(app::PlayerAgent_get_PlayerSlotIndex(player, nullptr))
+                || (who.empty() && player == reinterpret_cast<app::PlayerAgent*>(self)))
                 app::Dam_SyncedDamageBase_FallDamage(reinterpret_cast<app::Dam_SyncedDamageBase*>(player->fields.Damage), amount, nullptr);
         }
     }
@@ -643,7 +649,7 @@ namespace
                 float amount = 0;
                 std::string who;
                 in >> amount >> who;
-                Hurt(player, amount, who == "all");
+                Hurt(player, amount, who);
             }
             else if (op == "infect")
             {
@@ -1115,6 +1121,7 @@ namespace
         TickRecording();
         TickShake();
         TickMelee();
+        TickWatch();
         Tick();
         oUpdate(self, method);
     }

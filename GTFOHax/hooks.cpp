@@ -1019,6 +1019,7 @@ void Hooks::InitHooks()
     HOOKATTACH(HackingMinigame_TimingGrid_StartGame);
     HOOKATTACH(HackingTool_UpdateHackSequence);
     HOOKATTACH(Interact_Hack_TriggerInteractionAction);
+    HOOKATTACH(Interact_Timed_PlayerCheckInput);
     HOOKATTACH(CP_Bioscan_Core_Master_OnPlayerScanChangedCheckProgress);
     HOOKATTACH(CP_Bioscan_Core_Update);
     HOOKATTACH(PLOC_Base_GetHorizontalVelocityFromInput);
@@ -1582,6 +1583,26 @@ void Hooks::hkInteract_Hack_TriggerInteractionAction(app::Interact_Hack* __this,
 
     static auto fpOFunc = reinterpret_cast<void (*)(app::Interact_Hack*, app::PlayerAgent*, MethodInfo*)>(hooks["Interact_Hack_TriggerInteractionAction"]);
     fpOFunc(__this, source, method);
+}
+
+// Instant Interactions. The game starts the bar in the frame of the press and checks here in every later frame whether
+// it is full. That is also how items in hand are placed, inserted and applied. Only the local player gets here, bots
+// and other players have their own code.
+bool Hooks::hkInteract_Timed_PlayerCheckInput(app::Interact_Timed* __this, app::PlayerAgent* agent, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::Interact_Timed*, app::PlayerAgent*, MethodInfo*)>(hooks["Interact_Timed_PlayerCheckInput"]);
+    // Locks belong to Instant Hack
+    if (!Player::instantInteractToggleKey.isToggled() || !__this->fields.m_localPlayerInteractInfo
+        || std::string_view(il2cpp_class_get_name(reinterpret_cast<Il2CppClass*>(__this->klass))) == "Interact_Hack")
+        return fpOFunc(__this, agent, method);
+
+    const float progress = __this->fields.m_timerProgressRel;
+    __this->fields.m_timerProgressRel = 1.0f;
+    const bool done = fpOFunc(__this, agent, method);
+    // The player let go or looked away. Others who revive the same teammate share this bar and must not find it full.
+    if (!done && __this->fields.m_timerProgressRel == 1.0f)
+        __this->fields.m_timerProgressRel = progress;
+    return done;
 }
 
 // Instant Hack also skips the tool's own waits, which take 1.8 s before the lock opens and 2 s after it, and then
