@@ -759,6 +759,7 @@ namespace Enemy
         frame->viewMatrix = viewMatrix;
         frame->enemies = ESP::enemyESP.toggleKey.isToggled() ? enemiesReady.load() : nullptr;
         frame->poses.resize(frame->enemies ? frame->enemies->size() : 0);
+        const bool showsState = ESP::enemyESP.visibleSec.state.enabled || ESP::enemyESP.nonVisibleSec.state.enabled;
         for (size_t i = 0; i < frame->poses.size(); i++)
         {
             const EnemyInfo& info = *(*frame->enemies)[i];
@@ -766,6 +767,7 @@ namespace Enemy
             const bool isAlive = IsUnityObjectAlive(info.enemyAgent) && info.enemyAgent->fields.m_alive;
             const bool isRead = isAlive && MayBeOnScreen(&info, viewMatrix, 1.2f);
             pose.fallback = isAlive ? GetEnemyPosition(info.enemyAgent) : info.fallbackBone.position;
+            pose.state = isAlive && showsState ? EnemyState::Get(info.enemyAgent) : EnemyState::State::Unknown;
             for (const auto boneType : WantedBones)
             {
                 const int bone = static_cast<int>(boneType);

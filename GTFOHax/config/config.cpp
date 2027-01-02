@@ -262,6 +262,18 @@ namespace
         v("SkeletonColor", section.skeletonColor);
         v("SkeletonRenderDistance", section.skeleton.maxDistance);
         v("SkeletonThickness", section.skeletonThickness);
+        v("ShowState", section.state.enabled);
+        v("StateRenderDistance", section.state.maxDistance);
+    }
+
+    template <typename V>
+    void DescribeStateLook(V& v, const char* key, ESP::StateLook& look)
+    {
+        v.Object(key, [&look](V& v) {
+            v("Color", look.color);
+            v("Plate", look.plate.enabled);
+            v("PlateDistance", look.plate.maxDistance);
+        });
     }
 
     template <typename V>
@@ -358,6 +370,14 @@ namespace
             v("AimDetails", ESP::enemyESP.aimDetails);
             v.Object("VisibleSection", [](V& v) { DescribeAgentSection(v, ESP::enemyESP.visibleSec); });
             v.Object("NonVisibleSection", [](V& v) { DescribeAgentSection(v, ESP::enemyESP.nonVisibleSec); });
+            v.Object("States", [](V& v) {
+                DescribeStateLook(v, "Asleep", ESP::enemyESP.asleep);
+                DescribeStateLook(v, "Noticing", ESP::enemyESP.noticing);
+                DescribeStateLook(v, "Awake", ESP::enemyESP.awake);
+                DescribeStateLook(v, "Patrolling", ESP::enemyESP.patrolling);
+                DescribeStateLook(v, "Feelers", ESP::enemyESP.feelers);
+                DescribeStateLook(v, "Screaming", ESP::enemyESP.screaming);
+            });
         });
 
         v("RevealKey", ESP::revealKey);

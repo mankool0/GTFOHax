@@ -115,6 +115,9 @@
     <ClCompile Include="hacks\enemy.cpp">
       <Filter>gtfohax\hacks</Filter>
     </ClCompile>
+    <ClCompile Include="hacks\enemy_state.cpp">
+      <Filter>gtfohax\hacks</Filter>
+    </ClCompile>
     <ClCompile Include="utils\math.cpp">
       <Filter>gtfohax\utils</Filter>
     </ClCompile>
@@ -265,6 +268,9 @@
       <Filter>imgui</Filter>
     </ClInclude>
     <ClInclude Include="hacks\enemy.h">
+      <Filter>gtfohax\hacks</Filter>
+    </ClInclude>
+    <ClInclude Include="hacks\enemy_state.h">
       <Filter>gtfohax\hacks</Filter>
     </ClInclude>
     <ClInclude Include="utils\math.h">

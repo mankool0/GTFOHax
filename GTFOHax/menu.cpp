@@ -287,7 +287,21 @@ static constexpr std::pair<const char*, ESP::EnemyPart ESP::AgentESPSection::*> 
     { "esp_type", &ESP::AgentESPSection::type },
     { "esp_health", &ESP::AgentESPSection::health },
     { "esp_distance", &ESP::AgentESPSection::distance },
+    { "esp_state", &ESP::AgentESPSection::state },
 };
+
+// A switch, and up to which distance it's shown. The end of the slider means that there is no limit.
+static void EnemyPartSetting(ESP::EnemyPart& part, int end)
+{
+    ImGui::Checkbox("##Shown", &part.enabled);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(!part.enabled);
+    int distance = (std::min)(part.maxDistance, end);
+    if (ImGui::SliderInt("##Distance", &distance, 0, end, distance >= end ? I18N::T("esp_no_limit") : "%d m", ImGuiSliderFlags_AlwaysClamp))
+        part.maxDistance = distance >= end ? ESP::EnemyPart::NO_LIMIT : distance;
+    ImGui::EndDisabled();
+}
 
 // A table with the settings of visible enemies next to those of the others
 static bool BeginSectionTable(const char* id)
@@ -306,13 +320,15 @@ static bool BeginSectionTable(const char* id)
 }
 
 template <typename F>
-static void SectionRow(const char* key, F renderSetting)
+static void SectionRow(const char* key, F renderSetting, bool hasHelp = false)
 {
     ImGui::PushID(key);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(I18N::T(key));
+    if (hasHelp)
+        HelpMarker((std::string(key) + "_help").c_str());
     for (ESP::AgentESPSection* section : { &ESP::enemyESP.visibleSec, &ESP::enemyESP.nonVisibleSec })
     {
         ImGui::TableNextColumn();
@@ -322,6 +338,43 @@ static void SectionRow(const char* key, F renderSetting)
         ImGui::PopID();
     }
     ImGui::PopID();
+}
+
+// How the states of an enemy look, the same for visible enemies and the others
+static void RenderStateLooks()
+{
+    constexpr int MAX_PLATE_DISTANCE = 100;
+
+    ImGui::SeparatorText(I18N::T("esp_state"));
+    if (!ImGui::BeginTable("States", 3))
+        return;
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, MenuStyle::Scaled(140.0f));
+    ImGui::TableSetupColumn("Color", ImGuiTableColumnFlags_WidthFixed, MenuStyle::Scaled(80.0f));
+    ImGui::TableSetupColumn("Plate", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(1);
+    ImGui::TextUnformatted(I18N::T("esp_state_color"));
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(I18N::T("esp_state_plate"));
+    HelpMarker("esp_state_plate_help");
+
+    const std::pair<const char*, ESP::StateLook*> looks[] = { { "ingame_asleep", &ESP::enemyESP.asleep }, { "ingame_noticing", &ESP::enemyESP.noticing },
+        { "ingame_awake", &ESP::enemyESP.awake }, { "ingame_patrolling", &ESP::enemyESP.patrolling }, { "ingame_feelers", &ESP::enemyESP.feelers },
+        { "ingame_screaming", &ESP::enemyESP.screaming } };
+    for (const auto& [key, look] : looks)
+    {
+        ImGui::PushID(key);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(I18N::T(key));
+        ImGui::TableNextColumn();
+        ColorButton("##Color", look->color);
+        ImGui::TableNextColumn();
+        EnemyPartSetting(look->plate, MAX_PLATE_DISTANCE);
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
 }
 
 static void RenderEnemySettings()
@@ -340,19 +393,8 @@ static void RenderEnemySettings()
         SectionRow("esp_render_distance", [](Section& section) { ImGui::SliderInt("##Distance", &section.renderDistance, 0, 500, "%d m"); });
         // Each of them with how far away it's shown
         for (const auto& [key, part] : ENEMY_PARTS)
-            SectionRow(key, [part = part](Section& section) {
-                ESP::EnemyPart& settings = section.*part;
-                ImGui::Checkbox("##Shown", &settings.enabled);
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(-FLT_MIN);
-                ImGui::BeginDisabled(!settings.enabled);
-                // It can't be more than the distance of the enemies, and stays at the end when that one is changed
-                int distance = (std::min)(settings.maxDistance, section.renderDistance);
-                const bool isMax = distance >= section.renderDistance;
-                if (ImGui::SliderInt("##Distance", &distance, 0, section.renderDistance, isMax ? I18N::T("esp_no_limit") : "%d m", ImGuiSliderFlags_AlwaysClamp))
-                    settings.maxDistance = distance >= section.renderDistance ? ESP::EnemyPart::NO_LIMIT : distance;
-                ImGui::EndDisabled();
-            });
+            // It can't be more than the distance of the enemies, and stays at the end when that one is changed
+            SectionRow(key, [part = part](Section& section) { EnemyPartSetting(section.*part, section.renderDistance); }, part == &Section::state);
         ImGui::EndTable();
     }
 
@@ -384,6 +426,7 @@ static void RenderEnemySettings()
             });
             ImGui::EndTable();
         }
+        RenderStateLooks();
         ImGui::TreePop();
     }
 }
