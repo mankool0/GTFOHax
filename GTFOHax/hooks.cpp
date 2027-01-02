@@ -1016,6 +1016,8 @@ void Hooks::InitHooks()
     HOOKATTACH(GlueGun_Updatepressure);
     HOOKATTACH(GlueGun_UpdateRecharging);
     HOOKATTACH(HackingMinigame_TimingGrid_StartGame);
+    HOOKATTACH(HackingTool_UpdateHackSequence);
+    HOOKATTACH(Interact_Hack_TriggerInteractionAction);
     HOOKATTACH(CP_Bioscan_Core_Master_OnPlayerScanChangedCheckProgress);
     HOOKATTACH(CP_Bioscan_Core_Update);
     HOOKATTACH(PLOC_Base_GetHorizontalVelocityFromInput);
@@ -1562,6 +1564,44 @@ void Hooks::hkHackingMinigame_TimingGrid_StartGame(app::HackingMinigame_TimingGr
 
     if (Player::instaHackToggleKey.isToggled())
         __this->fields.m_puzzleDone = true;
+}
+
+// What the player held before a hack took out the hacking tool
+static app::InventorySlot__Enum g_slotBeforeHack = app::InventorySlot__Enum::None;
+
+void Hooks::hkInteract_Hack_TriggerInteractionAction(app::Interact_Hack* __this, app::PlayerAgent* source, MethodInfo* method)
+{
+    // The tool is still in hand when a hack was aborted and is started again, so keep the slot from the first try
+    auto* inventory = source ? source->fields.Inventory : nullptr;
+    if (inventory && inventory->fields._WieldedSlot_k__BackingField != app::InventorySlot__Enum::HackingTool)
+        g_slotBeforeHack = inventory->fields._WieldedSlot_k__BackingField;
+
+    static auto fpOFunc = reinterpret_cast<void (*)(app::Interact_Hack*, app::PlayerAgent*, MethodInfo*)>(hooks["Interact_Hack_TriggerInteractionAction"]);
+    fpOFunc(__this, source, method);
+}
+
+// Instant Hack also skips the tool's own waits, which take 1.8 s before the lock opens and 2 s after it, and then
+// puts the tool away. The game leaves it in hand.
+void Hooks::hkHackingTool_UpdateHackSequence(app::HackingTool* __this, MethodInfo* method)
+{
+    const auto oldState = __this->fields.m_state;
+    const bool instant = Player::instaHackToggleKey.isToggled();
+    if (instant)
+        __this->fields.m_stateTimer = -1.0f;
+
+    static auto fpOFunc = reinterpret_cast<void (*)(app::HackingTool*, MethodInfo*)>(hooks["HackingTool_UpdateHackSequence"]);
+    fpOFunc(__this, method);
+
+    if (oldState != app::HackingTool_HackSequenceState__Enum::Done
+        || __this->fields.m_state != app::HackingTool_HackSequenceState__Enum::Idle)
+        return;
+
+    const auto slot = g_slotBeforeHack;
+    g_slotBeforeHack = app::InventorySlot__Enum::None;
+    auto* owner = __this->fields._._._Owner_k__BackingField;
+    if (instant && owner && owner->fields.Sync
+        && slot != app::InventorySlot__Enum::None && app::PlayerBackpackManager_HasItem_Local(slot, nullptr))
+        app::PlayerSync_WantsToWieldSlot(owner->fields.Sync, slot, false, nullptr);
 }
 
 // Instant Scan: snap a bioscan's progress to 1.0 once its requirement is met, so it only
