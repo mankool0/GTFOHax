@@ -1055,6 +1055,12 @@ void Hooks::InitHooks()
     HOOKATTACH(ArchetypeDataBlock_GetSentryDamage);
     HOOKATTACH(Dam_EnemyDamageLimb_ApplyWeakspotAndArmorModifiers);
     HOOKATTACH(Dam_EnemyDamageLimb_Custom_ApplyWeakspotAndArmorModifiers);
+    HOOKATTACH(EnemyDetection_UpdateDirectionDistanceToTarget_Hibernate);
+    HOOKATTACH(ScoutAntenna_CheckDetection);
+    HOOKATTACH(ES_HitreactBase_PropagateHurt);
+    HOOKATTACH(LG_SecurityDoor_TriggerLevelEventWithDelay_d_84_MoveNext);
+    HOOKATTACH(NoiseManager_MakeNoise);
+    HOOKATTACH(NoiseManager_ReceiveNoise);
 
     HOOKATTACH(PreLitVolume_Update);
     HOOKATTACH(PreLitVolume_CollectCommands);
@@ -2246,6 +2252,68 @@ float Hooks::hkArchetypeDataBlock_GetSentryDamage(app::ArchetypeDataBlock* __thi
             result *= Player::turretDamageMulti;
     }
     return result;
+}
+
+// Sleepers and scouts only look for players in the host's game
+static bool HidesFromSleepers(const app::AgentTarget* target)
+{
+    return Player::stealthToggleKey.isToggled() && (*app::SNet__TypeInfo)->static_fields->_IsMaster_k__BackingField
+        && target && target->fields.m_agent && target->fields.m_agent->fields.m_type == app::AgentType__Enum::Player;
+}
+
+// Stealth: to sleepers and patrolling scouts, every player is too far away to be seen or heard. Global's
+// EnemyPlayerDetectionEnabled would also keep them asleep while they get hurt.
+bool Hooks::hkEnemyDetection_UpdateDirectionDistanceToTarget_Hibernate(app::EnemyDetection* __this, app::AgentTarget* agentTarget, float distanceMax, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::EnemyDetection*, app::AgentTarget*, float, MethodInfo*)>(hooks["EnemyDetection_UpdateDirectionDistanceToTarget_Hibernate"]);
+    const bool inRange = fpOFunc(__this, agentTarget, distanceMax, method);
+    if (!HidesFromSleepers(agentTarget))
+        return inRange;
+    agentTarget->fields.m_detectionBuildup = 0.0f;
+    return false;
+}
+
+// Stealth: a scout's feelers go through players
+bool Hooks::hkScoutAntenna_CheckDetection(app::ScoutAntenna* __this, app::AgentTarget* t, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::ScoutAntenna*, app::AgentTarget*, MethodInfo*)>(hooks["ScoutAntenna_CheckDetection"]);
+    return !HidesFromSleepers(t) && fpOFunc(__this, t, method);
+}
+
+// Stealth: hitting an enemy doesn't alert the ones around it, so killing a sleeper is silent. One that survives wakes up,
+// and that still wakes others.
+bool Hooks::hkES_HitreactBase_PropagateHurt(app::ES_HitreactBase* __this, float chance, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::ES_HitreactBase*, float, MethodInfo*)>(hooks["ES_HitreactBase_PropagateHurt"]);
+    return !Player::stealthToggleKey.isToggled() && fpOFunc(__this, chance, method);
+}
+
+// Some levels script a noise for when a security door opens, to wake up what's behind it. Those are let through.
+static bool isScriptedNoise = false;
+
+bool Hooks::hkLG_SecurityDoor_TriggerLevelEventWithDelay_d_84_MoveNext(app::LG_SecurityDoor_TriggerLevelEventWithDelay_d_84* __this, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<bool (*)(app::LG_SecurityDoor_TriggerLevelEventWithDelay_d_84*, MethodInfo*)>(hooks["LG_SecurityDoor_TriggerLevelEventWithDelay_d_84_MoveNext"]);
+    isScriptedNoise = true;
+    const bool isWaiting = fpOFunc(__this, method);
+    isScriptedNoise = false;
+    return isWaiting;
+}
+
+// Loud noises of things. Those of players are found by the detection above. A client only passes them on to the host.
+void Hooks::hkNoiseManager_MakeNoise(app::NM_NoiseData noiseData, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::NM_NoiseData, MethodInfo*)>(hooks["NoiseManager_MakeNoise"]);
+    if (!Player::ignoreNoisesToggleKey.isToggled() || isScriptedNoise || !(*app::SNet__TypeInfo)->static_fields->_IsMaster_k__BackingField)
+        fpOFunc(noiseData, method);
+}
+
+// From other players. A scripted noise comes from them too, but the host's own game also makes it.
+void Hooks::hkNoiseManager_ReceiveNoise(app::pNM_NoiseData data, MethodInfo* method)
+{
+    static auto fpOFunc = reinterpret_cast<void (*)(app::pNM_NoiseData, MethodInfo*)>(hooks["NoiseManager_ReceiveNoise"]);
+    if (!Player::ignoreNoisesToggleKey.isToggled())
+        fpOFunc(data, method);
 }
 
 float Hooks::hkDam_EnemyDamageLimb_ApplyWeakspotAndArmorModifiers(app::Dam_EnemyDamageLimb* __this, float dam, float precisionMulti, MethodInfo* method)

@@ -212,6 +212,9 @@ void RenderTabPlayer()
         ImGui::Unindent();
     }
 
+    ToggleRow("player_stealth", Player::stealthToggleKey, ROW_HOST | ROW_HELP);
+    ToggleRow("player_ignore_noises", Player::ignoreNoisesToggleKey, ROW_HOST | ROW_HELP);
+
     ImGui::SeparatorText(I18N::T("player_damage_multipliers"));
     MultiplierRow("player_damage_enemy", Player::outgoingDamageToggleKey, Player::outgoingDamageMulti, 0.1f, ROW_HOST);
     MultiplierRow("player_damage_received_self", Player::localDamageToggleKey, Player::localDamageMulti, 0.0f, ROW_HOST);

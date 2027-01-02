@@ -23,6 +23,8 @@ namespace Player
     KeyBindToggle noShakeToggleKey;
     KeyBindToggle noFogToggleKey;
     KeyBindToggle fullBrightToggleKey;
+    KeyBindToggle stealthToggleKey;
+    KeyBindToggle ignoreNoisesToggleKey;
 
     KeyBindToggle speedModToggleKey;
     float speedMulti = 1.5f;
@@ -69,6 +71,8 @@ namespace Player
         Config::HandleToggle(noShakeToggleKey, "player_no_shake");
         Config::HandleToggle(noFogToggleKey, "player_no_fog");
         Config::HandleToggle(fullBrightToggleKey, "player_full_bright");
+        Config::HandleToggle(stealthToggleKey, "player_stealth");
+        Config::HandleToggle(ignoreNoisesToggleKey, "player_ignore_noises");
         Config::HandleToggle(speedModToggleKey, "player_speed_modifier");
         Config::HandleToggle(forceWeakspotToggleKey, "player_force_weakspot");
         Config::HandleToggle(outgoingDamageToggleKey, "player_damage_enemy");

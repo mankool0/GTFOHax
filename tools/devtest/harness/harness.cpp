@@ -468,6 +468,18 @@ namespace
             base[offset + i / 2] = static_cast<uint8_t>(std::strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
     }
 
+    // Reads what Poke writes
+    void Peek(uintptr_t offset, int count)
+    {
+        auto* base = ModBase();
+        if (!base)
+            return Event("peek FAILED, the mod isn't loaded");
+        std::string bytes;
+        for (int i = 0; i < count; i++)
+            bytes += (i ? " " : "") + std::to_string(base[offset + i]);
+        Event("peek " + bytes);
+    }
+
     void Mouse(int x, int y, const std::string& action)
     {
         const HWND window = GameWindow();
@@ -607,6 +619,13 @@ namespace
             std::string hex;
             if (in >> std::hex >> offset >> hex)
                 Poke(offset, hex);
+        }
+        else if (op == "peek")
+        {
+            uintptr_t offset = 0;
+            int count = 1;
+            in >> std::hex >> offset >> std::dec >> count;
+            Peek(offset, count);
         }
         else if (op == "mouse")
         {
