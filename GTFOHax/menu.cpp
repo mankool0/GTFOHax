@@ -227,7 +227,7 @@ void RenderTabPlayer()
     }
 
     ImGui::SeparatorText(I18N::T("player_tool_strength"));
-    MultiplierRow("player_glue_strength", ToolStrength::glue.toggle, ToolStrength::glue.value, 0.1f, ROW_HELP);
+    MultiplierRow("player_glue_strength", ToolStrength::glue.toggle, ToolStrength::glue.value, 0.1f, ROW_HOST_PARTLY | ROW_HELP);
     // One use of a pack gives 20 %, and natural healing stops at 20 %, so 5 is as much as there is
     MultiplierRow("player_healing", ToolStrength::healing.toggle, ToolStrength::healing.value, 0.1f, 0, 5.0f);
     MultiplierRow("player_ammo_packs", ToolStrength::ammo.toggle, ToolStrength::ammo.value, 0.1f, ROW_HELP, 5.0f);
