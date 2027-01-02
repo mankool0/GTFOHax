@@ -550,6 +550,16 @@ namespace
         static app::LG_WeakLock* lock = nullptr;
         if (action == "info")
             return HackInfo(player);
+        if (action == "solve")
+        {
+            // Hits all three rows, like a player who solves it without the mod
+            auto* tool = WieldedHackingTool(player);
+            if (!tool || ClassName(tool->fields.m_activeMinigame) != "HackingMinigame_TimingGrid")
+                return Event("hack FAILED, there is no minigame");
+            for (int i = 0; i < 3; i++)
+                app::HackingMinigame_TimingGrid_OnHit(reinterpret_cast<app::HackingMinigame_TimingGrid*>(tool->fields.m_activeMinigame), nullptr);
+            return;
+        }
         if (action == "goto")
         {
             lock = nullptr;

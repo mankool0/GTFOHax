@@ -101,7 +101,8 @@ These are for the other features. Distances are in metres, positions are the gam
   normal, weakspot and armor limbs they have. `killall DISTANCE` kills them, on the host. `types` lists all enemy types
   with their ids.
 - `puzzle list|start|solve|stop [N]` is for the scans of the level, `scans` shows how far they are.
-- `hack goto|start|info|status` goes to the closest lock that can be hacked and plays the minigame.
+- `hack goto|start|solve|info|status` goes to the closest lock that can be hacked and plays the minigame. `solve` is
+  for when Instant Hack is off.
 - `realterminal on|off` uses the closest terminal, `page N` opens a page of the game's menu (0 closes it) and
   `settingsfield on|off` opens a text box in it. Hotkeys of the mod must not trigger while typing there.
 - `keydown CODE` and `keyup CODE` hold a key, for hotkeys that only work while they are down.
